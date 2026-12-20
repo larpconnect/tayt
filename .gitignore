@@ -19,3 +19,41 @@ gradle-app.setting
 .project
 # JDT-specific (Eclipse Java Development Tools)
 .classpath
+
+
+# PNPM
+node_modules/
+.pnpm-store/
+
+# Logs
+logs/
+*.log
+pnpm-debug.log*
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Build & TypeScript outputs
+dist/
+.turbo/
+*.tsbuildinfo
+*.tgz
+
+# Test coverage & caches
+coverage/
+.nyc_output/
+.eslintcache
+.cache/
+
+# Environment variables (keep example templates)
+.env
+.env.*
+!.env.example
+
+# Editor & OS files
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.idea/
