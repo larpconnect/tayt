@@ -17,7 +17,7 @@ Tayt is a multi-tenant community platform for live-action role-playing (larp) st
 
 * **Automated Constraint-Casting Workbench (1.1):** Human-in-the-loop constraint-casting solver and role-assignment workflows built on top of the 1.0 Structured Intake Form tables.
 * **Community Commons & Chronological Spaces (1.2):** Regional prop, costume, and venue lending boards alongside chronological, non-algorithmic studio discussion spaces.
-* **Native iOS and Android Store Apps (2.0):** Native mobile store binaries (wrapping the PWA for App Store and Google Play distribution with native push notifications and biometric unlock).
+* **Native iOS and Android Store Apps (2.0):** Native mobile store binaries.
 * **Optional Federation Extension (2.x–3.x) & Extended Outbound Projections (2.x):** Federated protocol adapter subscribing to the transactional outbox and AsyncAPI event stream, plus additional unified outbound projections (such as JSCalendar or search markup).
 
 ---
