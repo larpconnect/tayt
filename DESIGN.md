@@ -66,6 +66,8 @@ Java modules are typically of the form: `org.larpconnect.<module-name>[.<subpack
   - ErrorProne
   - Spotless: Google Java Format
   - Checkstyle
+  - JaCoCo
+  - SpotBugs
 - **Integration Tests**: `:integration`, written in `cucumber` and using `testcontainers`
   - `testcontainers` should not be used outside of `:integration`
 - **Structure Conformance: `:integration`, written in `archunit`
@@ -97,16 +99,20 @@ Java modules are typically of the form: `org.larpconnect.<module-name>[.<subpack
   - Spring Web
 - **Core Runtime**: Java 25 LTS (w/ Virtual Threads)
   - Core Libraries, in order 
-    - Spring Ecosystem
+    - Spring Ecosystem (Boot / Framework)
     - Mug
     - Caffeine
     - Guava
     - SLF4J
+    - Resilience4j
+    - Jackson
+    - Hibernate ORM
     - Apache Commons
     - Logback (in application and testing)
   - Testing Libraries and Tools:
     - JUnit 6+
     - Mockito
+    - AssertJ
     - testcontainers (in `:integration`)
     - Cucumber (in `:integration`)
     - ArchUnit (in `:integration`)
