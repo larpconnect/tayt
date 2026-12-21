@@ -131,6 +131,16 @@ Java modules are typically of the form: `org.larpconnect.<module-name>[.<subpack
 - **Deployment**: Docker Compose
 - **Caching**: Caffeine, Memecached
 
+### Deployment
+
+While `compose` is used for testing and even production deployments, the following should not be deployed via `compose` in production environments:
+
+- HAProxy
+- PostgreSQL
+- RabbitMQ
+
+For HA deployments recommendations will be a little different and will be defined later. 
+
 ### Scale Considerations
 
 To 1.0 we're largely looking at supporting up to 100 studios with up to 10k total participants, but intend to grow that over time to be able to support:
