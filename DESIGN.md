@@ -6,9 +6,9 @@ Tayt is a multi-tenant community platform for live-action role-playing (larp) st
 
 ### Included in 1.0 / MVP
 
-* **Dual-Plane Tenancy:** Global participant accounts paired with strict studio-isolated data enforced at the database layer via PostgreSQL Row-Level Security (RLS).
-* **End-to-End Event Spine:** Studio administration, configurable domain terminology (e.g., *Game / Show*, *Player / Cast*, *GM / Stage Manager*; this should also make _localization_ easy), public event pages, reusable structured intake forms, roster and waitlist management, volunteer/NPC shift coordination, live schedule updates, and document/packet delivery.
-* **Privacy & Safety Governance:** Role separation between door/logistics volunteers and safety/sanctuary officers, event-scoped consent snapshots with automatic retention expiration, and immutable read audit logs for sensitive participant disclosures.
+* **Dual-Plane Tenancy:** Global participant accounts paired with strict studio-isolated data.
+* **End-to-End Event Spine:** Studio administration, configurable domain terminology (e.g., *Game / Show*, *Player / Cast*, *GM / Stage Manager*; this should also make _localization_ easy), public event pages, reusable structured intake forms, roster and waitlist management, volunteer/NPC shift coordination, live schedule updates, and document delivery.
+* **Privacy & Safety Governance:** Role separation between door/logistics volunteers and safety/sanctuary officers, event-scoped safety intakes, and immutable read audit logs for sensitive participant disclosures.
 * **Retreat-Grade Offline PWA:** Installable mobile-first Progressive Web App that caches active event schedules, venue maps, safety contacts, and assigned packets locally for low-signal or dead-zone venues, plus queued offline door check-in.
 * **Outbound-Only Interoperability:** Server-rendered public event pages with Open Graph (`og:*`) and JSON oEmbed link previews, iCalendar (`.ics`) feeds, Atom / JSON Feed 1.1 syndication, versioned OpenAPI JSON representations, and configurable Discord announcement webhooks. All interoperability flows outbound through unified output formats to external ecosystems (calendars, chat platforms, and search engines).
 * **Community-Retention Monetization:** Pass-through ticketing via Stripe Connect Direct Charges, manual/external payment tracking, sliding-scale and scholarship ticket pools, one-click full studio exports, and hosted server studio subscription tiers. We do this in an open source platform to encourage community participation.
@@ -19,6 +19,7 @@ Tayt is a multi-tenant community platform for live-action role-playing (larp) st
 * **Community Commons & Chronological Spaces (1.2):** Regional prop, costume, and venue lending boards alongside chronological, non-algorithmic studio discussion spaces.
 * **Native iOS and Android Store Apps (2.0):** Native mobile store binaries.
 * **Optional Federation Extension (2.x–3.x) & Extended Outbound Projections (2.x):** Federated protocol adapter subscribing to the transactional outbox and AsyncAPI event stream, plus additional unified outbound projections (such as JSCalendar or search markup).
+* **Other Interoperability Features**: Social media connectors, inbound connectors, etc.
 
 ---
 
@@ -70,7 +71,7 @@ Java modules are typically of the form: `org.larpconnect.<module-name>[.<subpack
   - SpotBugs
 - **Integration Tests**: `:integration`, written in `cucumber` and using `testcontainers`
   - `testcontainers` should not be used outside of `:integration`
-- **Structure Conformance: `:integration`, written in `archunit`
+- **Structure Conformance**: `:integration`, written in `archunit`
 - **Module Layout**:
   - `parent` — A java platform that sets version constraints and installs BOMs for the rest of the system. 
   - `bom` — A java platform that contains references to all of the **internal** dependencies (e.g., `common`, `server`, etc)
@@ -133,7 +134,7 @@ Java modules are typically of the form: `org.larpconnect.<module-name>[.<subpack
 
 ### Deployment
 
-While `compose` is used for testing and even production deployments, the following should not be deployed via `compose` in production environments:
+While `compose` is used for testing and even simple production deployments, the following should not be deployed via `compose` in production environments:
 
 - HAProxy
 - PostgreSQL
