@@ -23,7 +23,8 @@ rules:
 
 operations:
   explore:
-    - Project prefers "steel wire" approaches where a feature is scoped out and implemented end-to-end before moving to the next feature. This is not always applicable, but when it applies it may mean more up-front thought and breaking the work into several individual smaller tasks that all build to the same feature.
+    guidance:
+      - Project prefers "steel wire" approaches where a feature is scoped out and implemented end-to-end before moving to the next feature. This is not always applicable, but when it applies it may mean more up-front thought and breaking the work into several individual smaller tasks that all build to the same feature.
   apply:
     guidance:
       - Run targeted unit tests and lints after each task slice
