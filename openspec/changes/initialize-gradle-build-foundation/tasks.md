@@ -24,6 +24,6 @@
 
 ## 5. CI Workflow, Documentation, and Final Validation
 
-- [ ] 5.1 Create `.github/workflows/ci.yml` running `./gradlew check build` on JDK 25 across pushes and pull requests and uploading verification report artifacts on failure, and verify the workflow passes when pushed.
+- [x] 5.1 Create `.github/workflows/ci.yml` running `./gradlew check build` on JDK 25 across pushes and pull requests and uploading verification report artifacts on failure, and verify the workflow passes when pushed.
 - [x] 5.2 Write `README.md` documenting Java 25 / Foojay prerequisites, the five-module layout and `build-logic` **Convention Plugins**, and wrapper commands for building, verifying, formatting, and running `:server`.
 - [x] 5.3 Run `./gradlew check build` end-to-end and run `openspec validate initialize-gradle-build-foundation --type change --strict` before archiving the change.
