@@ -7,6 +7,9 @@ context: |
   A multitenant platform for larpers, interactive theatre groups, murder mystery studios, etc. 
 
   Project includes strict linting. Integration tests are written in cucumber, may use testcontainers, and go into `:integration`.
+  
+  Project prefers "steel wire" approaches where a feature is scoped out and implemented end-to-end before moving to the next feature. This is not always applicable, but when it applies it may mean more up-front thought and breaking the work into several individual smaller specs that all build to the same feature.
+
 rules:
   proposal:
     - Use the grill-me skill for all proposals that will affect code
@@ -22,9 +25,6 @@ rules:
     - Explicitly mark any tasks that touch shared dependencies between slices (e.g., the build system) as sequential prerequisites (e.g., with `[SEQ]`)
 
 operations:
-  explore:
-    guidance:
-      - Project prefers "steel wire" approaches where a feature is scoped out and implemented end-to-end before moving to the next feature. This is not always applicable, but when it applies it may mean more up-front thought and breaking the work into several individual smaller tasks that all build to the same feature.
   apply:
     guidance:
       - Run targeted unit tests and lints after each task slice
