@@ -1,27 +1,40 @@
-# Tayt 1.0 — System Design
+# Tayt (Skein) 1.0 — System Design
 
 ## Product Vision & Scope Boundaries
 
 Tayt is a multi-tenant community platform for live-action role-playing (larp) studios and adjacent participatory arts groups—including murder mystery hosts, improv troupes, and interactive theatre studios. It unifies public event discovery, structured participant intake, day-of live operations, and privacy-first safety governance into a single coherent platform built around community stewardship rather than extractive monetization.
 
-### Included in 1.0 / MVP
+The goal is to **facilitate organizers in creating spaces and running events**. It features:
 
-* **Dual-Plane Tenancy:** Global participant accounts paired with strict studio-isolated data.
-* **End-to-End Event Spine:** Studio administration, configurable domain terminology (e.g., *Game / Show*, *Player / Cast*, *GM / Stage Manager*; this should also make _localization_ easy), public event pages, reusable structured intake forms, roster and waitlist management, volunteer/NPC shift coordination, live schedule updates, and document delivery.
-* **Privacy & Safety Governance:** Role separation between door/logistics volunteers and safety/sanctuary officers, event-scoped safety intakes, and immutable read audit logs for sensitive participant disclosures.
-* **Retreat-Grade Offline PWA:** Installable mobile-first Progressive Web App that caches active event schedules, venue maps, safety contacts, and assigned packets locally for low-signal or dead-zone venues, plus queued offline door check-in.
-* **Outbound-Only Interoperability:** Server-rendered public event pages with Open Graph (`og:*`) and JSON oEmbed link previews, iCalendar (`.ics`) feeds, Atom / JSON Feed 1.1 syndication, versioned OpenAPI JSON representations, and configurable Discord announcement webhooks. All interoperability flows outbound through unified output formats to external ecosystems (calendars, chat platforms, and search engines).
-* **Community-Retention Monetization:** Pass-through ticketing via Stripe Connect Direct Charges, manual/external payment tracking, sliding-scale and scholarship ticket pools, one-click full studio exports, and hosted server studio subscription tiers. We do this in an open source platform to encourage community participation.
+- An **offline application** that syncs when it comes back into the range of wifi (or cell service). This can contain things like event schedules, venue maps, and tools to make check-in a breeze.
+- Tools to preserve Discord for chat while treating Tayt as the **system of record** for organizer communications. Preserving and indexing those communications to make them less ephemeral.
+- **Channeled communication** at and around events.
+- **Rapid onboarding**, designed to be done at events: just take a picture of a QR code or insert a password and you have your character, schedule, and communication channels for the game at your fingertips.
+- **Configurable terminology** for either localization purposes or to allow individual groups—such as interactive theatre groups—to define their own terms or use custom out-of-the-box templates.
+- **Event management features** such as:
+  - Structured casting forms
+  - Roster and waitlist management
+  - Volunteer shift coordination
+  - Live schedule updates
+  - Document preservation and delivery
+- **Event discovery**, making it easy to find—or be alerted to—new events.
+- **Designated safety officers** and facilitation tools.
+- Clean **interoperability** with other systems through tools such as Open Graph, oembed headers, Calendar feeds, Atom / JSON Feed syndication, and connections to discord webhooks.
+- An **API Contract** for building integrations into the system.
+- **Facilitation without capture** of monetization tools. We will help connect to external payment platforms without requiring that we be that payment processor or that it sells through our store.
+- **Easy export** of your own data for both migration and compliance reasons. 
+
+
 
 ### Deferred Features and Target Versions
 
 * **Automated Constraint-Casting Workbench (1.1):** Human-in-the-loop constraint-casting solver and role-assignment workflows built on top of the 1.0 Structured Intake Form tables.
 * **Community Commons & Chronological Spaces (1.2):** Regional prop, costume, and venue lending boards alongside chronological, non-algorithmic studio discussion spaces.
-* **Native iOS and Android Store Apps (2.0):** Native mobile store binaries.
+* **Native iOS and Android Store Apps (2.x):** Native mobile store binaries.
 * **Optional Federation Extension (2.x–3.x) & Extended Outbound Projections (2.x):** Federated protocol adapter subscribing to the transactional outbox and AsyncAPI event stream, plus additional unified outbound projections (such as JSCalendar or search markup).
 * **Other Interoperability Features**: Social media connectors, inbound connectors, etc.
 
----
+
 
 ## Technical Architecture
 
@@ -33,7 +46,7 @@ flowchart TB
     HAProxy["HAProxy Edge<br/>TLS · HTTP/2 · Rate Limiting · Routing"]
     Caddy["Caddy Static Server<br/>Compiled SolidJS PWA Bundle"]
 
-    subgraph App["Tayt Modular Monolith — Java 25+ / Spring Boot (Virtual Threads)"]
+    subgraph App["Tayt Server Application — Java 25+ / Spring Boot"]
         direction TB
         Modules["Domain Modules: Discovery · Event Ops · Payments<br/>SSR Public Pages (JTE) · OpenAPI 3.1 REST · AsyncAPI 3.0 WS"]
         Kernel["Platform Kernel<br/>Global Identity · Studio RLS · RBAC · Caffeine L1 · Outbox"]
@@ -54,6 +67,19 @@ flowchart TB
     App --> S3
     Browser -.->|Direct Upload / Download| S3
 ```
+
+### Technical Features
+
+- Easy integration with external OAuth Providers
+- Magic links and other easy, passwordless sign-up and sign-in procedures
+- Multitenanting with database boundaries enforced through PostgreSQL's RLS
+- Scales both up and down: you can run a small instance without much difficulty, or you can go the extra mile and run  large-scale installation without making major changes in how the system runs.
+- A Progressive Web App (PWA) for offline use, with a goal to have native apps in the future.
+- Built in survey technology
+- Event channels and coordination
+- Individualized scheduling
+- Data export, wipeout, auditing, and other governance tools
+- Facilitation of safety and reporting before, during, and after events.
 
 ## Architecture
 
