@@ -1,6 +1,8 @@
 # Tayt
 
-**Tayt** is a multi-module Java 25 LTS and Gradle 9.9.4 project built around centralized dependency governance, strict static analysis, and automated verification gates.
+[![CI](https://github.com/larpconnect/tayt/actions/workflows/ci.yml/badge.svg)](https://github.com/larpconnect/tayt/actions/workflows/ci.yml)
+
+**Tayt**, also called **Skein**, is a multi-module Java 25 LTS and Gradle 9.9.4 project built around centralized dependency governance, strict static analysis, and automated verification gates.
 
 ## Prerequisites
 
