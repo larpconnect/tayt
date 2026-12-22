@@ -1,9 +1,15 @@
 schema: intent-driven
 skillsScope: project
+context: |
+  Project Name: Tayt
+  Project Published Name: Skein
 
+  A multitenant platform for larpers, interactive theatre groups, murder mystery studios, etc. 
+
+  Project includes strict linting. Integration tests are written in cucumber, may use testcontainers, and go into `:integration`.
 rules:
   proposal:
-    - Use the grill-me skill for all proposals that will affect code.
+    - Use the grill-me skill for all proposals that will affect code
     - Must use glossary skill
   design:
     - Use the c4-diagrams skill
@@ -16,12 +22,14 @@ rules:
     - Explicitly mark any tasks that touch shared dependencies between slices (e.g., the build system) as sequential prerequisites (e.g., with `[SEQ]`)
 
 operations:
+  explore:
+    - Project prefers "steel wire" approaches where a feature is scoped out and implemented end-to-end before moving to the next feature. This is not always applicable, but when it applies it may mean more up-front thought and breaking the work into several individual smaller tasks that all build to the same feature.
   apply:
     guidance:
       - Run targeted unit tests and lints after each task slice
       - The system has extremely strict quality gates. You need to fix errors 
         incrementally as you go or else you will be overwhelmed. This means you need to
-        run the archunit tests, checkstyle, errorprone, etc as you work.
+        run the archunit tests, checkstyle, errorprone, etc as you work
       - The implementation is not complete until `./gradlew check build` passes
 
 # Project context (optional)
