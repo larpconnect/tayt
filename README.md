@@ -2,27 +2,9 @@
 
 [![CI](https://github.com/larpconnect/tayt/actions/workflows/ci.yml/badge.svg)](https://github.com/larpconnect/tayt/actions/workflows/ci.yml)
 
-**Tayt**, also called **Skein**, is a multi-module Java 25 LTS and Gradle 9.9.4 project built around centralized dependency governance, strict static analysis, and automated verification gates.
-
-## Prerequisites
-
-- **Gradle Wrapper (`9.9.4`)**: Checked into the repository (`./gradlew` on Unix/macOS, `gradlew.bat` on Windows) with SHA-256 distribution verification. No separate Gradle installation is required.
-- **Java 25 LTS**: Java modules compile and test against `JavaLanguageVersion.of(25)` with `--enable-preview`. If JDK 25 is not installed locally, the `org.gradle.toolchains.foojay-resolver-convention` plugin configured in `settings.gradle.kts` automatically provisions a matching JDK 25 toolchain (requires a JVM such as JDK 21+ to launch the Gradle wrapper).
+**Tayt**, also called **Skein**, is a multi-module Java 25 LTS and Gradle project built around centralized dependency governance, strict static analysis, and automated verification gates.
 
 ## Build Architecture
-
-### `build-logic` Convention Plugins
-
-Shared build and quality configuration lives in the `build-logic` included build (see [ADR-0001](adr/0001-centralize-build-and-quality-gates-in-convention-plugins.md)):
-
-| Convention Plugin | Base Gradle Plugin | Purpose |
-| --- | --- | --- |
-| `tayt-common` | `base`, `com.diffplug.spotless` | Sets `group = "org.larpconnect.tayt"`, reproducible archive defaults, and Spotless `kotlinGradle` formatting on all modules; reactively configures Java 25 toolchain (`--enable-preview`), Spotless `java`, ErrorProne + NullAway, Checkstyle, SpotBugs, JUnit 6, and JaCoCo whenever `JavaPlugin` is present. |
-| `tayt-platform` | `java-platform` | Applies `tayt-common` and enables `javaPlatform.allowDependencies()` without activating `JavaPlugin`. |
-| `tayt-library` | `java-library` | Applies `tayt-common` and `java-library` for library modules. |
-| `tayt-application` | `application` | Applies `tayt-common` and `application` with `--enable-preview` default runtime JVM arguments. |
-
-All external library and plugin versions are declared exclusively in the centralized **Version Catalog** at [`gradle/libs.versions.toml`](gradle/libs.versions.toml) and shared with `build-logic` (see [ADR-0002](adr/0002-centralize-versions-in-catalog-and-platforms.md)).
 
 ### Initial Five-Module Layout
 
@@ -88,5 +70,3 @@ Run the `:server` bootstrap entry point:
 
 - [System Design](DESIGN.md)
 - [Technical Glossary](glossary/technical.md)
-- [ADR-0001: Convention Plugins](adr/0001-centralize-build-and-quality-gates-in-convention-plugins.md)
-- [ADR-0002: Version Catalog and Java Platforms](adr/0002-centralize-versions-in-catalog-and-platforms.md)
