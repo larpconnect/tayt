@@ -38,6 +38,8 @@ The goal is to **facilitate organizers in creating spaces and running events**. 
 
 ## Technical Architecture
 
+Note this represents a "final form" architecture, most of the features requiring, e.g., AMQP are not slated until 2.x.
+
 ```mermaid
 flowchart TB
     Browser["Web & Mobile Browsers<br/>(Installable Offline PWA)"]
