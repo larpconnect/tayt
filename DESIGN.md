@@ -103,7 +103,7 @@ Java modules are typically of the form: `org.larpconnect.<module-name>[.<subpack
 - **Module Layout**:
   - `parent` — A java platform that sets version constraints and installs BOMs for the rest of the system. 
   - `bom` — A java platform that contains references to all of the **internal** dependencies (e.g., `common`, `server`, etc)
-  - `migration` — A java application for conducting one-time migrations.
+  - `migration` — A standalone, Spring-free Java CLI application for running Flyway schema migrations before `:server` launches.
   - `build-logic` — The core build logic, convention plugins, etc for the system.
   - `common` — Common utilities.
   - `test` – Common utilities, conventions, and dependencies for test ecosystems to import. 
@@ -153,7 +153,7 @@ Java modules are typically of the form: `org.larpconnect.<module-name>[.<subpack
     - JTE
     - OpenGraph
     - Caddy
-- **Database**: PSQL 18+
+- **Database**: PSQL 18+, Flyway (schema migrations)
 - **Message Queue**: RabbitMQ 4.4+, AMQP 1.0
 - **Reverse Proxy**: HAProxy (others may be used)
 - **Deployment**: Docker Compose

@@ -5,44 +5,44 @@ Defines the multi-architecture PostgreSQL 19 and PostGIS container runtime, fail
 
 ## Requirements
 
-### Requirement: Multi-architecture PostgreSQL 19 and PostGIS container runtime
-The repository SHALL define a multi-architecture `docker/database/` image on PostgreSQL `19` (`postgres:19.0-trixie`) with PostGIS `3.7` (`postgresql-19-postgis-3`) auto-enabled via `/docker-entrypoint-initdb.d/`, wired into `compose.yaml` as an internal-only `database` service mounted at `/var/lib/postgresql` and requiring `TAYT_DATABASE_PASSWORD` with no fallback default.
+### Requirement: Multi-architecture PostgreSQL 19, PostGIS, and three-role container runtime
+The repository SHALL define a multi-architecture `docker/database/` image (`postgres:19.0-trixie` + `postgresql-19-postgis-3`) auto-enabling PostGIS and provisioning `NOSUPERUSER` `LOGIN` roles `tayt`, `tayt_admin`, and `tayt_user`, wired as an internal-only `database` service mounted at `/var/lib/postgresql` with four fail-closed role password variables.
 
-#### Scenario: Database container initializes PostgreSQL 19+ with PostGIS enabled
-- **GIVEN** the `compose.yaml` stack starts with a runtime `TAYT_DATABASE_PASSWORD` **Ephemeral Credential**
+#### Scenario: Database container initializes PostgreSQL 19+, PostGIS, and three non-superuser application roles
+- **GIVEN** the `compose.yaml` stack starts with distinct runtime **Ephemeral Credential** values for `TAYT_DATABASE_SUPERUSER_PASSWORD`, `TAYT_DATABASE_MIGRATION_PASSWORD`, `TAYT_DATABASE_ADMIN_PASSWORD`, and `TAYT_DATABASE_USER_PASSWORD`
 - **WHEN** the `database` service completes initialization and accepts connections on the internal Compose network
-- **THEN** the running engine reports PostgreSQL major version `19` or higher and `SELECT PostGIS_Version()` succeeds against the initialized application database
+- **THEN** the running engine reports PostgreSQL major version `19` or higher, `SELECT PostGIS_Version()` succeeds against the initialized `tayt` database, and roles `tayt` (database owner), `tayt_admin`, and `tayt_user` authenticate with their respective credentials with `NOSUPERUSER NOCREATEDB NOCREATEROLE` and role `search_path` defaulted to `<own_schema>, public`
 
-#### Scenario: Compose configuration fails closed when TAYT_DATABASE_PASSWORD is missing
-- **GIVEN** `TAYT_DATABASE_PASSWORD` is unset or empty in the invoking environment
+#### Scenario: Compose configuration fails closed when any required role password variable is missing or empty
+- **GIVEN** any of `TAYT_DATABASE_SUPERUSER_PASSWORD`, `TAYT_DATABASE_MIGRATION_PASSWORD`, `TAYT_DATABASE_ADMIN_PASSWORD`, or `TAYT_DATABASE_USER_PASSWORD` is unset or empty in the invoking environment
 - **WHEN** `docker compose config` or `docker compose up` evaluates `compose.yaml`
-- **THEN** Compose interpolation fails immediately rather than falling back to a default or hardcoded password
+- **THEN** Compose interpolation fails immediately referencing the missing password variable rather than falling back to a default or hardcoded password
 
-#### Scenario: Database service publishes no host-reachable ports
+#### Scenario: Database service publishes no host-reachable ports and isolates superuser credentials
 - **GIVEN** the `compose.yaml` stack is running with `haproxy`, `server`, and `database`
-- **WHEN** container port bindings are inspected
-- **THEN** `database` listens on port `5432` exclusively inside the internal network and publishes zero ports to the host
+- **WHEN** container port bindings and `compose.yaml` environment bindings are inspected
+- **THEN** `database` listens on port `5432` exclusively inside the internal network, publishes zero ports to the host, and `TAYT_DATABASE_SUPERUSER_PASSWORD` is passed only to `database` and never to `server`
 
-### Requirement: Explicit `:database` Module Configuration and SELECT 1 JDBC health probe
-The `:database` library module (`org.larpconnect.tayt.database`) SHALL expose a single `@Configuration(proxyBeanMethods = false)` **Module Configuration** (`DatabaseModuleConfiguration`) imported by `:server`'s **Module Composition Root**, registering an **IOSP-Lite** and **Pure Factory Isolation** JDBC health indicator executing `SELECT 1` alongside lazy, non-fatal datasource startup.
+### Requirement: Explicit `:database` Module Configuration, dual runtime DataSource pools, and dual SELECT 1 JDBC health probe
+The `:database` library module (`org.larpconnect.tayt.database`) SHALL expose one `@Configuration(proxyBeanMethods = false)` **Module Configuration** (`DatabaseModuleConfiguration`) imported by `:server`, wiring `@Primary` `tayt_user` and qualified `tayt_admin` lazy `DataSource` and `JdbcClient` beans plus an **IOSP-Lite** and **Pure Factory Isolation** health indicator probing `SELECT 1` on both pools.
 
 #### Scenario: Healthy database probe reports UP when SELECT 1 succeeds
-- **GIVEN** `DatabaseModuleConfiguration` is active and the configured `DataSource` executes `SELECT 1` returning `1`
+- **GIVEN** `DatabaseModuleConfiguration` is active and both the primary `tayt_user` `DataSource` pool and the secondary `tayt_admin` `DataSource` pool execute `SELECT 1` returning `1`
 - **WHEN** the `:database` health indicator is evaluated
 - **THEN** the indicator reports status `UP`
 
 #### Scenario: Unreachable or anomalous database probe outcome reports DOWN
-- **GIVEN** `DatabaseModuleConfiguration` is active and executing `SELECT 1` throws a SQL/connectivity error or returns an unexpected result
+- **GIVEN** `DatabaseModuleConfiguration` is active and executing `SELECT 1` throws a SQL/connectivity error or returns an unexpected result on either the `tayt_user` pool or the `tayt_admin` pool
 - **WHEN** the `:database` health indicator is evaluated
-- **THEN** the indicator reports status `DOWN` without throwing an uncaught exception to callers
+- **THEN** the indicator reports status `DOWN` without leaking SQL details or throwing an uncaught exception to callers
 
 #### Scenario: Server starts cleanly when PostgreSQL is not yet accepting connections
-- **GIVEN** `:server` starts with `spring.datasource.connection-fetch=lazy` and `spring.datasource.hikari.initialization-fail-timeout=-1` while PostgreSQL is temporarily unavailable
+- **GIVEN** `:server` starts with both `tayt_user` and `tayt_admin` pools wrapped in `LazyConnectionDataSourceProxy` and Hikari `initializationFailTimeout = -1` while PostgreSQL is temporarily unavailable
 - **WHEN** the Spring application context refreshes
-- **THEN** `:server` completes startup without aborting process initialization and reports HTTP `500` `{"status": "DOWN"}` on `GET /healthz` until `SELECT 1` succeeds
+- **THEN** `:server` completes startup without aborting process initialization and reports HTTP `500` `{"status": "DOWN"}` on `GET /healthz` until `SELECT 1` succeeds on both pools
 
 ### Requirement: Readiness-scoped database health evaluation without liveness restart coupling
-The `:server` application SHALL disable duplicate auto-configured `db` health checks (`management.health.db.enabled=false`) and include the `:database` `SELECT 1` health contributor in public `GET /healthz` and `:8081/actuator/health/readiness` (**Readiness Probe**) while excluding it from `:8081/actuator/health/liveness` (**Liveness Probe**) on the **Internal Management Port**.
+The `:server` application SHALL disable duplicate auto-configured `db` health checks (`management.health.db.enabled=false`) and include the dual-pool `:database` `SELECT 1` health contributor in public `GET /healthz` and `:8081/actuator/health/readiness` (**Readiness Probe**) while excluding it from `:8081/actuator/health/liveness` (**Liveness Probe**) on the **Internal Management Port**.
 
 #### Scenario: Live database outage turns /healthz to 500 DOWN and readiness to 503 while liveness stays 200
 - **GIVEN** the Compose stack is healthy and returning HTTP `200` `{"status": "UP"}` on `GET /healthz`
@@ -51,5 +51,5 @@ The `:server` application SHALL disable duplicate auto-configured `db` health ch
 
 #### Scenario: Restarting the database restores 200 UP on /healthz and 200 on readiness automatically
 - **GIVEN** `server` is reporting HTTP `500` `{"status": "DOWN"}` because the `database` container was stopped
-- **WHEN** the `database` container starts again and begins accepting `SELECT 1` queries
+- **WHEN** the `database` container starts again and begins accepting `SELECT 1` queries from both `tayt_user` and `tayt_admin`
 - **THEN** `GET /healthz` through the **Front Door Proxy** automatically recovers to HTTP `200` with `Content-Type: application/json` and body `{"status": "UP"}` conforming to `openapi.json`, and `:8081/actuator/health/readiness` recovers to HTTP `200`

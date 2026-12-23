@@ -19,4 +19,14 @@ dependencyResolutionManagement {
 
 rootProject.name = "tayt"
 
-include(":parent", ":bom", ":test", ":common", ":api", ":database", ":server", ":integration")
+include(
+  ":parent",
+  ":bom",
+  ":test",
+  ":common",
+  ":api",
+  ":database",
+  ":migration",
+  ":server",
+  ":integration",
+)

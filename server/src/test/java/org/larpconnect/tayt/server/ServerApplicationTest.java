@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.when;
 
+import com.zaxxer.hikari.HikariDataSource;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -19,6 +20,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.larpconnect.tayt.api.health.HealthzController;
+import org.larpconnect.tayt.database.AdminDatabase;
 import org.larpconnect.tayt.database.health.DatabaseHealthIndicator;
 import org.larpconnect.tayt.database.health.DatabaseProbe;
 import org.larpconnect.tayt.server.health.DrainFileHealthIndicator;
@@ -49,7 +51,14 @@ import org.springframework.test.web.servlet.client.RestTestClient;
 @SpringBootTest(
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
     properties = "management.server.port=0")
-@MockitoBean(types = JdbcClient.class, answers = Answers.RETURNS_DEEP_STUBS)
+@MockitoBean(
+    name = "userJdbcClient",
+    types = JdbcClient.class,
+    answers = Answers.RETURNS_DEEP_STUBS)
+@MockitoBean(
+    name = "adminJdbcClient",
+    types = JdbcClient.class,
+    answers = Answers.RETURNS_DEEP_STUBS)
 final class ServerApplicationTest {
   private static final String UNINITIALIZED_SENTINEL = "uninitialized-temp-dir";
 
@@ -59,8 +68,10 @@ final class ServerApplicationTest {
   private final int managementPort;
   private final ApplicationEventPublisher eventPublisher;
   private final Environment environment;
-  private final JdbcClient jdbcClient;
-  private final DataSource dataSource;
+  private final JdbcClient userJdbcClient;
+  private final JdbcClient adminJdbcClient;
+  private final DataSource userDataSource;
+  private final DataSource adminDataSource;
   private final RestTestClient publicClient;
   private final RestTestClient managementClient;
   private final OpenApiContractValidator contractValidator =
@@ -72,14 +83,18 @@ final class ServerApplicationTest {
       @LocalManagementPort int managementPort,
       ApplicationEventPublisher eventPublisher,
       Environment environment,
-      JdbcClient jdbcClient,
-      DataSource dataSource) {
+      JdbcClient userJdbcClient,
+      @AdminDatabase JdbcClient adminJdbcClient,
+      DataSource userDataSource,
+      @AdminDatabase DataSource adminDataSource) {
     this.serverPort = serverPort;
     this.managementPort = managementPort;
     this.eventPublisher = eventPublisher;
     this.environment = environment;
-    this.jdbcClient = jdbcClient;
-    this.dataSource = dataSource;
+    this.userJdbcClient = userJdbcClient;
+    this.adminJdbcClient = adminJdbcClient;
+    this.userDataSource = userDataSource;
+    this.adminDataSource = adminDataSource;
     this.publicClient =
         RestTestClient.bindToServer().baseUrl("http://localhost:" + serverPort).build();
     this.managementClient =
@@ -105,53 +120,47 @@ final class ServerApplicationTest {
   }
 
   @Test
-  void environment_defaultConfiguration_usesSeparatePortsAndVirtualThreads() {
+  void environment_defaultConfiguration_usesSeparatePortsVirtualThreadsAndDualPools() {
     assertThat(serverPort).isPositive();
     assertThat(managementPort).isPositive().isNotEqualTo(serverPort);
-    assertThat(dataSource).isInstanceOf(LazyConnectionDataSourceProxy.class);
+    assertThat(userDataSource).isInstanceOf(LazyConnectionDataSourceProxy.class);
+    assertThat(adminDataSource)
+        .isInstanceOf(LazyConnectionDataSourceProxy.class)
+        .isNotSameAs(userDataSource);
+    assertThat(adminJdbcClient).isNotSameAs(userJdbcClient);
     assertThat(environment.getProperty("spring.threads.virtual.enabled", Boolean.class)).isTrue();
     assertThat(environment.getProperty("spring.application.name")).isEqualTo("tayt-server");
-    assertThat(environment.getProperty("spring.datasource.connection-fetch")).isEqualTo("lazy");
-    assertThat(environment.getProperty("spring.datasource.hikari.initialization-fail-timeout"))
+    assertThat(environment.getProperty("tayt.database.url"))
+        .isEqualTo("jdbc:postgresql://localhost:5432/tayt");
+    assertThat(environment.getProperty("tayt.database.user.username")).isEqualTo("tayt_user");
+    assertThat(environment.getProperty("tayt.database.admin.username")).isEqualTo("tayt_admin");
+    assertThat(environment.getProperty("tayt.database.hikari.initialization-fail-timeout"))
         .isEqualTo("-1");
-    assertThat(environment.getProperty("spring.jdbc.template.query-timeout")).isEqualTo("2s");
+    assertThat(environment.getProperty("tayt.database.hikari.connection-timeout-ms"))
+        .isEqualTo("2000");
+    assertThat(environment.getProperty("tayt.database.hikari.validation-timeout-ms"))
+        .isEqualTo("1000");
+    assertThat(environment.getProperty("tayt.database.query-timeout-seconds")).isEqualTo("2");
+    assertThat(environment.getProperty("tayt.database.user.max-pool-size")).isEqualTo("10");
+    assertThat(environment.getProperty("tayt.database.admin.max-pool-size")).isEqualTo("5");
     assertThat(environment.getProperty("management.health.db.enabled")).isEqualTo("false");
   }
 
   @Test
   void healthz_healthyServer_returnsHttp200UpConformingToOpenApi() {
-    var result = publicClient.get().uri("/healthz").exchange().expectBody().returnResult();
-    var body = new String(result.getResponseBodyContent(), StandardCharsets.UTF_8);
-
-    assertThat(result.getStatus().value()).isEqualTo(200);
-    assertThat(body).isEqualTo("{\"status\":\"UP\"}");
-    contractValidator.assertValidResponse(
-        "GET",
-        "/healthz",
-        200,
-        formatContentType(result.getResponseHeaders().getContentType()),
-        body);
+    assertHealthzUp();
+    assertThat(managementStatus("/actuator/health/readiness")).isEqualTo(200);
   }
 
   @Test
   void healthz_drainFileCreated_returnsHttp500DownAndFailsReadiness() throws IOException {
     Files.createFile(drainFile());
 
-    var result = publicClient.get().uri("/healthz").exchange().expectBody().returnResult();
-    var body = new String(result.getResponseBodyContent(), StandardCharsets.UTF_8);
-
-    assertThat(result.getStatus().value()).isEqualTo(500);
+    var body = assertHealthzDown();
     assertThat(body)
-        .isEqualTo("{\"status\":\"DOWN\"}")
         .doesNotContain("drain")
         .doesNotContain("drainFile")
         .doesNotContain(drainFile().toString());
-    contractValidator.assertValidResponse(
-        "GET",
-        "/healthz",
-        500,
-        formatContentType(result.getResponseHeaders().getContentType()),
-        body);
     assertThat(managementStatus("/actuator/health/liveness")).isEqualTo(200);
     assertThat(managementStatus("/actuator/health/readiness")).isEqualTo(503);
   }
@@ -161,17 +170,7 @@ final class ServerApplicationTest {
     Files.createFile(drainFile());
     Files.delete(drainFile());
 
-    var result = publicClient.get().uri("/healthz").exchange().expectBody().returnResult();
-    var body = new String(result.getResponseBodyContent(), StandardCharsets.UTF_8);
-
-    assertThat(result.getStatus().value()).isEqualTo(200);
-    assertThat(body).isEqualTo("{\"status\":\"UP\"}");
-    contractValidator.assertValidResponse(
-        "GET",
-        "/healthz",
-        200,
-        formatContentType(result.getResponseHeaders().getContentType()),
-        body);
+    assertHealthzUp();
     assertThat(managementStatus("/actuator/health/readiness")).isEqualTo(200);
   }
 
@@ -179,17 +178,7 @@ final class ServerApplicationTest {
   void healthz_readinessRefusingTraffic_returnsHttp500DownWhileLivenessStaysUp() {
     AvailabilityChangeEvent.publish(eventPublisher, this, ReadinessState.REFUSING_TRAFFIC);
 
-    var result = publicClient.get().uri("/healthz").exchange().expectBody().returnResult();
-    var body = new String(result.getResponseBodyContent(), StandardCharsets.UTF_8);
-
-    assertThat(result.getStatus().value()).isEqualTo(500);
-    assertThat(body).isEqualTo("{\"status\":\"DOWN\"}");
-    contractValidator.assertValidResponse(
-        "GET",
-        "/healthz",
-        500,
-        formatContentType(result.getResponseHeaders().getContentType()),
-        body);
+    assertHealthzDown();
     assertThat(managementStatus("/actuator/health/readiness")).isEqualTo(503);
     assertThat(managementStatus("/actuator/health/liveness")).isEqualTo(200);
   }
@@ -199,17 +188,7 @@ final class ServerApplicationTest {
     AvailabilityChangeEvent.publish(eventPublisher, this, ReadinessState.REFUSING_TRAFFIC);
     AvailabilityChangeEvent.publish(eventPublisher, this, ReadinessState.ACCEPTING_TRAFFIC);
 
-    var result = publicClient.get().uri("/healthz").exchange().expectBody().returnResult();
-    var body = new String(result.getResponseBodyContent(), StandardCharsets.UTF_8);
-
-    assertThat(result.getStatus().value()).isEqualTo(200);
-    assertThat(body).isEqualTo("{\"status\":\"UP\"}");
-    contractValidator.assertValidResponse(
-        "GET",
-        "/healthz",
-        200,
-        formatContentType(result.getResponseHeaders().getContentType()),
-        body);
+    assertHealthzUp();
     assertThat(managementStatus("/actuator/health/readiness")).isEqualTo(200);
   }
 
@@ -217,17 +196,7 @@ final class ServerApplicationTest {
   void healthz_livenessBroken_returnsHttp500DownAndFailsLiveness() {
     AvailabilityChangeEvent.publish(eventPublisher, this, LivenessState.BROKEN);
 
-    var result = publicClient.get().uri("/healthz").exchange().expectBody().returnResult();
-    var body = new String(result.getResponseBodyContent(), StandardCharsets.UTF_8);
-
-    assertThat(result.getStatus().value()).isEqualTo(500);
-    assertThat(body).isEqualTo("{\"status\":\"DOWN\"}");
-    contractValidator.assertValidResponse(
-        "GET",
-        "/healthz",
-        500,
-        formatContentType(result.getResponseHeaders().getContentType()),
-        body);
+    assertHealthzDown();
     assertThat(managementStatus("/actuator/health/liveness")).isEqualTo(503);
   }
 
@@ -236,17 +205,7 @@ final class ServerApplicationTest {
     AvailabilityChangeEvent.publish(eventPublisher, this, LivenessState.BROKEN);
     AvailabilityChangeEvent.publish(eventPublisher, this, LivenessState.CORRECT);
 
-    var result = publicClient.get().uri("/healthz").exchange().expectBody().returnResult();
-    var body = new String(result.getResponseBodyContent(), StandardCharsets.UTF_8);
-
-    assertThat(result.getStatus().value()).isEqualTo(200);
-    assertThat(body).isEqualTo("{\"status\":\"UP\"}");
-    contractValidator.assertValidResponse(
-        "GET",
-        "/healthz",
-        200,
-        formatContentType(result.getResponseHeaders().getContentType()),
-        body);
+    assertHealthzUp();
     assertThat(managementStatus("/actuator/health/liveness")).isEqualTo(200);
   }
 
@@ -266,57 +225,57 @@ final class ServerApplicationTest {
   }
 
   @Test
-  void healthz_databaseUnavailable_returnsHttp500DownAndFailsReadinessWhileLivenessStaysUp() {
-    stubDatabaseUnavailable();
+  void healthz_userDatabaseUnavailable_returnsHttp500DownAndFailsReadinessWhileLivenessStaysUp() {
+    stubDatabaseUnavailable(userJdbcClient);
 
-    var result = publicClient.get().uri("/healthz").exchange().expectBody().returnResult();
-    var body = new String(result.getResponseBodyContent(), StandardCharsets.UTF_8);
-
-    assertThat(result.getStatus().value()).isEqualTo(500);
-    assertThat(body)
-        .isEqualTo("{\"status\":\"DOWN\"}")
-        .doesNotContain("sql")
-        .doesNotContain("SQL")
-        .doesNotContain("database")
-        .doesNotContain("postgres")
-        .doesNotContain("08001")
-        .doesNotContain("unreachable");
-    contractValidator.assertValidResponse(
-        "GET",
-        "/healthz",
-        500,
-        formatContentType(result.getResponseHeaders().getContentType()),
-        body);
-    assertThat(managementStatus("/actuator/health/readiness")).isEqualTo(503);
-    assertThat(managementStatus("/actuator/health/liveness")).isEqualTo(200);
+    assertDatabaseOutageResponse();
   }
 
   @Test
-  void healthz_databaseRestored_recoversToHttp200UpAndRestoresReadiness() {
-    stubDatabaseUnavailable();
-    assertThat(publicStatus("/healthz")).isEqualTo(500);
-    assertThat(managementStatus("/actuator/health/readiness")).isEqualTo(503);
+  void healthz_adminDatabaseUnavailable_returnsHttp500DownAndFailsReadinessWhileLivenessStaysUp() {
+    stubDatabaseUnavailable(adminJdbcClient);
 
-    stubDatabaseAvailable();
+    assertDatabaseOutageResponse();
+  }
 
-    var result = publicClient.get().uri("/healthz").exchange().expectBody().returnResult();
-    var body = new String(result.getResponseBodyContent(), StandardCharsets.UTF_8);
+  @Test
+  void healthz_bothDatabasesUnavailable_returnsHttp500DownAndFailsReadinessWhileLivenessStaysUp() {
+    stubDatabaseUnavailable(userJdbcClient);
+    stubDatabaseUnavailable(adminJdbcClient);
 
-    assertThat(result.getStatus().value()).isEqualTo(200);
-    assertThat(body).isEqualTo("{\"status\":\"UP\"}");
-    contractValidator.assertValidResponse(
-        "GET",
-        "/healthz",
-        200,
-        formatContentType(result.getResponseHeaders().getContentType()),
-        body);
+    assertDatabaseOutageResponse();
+  }
+
+  @Test
+  void healthz_onlyUserDatabaseRestoredAfterOutage_remainsHttp500DownAndFailsReadiness() {
+    stubDatabaseUnavailable(userJdbcClient);
+    stubDatabaseUnavailable(adminJdbcClient);
+    publicStatus("/healthz");
+
+    stubDatabaseAvailable(userJdbcClient);
+
+    assertDatabaseOutageResponse();
+  }
+
+  @Test
+  void healthz_bothDatabasesRestoredAfterOutage_recoversToHttp200UpAndRestoresReadiness() {
+    stubDatabaseUnavailable(userJdbcClient);
+    stubDatabaseUnavailable(adminJdbcClient);
+    publicStatus("/healthz");
+
+    stubDatabaseAvailable(userJdbcClient);
+    stubDatabaseAvailable(adminJdbcClient);
+
+    assertHealthzUp();
     assertThat(managementStatus("/actuator/health/readiness")).isEqualTo(200);
   }
 
   @Test
-  void main_nonWebMode_startsActiveContextWithRequiredBeans(@TempDir Path mainTempDir) {
+  void main_nonWebMode_startsActiveContextWithRequiredDualPoolBeans(@TempDir Path mainTempDir) {
     var capturedContext = new AtomicReference<@Nullable ConfigurableApplicationContext>();
     var runListener = new CapturingRunListener(capturedContext);
+    HikariDataSource primaryHikari;
+    HikariDataSource secondaryHikari;
     try {
       SpringApplication.withHook(
           application -> runListener,
@@ -329,22 +288,87 @@ final class ServerApplicationTest {
                     "--tayt.health.drain-file=" + mainTempDir.resolve("main-drain")
                   }));
       var context = requireNonNull(capturedContext.get());
-      assertThat(context.isActive()).isTrue();
-      assertThat(context.getBean(HealthzController.class)).isNotNull();
-      assertThat(context.getBean(DrainFileHealthIndicator.class)).isNotNull();
-      assertThat(context.getBean(DatabaseProbe.class)).isNotNull();
-      assertThat(context.getBean(DatabaseHealthIndicator.class)).isNotNull();
-      assertThat(context.getBean(DataSource.class))
-          .isInstanceOf(LazyConnectionDataSourceProxy.class);
-      var registry = context.getBean(HealthContributorRegistry.class);
-      assertThat(registry.getContributor("database")).isNotNull();
-      assertThat(registry.getContributor("db")).isNull();
+      assertRequiredNonWebBeans(context);
+      var primaryDataSource = context.getBean(DataSource.class);
+      var secondaryDataSource = context.getBean("adminDataSource", DataSource.class);
+      assertThat(secondaryDataSource).isNotSameAs(primaryDataSource);
+      primaryHikari = unwrapHikariDataSource(primaryDataSource);
+      secondaryHikari = unwrapHikariDataSource(secondaryDataSource);
+      assertThat(primaryHikari.isClosed()).isFalse();
+      assertThat(secondaryHikari.isClosed()).isFalse();
     } finally {
       var context = capturedContext.get();
       if (context != null) {
         context.close();
       }
     }
+
+    assertThat(primaryHikari.isClosed()).isTrue();
+    assertThat(secondaryHikari.isClosed()).isTrue();
+  }
+
+  private static void assertRequiredNonWebBeans(ConfigurableApplicationContext context) {
+    assertThat(context.isActive()).isTrue();
+    assertThat(context.getBean(HealthzController.class)).isNotNull();
+    assertThat(context.getBean(DrainFileHealthIndicator.class)).isNotNull();
+    assertThat(context.getBean(DatabaseProbe.class)).isNotNull();
+    assertThat(context.getBean(DatabaseHealthIndicator.class)).isNotNull();
+    assertThat(context.getBeansOfType(HikariDataSource.class)).isEmpty();
+    assertThat(context.getBeansOfType(DataSource.class))
+        .containsOnlyKeys("userDataSource", "adminDataSource");
+    var registry = context.getBean(HealthContributorRegistry.class);
+    assertThat(registry.getContributor("database")).isNotNull();
+    assertThat(registry.getContributor("db")).isNull();
+  }
+
+  private static HikariDataSource unwrapHikariDataSource(DataSource dataSource) {
+    assertThat(dataSource).isInstanceOf(LazyConnectionDataSourceProxy.class);
+    return (HikariDataSource)
+        requireNonNull(((LazyConnectionDataSourceProxy) dataSource).getTargetDataSource());
+  }
+
+  private void assertDatabaseOutageResponse() {
+    var body = assertHealthzDown();
+    assertThat(body)
+        .doesNotContain("sql")
+        .doesNotContain("SQL")
+        .doesNotContain("database")
+        .doesNotContain("postgres")
+        .doesNotContain("08001")
+        .doesNotContain("unreachable")
+        .doesNotContain("tayt_user")
+        .doesNotContain("tayt_admin");
+    assertThat(managementStatus("/actuator/health/readiness")).isEqualTo(503);
+    assertThat(managementStatus("/actuator/health/liveness")).isEqualTo(200);
+  }
+
+  private void assertHealthzUp() {
+    var result = publicClient.get().uri("/healthz").exchange().expectBody().returnResult();
+    var body = new String(result.getResponseBodyContent(), StandardCharsets.UTF_8);
+
+    assertThat(result.getStatus().value()).isEqualTo(200);
+    assertThat(body).isEqualTo("{\"status\":\"UP\"}");
+    contractValidator.assertValidResponse(
+        "GET",
+        "/healthz",
+        200,
+        formatContentType(result.getResponseHeaders().getContentType()),
+        body);
+  }
+
+  private String assertHealthzDown() {
+    var result = publicClient.get().uri("/healthz").exchange().expectBody().returnResult();
+    var body = new String(result.getResponseBodyContent(), StandardCharsets.UTF_8);
+
+    assertThat(result.getStatus().value()).isEqualTo(500);
+    assertThat(body).isEqualTo("{\"status\":\"DOWN\"}");
+    contractValidator.assertValidResponse(
+        "GET",
+        "/healthz",
+        500,
+        formatContentType(result.getResponseHeaders().getContentType()),
+        body);
+    return body;
   }
 
   private int publicStatus(String uri) {
@@ -367,18 +391,19 @@ final class ServerApplicationTest {
   }
 
   private void restoreHealthyState() throws IOException {
-    stubDatabaseAvailable();
+    stubDatabaseAvailable(userJdbcClient);
+    stubDatabaseAvailable(adminJdbcClient);
     Files.deleteIfExists(drainFile());
     AvailabilityChangeEvent.publish(eventPublisher, this, LivenessState.CORRECT);
     AvailabilityChangeEvent.publish(eventPublisher, this, ReadinessState.ACCEPTING_TRAFFIC);
   }
 
-  private void stubDatabaseAvailable() {
+  private void stubDatabaseAvailable(JdbcClient jdbcClient) {
     reset(jdbcClient);
     when(jdbcClient.sql("SELECT 1").query(Integer.class).optional()).thenReturn(Optional.of(1));
   }
 
-  private void stubDatabaseUnavailable() {
+  private void stubDatabaseUnavailable(JdbcClient jdbcClient) {
     reset(jdbcClient);
     when(jdbcClient.sql("SELECT 1").query(Integer.class).optional())
         .thenThrow(

@@ -40,6 +40,7 @@ dependencies {
   testImplementation(project(":common"))
   testImplementation(project(":api"))
   testImplementation(project(":database"))
+  testImplementation(project(":migration"))
   testImplementation(project(":server"))
   testImplementation(libs.cucumber.java)
   testImplementation(libs.cucumber.junit.platform.engine)
@@ -50,7 +51,8 @@ dependencies {
   testRuntimeOnly(libs.junit.platform.launcher)
 }
 
-val auditedSiblingModules = listOf(":test", ":common", ":api", ":database", ":server")
+val auditedSiblingModules =
+  listOf(":test", ":common", ":api", ":database", ":migration", ":server")
 val siblingTestClasses = objects.fileCollection()
 auditedSiblingModules.forEach { modulePath ->
   evaluationDependsOn(modulePath)
