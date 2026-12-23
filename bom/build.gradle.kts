@@ -8,6 +8,7 @@ dependencies {
     api(project(":test"))
     api(project(":common"))
     api(project(":api"))
+    api(project(":database"))
     api(project(":server"))
     api(project(":integration"))
   }

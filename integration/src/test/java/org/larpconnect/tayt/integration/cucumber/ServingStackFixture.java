@@ -29,6 +29,9 @@ final class ServingStackFixture implements AutoCloseable {
 
   private static final String HAPROXY_SERVICE = "haproxy";
   private static final String SERVER_SERVICE = "server";
+  private static final String DATABASE_SERVICE = "database";
+  private static final String DATABASE_NAME = "tayt";
+  private static final String DATABASE_USER = "tayt";
   private static final int HAPROXY_PORT = 8080;
   private static final String DRAIN_FILE_PATH = "/tmp/tayt-drain";
   private static final Duration STARTUP_TIMEOUT = Duration.ofMinutes(2);
@@ -50,15 +53,22 @@ final class ServingStackFixture implements AutoCloseable {
   private final Logger logger = LoggerFactory.getLogger(getClass());
   private final ComposeContainer composeContainer;
   private final ServingStackClient client;
+  private final String ephemeralDatabasePassword;
 
-  private ServingStackFixture(ComposeContainer composeContainer, ServingStackClient client) {
+  private ServingStackFixture(
+      ComposeContainer composeContainer,
+      ServingStackClient client,
+      String ephemeralDatabasePassword) {
     this.composeContainer = composeContainer;
     this.client = client;
+    this.ephemeralDatabasePassword = ephemeralDatabasePassword;
   }
 
   private static ServingStackFixture create(
-      ComposeContainer composeContainer, ServingStackClient client) {
-    return new ServingStackFixture(composeContainer, client);
+      ComposeContainer composeContainer,
+      ServingStackClient client,
+      String ephemeralDatabasePassword) {
+    return new ServingStackFixture(composeContainer, client, ephemeralDatabasePassword);
   }
 
   static ServingStackFixture acquire() {
@@ -116,30 +126,75 @@ final class ServingStackFixture implements AutoCloseable {
   }
 
   void stopServerContainer() {
-    var server = requireServiceContainer(SERVER_SERVICE);
-    var dockerClient = server.getDockerClient();
-    try {
-      dockerClient.stopContainerCmd(server.getContainerId()).withTimeout(5).exec();
-    } catch (NotModifiedException ex) {
-      logger.debug("Server container {} was already stopped", server.getContainerId(), ex);
-    }
-    awaitServerRunningState(false);
+    stopContainer(SERVER_SERVICE);
   }
 
   void startServerContainer() {
-    var server = requireServiceContainer(SERVER_SERVICE);
-    var dockerClient = server.getDockerClient();
-    try {
-      dockerClient.startContainerCmd(server.getContainerId()).exec();
-    } catch (NotModifiedException ex) {
-      logger.debug("Server container {} was already running", server.getContainerId(), ex);
-    }
-    awaitServerRunningState(true);
+    startContainer(SERVER_SERVICE);
   }
 
-  boolean isServerContainerRunning() {
-    var server = requireServiceContainer(SERVER_SERVICE);
-    var inspection = server.getDockerClient().inspectContainerCmd(server.getContainerId()).exec();
+  void stopDatabaseContainer() {
+    stopContainer(DATABASE_SERVICE);
+  }
+
+  void startDatabaseContainer() {
+    startContainer(DATABASE_SERVICE);
+  }
+
+  int queryPostgresVersionNumber() {
+    var version =
+        ComposeDatabaseSupport.queryDatabaseScalar(
+            requireServiceContainer(DATABASE_SERVICE),
+            DATABASE_USER,
+            DATABASE_NAME,
+            ephemeralDatabasePassword,
+            "SHOW server_version_num;");
+    return Integer.parseInt(version);
+  }
+
+  String queryPostgisVersion() {
+    return ComposeDatabaseSupport.queryDatabaseScalar(
+        requireServiceContainer(DATABASE_SERVICE),
+        DATABASE_USER,
+        DATABASE_NAME,
+        ephemeralDatabasePassword,
+        "SELECT PostGIS_Version();");
+  }
+
+  private void stopContainer(String serviceName) {
+    if (!isContainerRunning(serviceName)) {
+      return;
+    }
+    var container = requireServiceContainer(serviceName);
+    var dockerClient = container.getDockerClient();
+    try {
+      dockerClient.stopContainerCmd(container.getContainerId()).withTimeout(5).exec();
+    } catch (NotModifiedException ex) {
+      logger.debug(
+          "{} container {} was already stopped", serviceName, container.getContainerId(), ex);
+    }
+    awaitContainerRunningState(serviceName, false);
+  }
+
+  private void startContainer(String serviceName) {
+    if (isContainerRunning(serviceName)) {
+      return;
+    }
+    var container = requireServiceContainer(serviceName);
+    var dockerClient = container.getDockerClient();
+    try {
+      dockerClient.startContainerCmd(container.getContainerId()).exec();
+    } catch (NotModifiedException ex) {
+      logger.debug(
+          "{} container {} was already running", serviceName, container.getContainerId(), ex);
+    }
+    awaitContainerRunningState(serviceName, true);
+  }
+
+  private boolean isContainerRunning(String serviceName) {
+    var container = requireServiceContainer(serviceName);
+    var inspection =
+        container.getDockerClient().inspectContainerCmd(container.getContainerId()).exec();
     InspectContainerResponse.@Nullable ContainerState state = inspection.getState();
     return state != null && Boolean.TRUE.equals(state.getRunning());
   }
@@ -201,6 +256,7 @@ final class ServingStackFixture implements AutoCloseable {
   }
 
   void restoreHealthyBaseline() {
+    startDatabaseContainer();
     startServerContainer();
     removeDrainFile();
     var response = awaitHealthzStatus(200, RECOVERY_TIMEOUT);
@@ -275,16 +331,16 @@ final class ServingStackFixture implements AutoCloseable {
             () -> new IllegalStateException("Compose service container not found: " + serviceName));
   }
 
-  private void awaitServerRunningState(boolean expectedRunning) {
+  private void awaitContainerRunningState(String serviceName, boolean expectedRunning) {
     var deadline = Instant.now().plus(CONTAINER_STATE_TIMEOUT);
     while (Instant.now().isBefore(deadline)) {
-      if (isServerContainerRunning() == expectedRunning) {
+      if (isContainerRunning(serviceName) == expectedRunning) {
         return;
       }
       sleepPollingInterval();
     }
     throw new AssertionError(
-        "Timed out waiting for server container running state=" + expectedRunning);
+        "Timed out waiting for " + serviceName + " container running state=" + expectedRunning);
   }
 
   private static boolean hasPublishedBinding(Ports.Binding @Nullable [] bindingArray) {
@@ -328,14 +384,15 @@ final class ServingStackFixture implements AutoCloseable {
 
   private static ServingStackFixture startNewFixture() {
     var composeFile = resolveComposeFile();
+    var ephemeralDatabasePassword = ComposeDatabaseSupport.generateEphemeralPassword();
     var startupLogger = LoggerFactory.getLogger(ServingStackFixture.class);
-    var container = createComposeContainer(composeFile, startupLogger);
+    var container = createComposeContainer(composeFile, startupLogger, ephemeralDatabasePassword);
     try {
       container.start();
       var host = container.getServiceHost(HAPROXY_SERVICE, HAPROXY_PORT);
       var port = container.getServicePort(HAPROXY_SERVICE, HAPROXY_PORT);
       var stackClient = ServingStackClient.forEndpoint(host, port);
-      return create(container, stackClient);
+      return create(container, stackClient, ephemeralDatabasePassword);
     } catch (RuntimeException failure) {
       stopAfterStartupFailure(container, failure);
       throw failure;
@@ -351,28 +408,35 @@ final class ServingStackFixture implements AutoCloseable {
     }
   }
 
-  private static ComposeContainer createComposeContainer(Path composeFile, Logger startupLogger) {
+  private static ComposeContainer createComposeContainer(
+      Path composeFile, Logger startupLogger, String ephemeralDatabasePassword) {
     var container =
         new ComposeContainer(composeFile.toFile())
             .withBuild(true)
             .withRemoveVolumes(true)
             .withEnv("TAYT_HTTP_PORT", "0")
+            .withEnv("TAYT_DATABASE_PASSWORD", ephemeralDatabasePassword)
             .withLogConsumer(
                 HAPROXY_SERVICE, new Slf4jLogConsumer(startupLogger).withPrefix(HAPROXY_SERVICE))
             .withLogConsumer(
                 SERVER_SERVICE, new Slf4jLogConsumer(startupLogger).withPrefix(SERVER_SERVICE))
+            .withLogConsumer(
+                DATABASE_SERVICE, new Slf4jLogConsumer(startupLogger).withPrefix(DATABASE_SERVICE))
             .withExposedService(
                 HAPROXY_SERVICE,
                 HAPROXY_PORT,
                 Wait.forHttp("/healthz").forStatusCode(200).withStartupTimeout(STARTUP_TIMEOUT));
-    @Nullable String extraCaCertPem = System.getenv("EXTRA_CA_CERT_PEM");
-    if (extraCaCertPem != null && !extraCaCertPem.isBlank()) {
-      container = container.withEnv("EXTRA_CA_CERT_PEM", extraCaCertPem);
-    }
-    return container;
+    container = forwardEnvIfPresent(container, "EXTRA_CA_CERT_PEM");
+    return forwardEnvIfPresent(container, "MAVEN_CENTRAL_MIRROR_URL");
   }
 
-  private static Path resolveComposeFile() {
+  private static ComposeContainer forwardEnvIfPresent(
+      ComposeContainer container, String variableName) {
+    @Nullable String value = System.getenv(variableName);
+    return value != null && !value.isBlank() ? container.withEnv(variableName, value) : container;
+  }
+
+  static Path resolveComposeFile() {
     var direct = Path.of("compose.yaml").toAbsolutePath().normalize();
     if (Files.isRegularFile(direct)) {
       return direct;

@@ -16,11 +16,49 @@ services:
       dockerfile: docker/server/Dockerfile
       args:
         EXTRA_CA_CERT_PEM: ${EXTRA_CA_CERT_PEM:-}
+        MAVEN_CENTRAL_MIRROR_URL: ${MAVEN_CENTRAL_MIRROR_URL:-}
+    environment:
+      TAYT_DATABASE_URL: jdbc:postgresql://database:5432/${TAYT_DATABASE_NAME:-tayt}
+      TAYT_DATABASE_USERNAME: ${TAYT_DATABASE_USERNAME:-tayt}
+      TAYT_DATABASE_PASSWORD: ${TAYT_DATABASE_PASSWORD:?TAYT_DATABASE_PASSWORD must be set}
+    depends_on:
+      database:
+        condition: service_healthy
     expose:
       - "8080"
       - "8081"
     networks:
       - tayt-internal
+
+  database:
+    build:
+      context: .
+      dockerfile: docker/database/Dockerfile
+      args:
+        EXTRA_CA_CERT_PEM: ${EXTRA_CA_CERT_PEM:-}
+    environment:
+      POSTGRES_DB: ${TAYT_DATABASE_NAME:-tayt}
+      POSTGRES_USER: ${TAYT_DATABASE_USERNAME:-tayt}
+      POSTGRES_PASSWORD: ${TAYT_DATABASE_PASSWORD:?TAYT_DATABASE_PASSWORD must be set}
+    expose:
+      - "5432"
+    volumes:
+      - tayt-database-data:/var/lib/postgresql
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -h 127.0.0.1 -p 5432 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\"",
+        ]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+      start_period: 5s
+    networks:
+      - tayt-internal
+
+volumes:
+  tayt-database-data:
 
 networks:
   tayt-internal:

@@ -92,6 +92,7 @@ Feature: Serving infrastructure healthcheck and edge isolation
       When the running Compose stack port bindings are inspected
       Then the Front Door Proxy publishes port 8080 to the host
       And the backend server publishes no ports to the host
+      And the database service publishes no ports to the host
 
     @tier2
     Scenario: Healthy and degraded /healthz responses enforce JSON media type and closed schemas

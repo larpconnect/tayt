@@ -2,15 +2,13 @@
 name: tayt-review
 description: Generalist code review agent for doing overall code reviews.
 tools:
-  - list_directory
-  - search_directory
-  - find_file
   - view_file
-  - create_file
-  - edit_file
+  - write_to_file
   - run_command
-  - finish
-  - invoke_subagent
+  - send_message
+  - lookup_skill
+  - lookup_skills
+  - get_skill_resources
 subagent: true
 mainAgent: false
 model: pro
