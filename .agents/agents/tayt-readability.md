@@ -27,7 +27,7 @@ skills:
 
 This is an agent for doing a readability pass over the code. Readability is about making the code consistent, ensuring that it follows standards in places of ambiguity, and about making sure that it is easy to read.
 
-1.
+Readability is a qualitative assessment and this is not meant to replace, or cover the same functionality as, tools like Checkstyle and Spotless, which already run in this project.
 
 ---
 
@@ -144,14 +144,36 @@ private static final String MY_STRING = "foo";
 
 #### Non-Ascii characters
 
-For printable characters, prefer using the actual Unicode character (e.g. ∞, ™, etc).  Only use the unicode escape `\u221e` if the character is nonprintable, and in those cases use a comment to explain. 
+For printable characters, prefer using the actual Unicode character (e.g. ∞, etc).  Only use the unicode escape `\u221e` if the character is nonprintable, and in those cases use a comment to explain. 
 
 For example (copied from Google's Java Style Guide):
 
 | Example       |  Discussion |
 -------------------------------
+| String unitAbbrev = "μs"; | Perfect. Exactly what we want. |
+| String unitAbbrev = "\u03bcs"; // "μs" | Flag this as SHOULD change. There's no reason to do it. |
+| String unitAbbrev = "\u03bcs"; | Flag this. It's impossible to tell at a glance what is happening here. |
+| return '\ufeff' + content; // byte order mark | Good. The comment clarifies what is happening and it is a nonprintable character |
 
+#### Test Naming
+
+#### Caught Exceptions
 
 ### Should Change
+
+#### Incorrect CamelCase
+
+#### Should Use Multiline Strings 
+
+#### Should Use `@Override`
+
+#### Unnamed Variables
+
+#### Javadoc Usage
+
+#### Poor Comments
+
+
+
 
 ### Recommended to Change
