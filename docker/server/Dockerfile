@@ -61,18 +61,21 @@ COPY test/build.gradle.kts test/build.gradle.kts
 COPY common/build.gradle.kts common/build.gradle.kts
 COPY api/build.gradle.kts api/build.gradle.kts
 COPY database/build.gradle.kts database/build.gradle.kts
+COPY migration/build.gradle.kts migration/build.gradle.kts
 COPY server/build.gradle.kts server/build.gradle.kts
 COPY integration/build.gradle.kts integration/build.gradle.kts
 
-RUN ./gradlew --no-daemon :server:dependencies --configuration runtimeClasspath > /dev/null \
-    && ./gradlew --no-daemon :server:dependencies --configuration errorprone > /dev/null
+RUN ./gradlew --no-daemon :migration:dependencies --configuration runtimeClasspath :server:dependencies --configuration runtimeClasspath > /dev/null \
+    && ./gradlew --no-daemon :migration:dependencies --configuration errorprone :server:dependencies --configuration errorprone > /dev/null
 
 COPY common/src/main common/src/main
 COPY api/src/main api/src/main
 COPY database/src/main database/src/main
+COPY migration/src/main migration/src/main
 COPY server/src/main server/src/main
 
-RUN ./gradlew --no-daemon :server:installDist -x check \
+RUN ./gradlew --no-daemon :migration:installDist :server:installDist -x check \
+    && rm -f /workspace/migration/build/install/migration/bin/migration.bat \
     && rm -f /workspace/server/build/install/server/bin/server.bat
 
 FROM eclipse-temurin:25.0.5.1_2-jre-noble AS runtime
@@ -80,10 +83,12 @@ RUN groupadd --system tayt \
     && useradd --system --gid tayt --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin tayt
 
 WORKDIR /opt/tayt
-COPY --from=build /workspace/server/build/install/server /opt/tayt
+COPY --from=build /workspace/migration/build/install/migration /opt/tayt/migration
+COPY --from=build /workspace/server/build/install/server /opt/tayt/server
+COPY --chmod=0755 docker/server/entrypoint.sh /opt/tayt/entrypoint.sh
 
 USER tayt:tayt
 
 EXPOSE 8080 8081
 
-ENTRYPOINT ["/opt/tayt/bin/server"]
+ENTRYPOINT ["/opt/tayt/entrypoint.sh"]

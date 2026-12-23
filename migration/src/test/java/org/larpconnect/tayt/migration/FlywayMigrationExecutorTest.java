@@ -1,0 +1,137 @@
+package org.larpconnect.tayt.migration;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import org.flywaydb.core.Flyway;
+import org.flywaydb.core.api.FlywayException;
+import org.flywaydb.core.api.Location;
+import org.flywaydb.core.api.configuration.FluentConfiguration;
+import org.flywaydb.core.api.output.MigrateResult;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+@ExtendWith(MockitoExtension.class)
+final class FlywayMigrationExecutorTest {
+  private static final MigrationConfig SAMPLE_CONFIG =
+      new MigrationConfig("jdbc:postgresql://database:5432/tayt", "tayt", "top-secret", 15, 2);
+
+  private final Flyway flyway;
+
+  FlywayMigrationExecutorTest(@Mock Flyway flyway) {
+    this.flyway = flyway;
+  }
+
+  @Test
+  void execute_pendingMigrationSucceeds_configuresFlywayAndReturnsSucceededOutcome() {
+    var migrateResult = new MigrateResult("12.11.0", "tayt", "tayt", "PostgreSQL");
+    migrateResult.migrationsExecuted = 1;
+    migrateResult.targetSchemaVersion = "1";
+    when(flyway.migrate()).thenReturn(migrateResult);
+    var configuration = stubRealConfiguration();
+    var executor = FlywayMigrationExecutor.create(() -> configuration);
+
+    var outcome = executor.execute(SAMPLE_CONFIG);
+
+    assertThat(outcome).isEqualTo(new MigrationOutcome.Succeeded(1, "1"));
+    assertThat(configuration.getDataSource()).isNotNull();
+    assertThat(configuration.getDefaultSchema()).isEqualTo("tayt");
+    assertThat(configuration.getSchemas()).containsExactly("tayt");
+    assertThat(configuration.isCreateSchemas()).isTrue();
+    assertThat(configuration.getLocations())
+        .extracting(Location::getDescriptor)
+        .containsExactly("classpath:db/migration");
+    assertThat(configuration.getConnectRetries()).isEqualTo(15);
+    assertThat(configuration.getConnectRetriesInterval()).isEqualTo(2);
+    verify(flyway).migrate();
+  }
+
+  @Test
+  void execute_alreadyMigratedIdempotently_returnsZeroExecutedAndVersion() {
+    var migrateResult = new MigrateResult("12.11.0", "tayt", "tayt", "PostgreSQL");
+    migrateResult.migrationsExecuted = 0;
+    migrateResult.targetSchemaVersion = null;
+    when(flyway.migrate()).thenReturn(migrateResult);
+    var configuration = stubRealConfiguration();
+    var executor = FlywayMigrationExecutor.create(() -> configuration);
+
+    var outcome = executor.execute(SAMPLE_CONFIG);
+
+    assertThat(outcome).isEqualTo(new MigrationOutcome.Succeeded(0, "none"));
+  }
+
+  @Test
+  void execute_flywayExceptionWithMessage_returnsFailedOutcomeWithoutLeakingPassword() {
+    var configuration = stubRealConfiguration();
+    var configWithQuery =
+        new MigrationConfig(
+            "jdbc:postgresql://database:5432/tayt?sslmode=require&password=url-secret",
+            "tayt",
+            "top-secret",
+            15,
+            2);
+    when(flyway.migrate()).thenThrow(new FlywayException("Checksum mismatch on V1"));
+    var executor = FlywayMigrationExecutor.create(() -> configuration);
+
+    var outcome = executor.execute(configWithQuery);
+
+    assertThat(outcome).isEqualTo(new MigrationOutcome.Failed("Checksum mismatch on V1"));
+  }
+
+  @Test
+  void execute_flywayExceptionWithoutMessage_fallsBackToExceptionClassName() {
+    var configuration = stubRealConfiguration();
+    when(flyway.migrate()).thenThrow(new FlywayException());
+    var executor = FlywayMigrationExecutor.create(() -> configuration);
+
+    var outcome = executor.execute(SAMPLE_CONFIG);
+
+    assertThat(outcome).isEqualTo(new MigrationOutcome.Failed("FlywayException"));
+  }
+
+  @Test
+  void execute_unexpectedRuntimeException_returnsFailedOutcome() {
+    var configuration = stubRealConfiguration();
+    when(flyway.migrate()).thenThrow(new IllegalStateException("Driver unavailable"));
+    var executor = FlywayMigrationExecutor.create(() -> configuration);
+
+    var outcome = executor.execute(SAMPLE_CONFIG);
+
+    assertThat(outcome).isEqualTo(new MigrationOutcome.Failed("Driver unavailable"));
+  }
+
+  @Test
+  void execute_unexpectedRuntimeExceptionWithoutMessage_fallsBackToClassName() {
+    var configuration = stubRealConfiguration();
+    when(flyway.migrate()).thenThrow(new IllegalStateException());
+    var executor = FlywayMigrationExecutor.create(() -> configuration);
+
+    var outcome = executor.execute(SAMPLE_CONFIG);
+
+    assertThat(outcome).isEqualTo(new MigrationOutcome.Failed("IllegalStateException"));
+  }
+
+  @Test
+  void createDefault_defaultClasspath_returnsExecutorAndFindsMigrationResources() {
+    var executor = FlywayMigrationExecutor.createDefault();
+    var v1Resource =
+        FlywayMigrationExecutorTest.class.getResource(
+            "/db/migration/V1__initialize_schemas_and_privileges.sql");
+    var logbackResource = FlywayMigrationExecutorTest.class.getResource("/logback.xml");
+
+    assertThat(executor).isInstanceOf(DefaultFlywayMigrationExecutor.class);
+    assertThat(v1Resource).isNotNull();
+    assertThat(logbackResource).isNotNull();
+  }
+
+  private FluentConfiguration stubRealConfiguration() {
+    var configuration = spy(Flyway.configure());
+    doReturn(flyway).when(configuration).load();
+    return configuration;
+  }
+}

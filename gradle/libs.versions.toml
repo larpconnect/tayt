@@ -50,6 +50,10 @@ spring-boot-starter-jdbc = { module = "org.springframework.boot:spring-boot-star
 spring-boot-starter-webmvc-test = { module = "org.springframework.boot:spring-boot-starter-webmvc-test" }
 spring-boot-resttestclient = { module = "org.springframework.boot:spring-boot-resttestclient" }
 postgresql = { module = "org.postgresql:postgresql" }
+hikari = { module = "com.zaxxer:HikariCP" }
+flyway-core = { module = "org.flywaydb:flyway-core" }
+flyway-database-postgresql = { module = "org.flywaydb:flyway-database-postgresql" }
+logback-classic = { module = "ch.qos.logback:logback-classic" }
 jackson-databind = { module = "tools.jackson.core:jackson-databind" }
 
 json-schema-validator = { module = "com.networknt:json-schema-validator", version.ref = "json-schema-validator" }

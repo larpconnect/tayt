@@ -48,7 +48,7 @@ final class ArchitectureIntegrationTest {
   private static final String TESTABLE_ANN = "org.junit.platform.commons.annotation.Testable";
   private static final String SUITE_ANN = "org.junit.platform.suite.api.Suite";
   private static final ImmutableSet<String> NON_LIBRARY_MODULES =
-      ImmutableSet.of("server", "integration");
+      ImmutableSet.of("migration", "server", "integration");
   private static final ImmutableSet<String> CONFIG_ANNS =
       ImmutableSet.of(CONFIG_ANN, "org.springframework.boot.SpringBootConfiguration", BOOT_APP_ANN);
 
@@ -96,7 +96,7 @@ final class ArchitectureIntegrationTest {
     classes()
         .should()
         .resideInAnyPackage(
-            modulePkgs("test", "common", "api", "database", "server", "integration"))
+            modulePkgs("test", "common", "api", "database", "migration", "server", "integration"))
         .check(ALL_PROJECT);
     classes()
         .should(condition("match source Gradle module", ArchitectureIntegrationTest::checkParity))
@@ -128,11 +128,30 @@ final class ArchitectureIntegrationTest {
     classes()
         .should(condition("not depend upward", ArchitectureIntegrationTest::checkNoUpwardDep))
         .check(PRODUCTION);
-    forbidModuleDeps("common", "api", "database", "server", "test", "integration");
-    forbidModuleDeps("test", "common", "api", "database", "server", "integration");
-    forbidModuleDeps("api", "database", "server", "integration", "test");
-    forbidModuleDeps("database", "api", "server", "integration", "test");
-    forbidModuleDeps("server", "integration", "test");
+    forbidModuleDeps("common", "api", "database", "migration", "server", "test", "integration");
+    forbidModuleDeps("test", "common", "api", "database", "migration", "server", "integration");
+    forbidModuleDeps("api", "database", "migration", "server", "integration", "test");
+    forbidModuleDeps("database", "api", "migration", "server", "integration", "test");
+    forbidModuleDeps("migration", "api", "database", "server", "integration", "test");
+    forbidModuleDeps("server", "migration", "integration", "test");
+  }
+
+  @Test
+  void migrationAndRuntimeModules_frameworkIsolation_keepsMigrationSpringFreeAndRuntimeNoFlyway() {
+    noClasses()
+        .that()
+        .resideInAPackage("org.larpconnect.tayt.migration..")
+        .should()
+        .dependOnClassesThat()
+        .resideInAPackage("org.springframework..")
+        .check(PRODUCTION);
+    noClasses()
+        .that()
+        .resideInAnyPackage(modulePkgs("test", "common", "api", "database", "server"))
+        .should()
+        .dependOnClassesThat()
+        .resideInAPackage("org.flywaydb..")
+        .check(PRODUCTION);
   }
 
   @Test
@@ -224,7 +243,7 @@ final class ArchitectureIntegrationTest {
         .check(NON_INTEGRATION_ALL);
     assertThat(discoveredModules(SIBLING_TESTS))
         .as("audited sibling test modules")
-        .contains("api", "common", "database", "server", "test");
+        .contains("api", "common", "database", "migration", "server", "test");
   }
 
   private static void checkArchTests() {
@@ -290,6 +309,7 @@ final class ArchitectureIntegrationTest {
             ROOT_PKG + ".api",
             ROOT_PKG + ".common",
             ROOT_PKG + ".database",
+            ROOT_PKG + ".migration",
             ROOT_PKG + ".server",
             ROOT_PKG + ".test",
             ROOT_PKG + ".integration");

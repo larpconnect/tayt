@@ -1,17 +1,31 @@
 package org.larpconnect.tayt.integration.cucumber;
 
+import static com.google.common.collect.ImmutableSet.toImmutableSet;
+
+import com.google.common.base.Splitter;
+import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableSet;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.SecureRandom;
 import java.util.Base64;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.LoggerFactory;
 import org.testcontainers.containers.ContainerState;
 
 final class ComposeDatabaseSupport {
+  static final String SUPERUSER_PASSWORD_ENV = "TAYT_DATABASE_SUPERUSER_PASSWORD";
+  static final String MIGRATION_PASSWORD_ENV = "TAYT_DATABASE_MIGRATION_PASSWORD";
+  static final String ADMIN_PASSWORD_ENV = "TAYT_DATABASE_ADMIN_PASSWORD";
+  static final String USER_PASSWORD_ENV = "TAYT_DATABASE_USER_PASSWORD";
+  static final ImmutableList<String> REQUIRED_PASSWORD_VARS =
+      ImmutableList.of(
+          SUPERUSER_PASSWORD_ENV, MIGRATION_PASSWORD_ENV, ADMIN_PASSWORD_ENV, USER_PASSWORD_ENV);
+
   private static final int PASSWORD_BYTES = 32;
   private static final long COMPOSE_CONFIG_TIMEOUT_SECONDS = 30;
   private static final SecureRandom SECURE_RANDOM = new SecureRandom();
@@ -24,8 +38,20 @@ final class ComposeDatabaseSupport {
     return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
   }
 
-  static CommandOutcome runComposeConfigWithoutPassword(
-      Path composeFile, @Nullable String emptyOverride) {
+  static DatabaseCredentials generateCredentials() {
+    return new DatabaseCredentials(
+        generateEphemeralPassword(),
+        generateEphemeralPassword(),
+        generateEphemeralPassword(),
+        generateEphemeralPassword());
+  }
+
+  static CommandOutcome runComposeConfigWithPasswordState(
+      Path composeFile, String targetVar, @Nullable String overrideValue) {
+    if (!REQUIRED_PASSWORD_VARS.contains(targetVar)) {
+      throw new IllegalArgumentException(
+          "Unknown Compose database password variable: " + targetVar);
+    }
     @Nullable Path stderrFile = null;
     try {
       stderrFile = Files.createTempFile("tayt-compose-config-", ".err");
@@ -40,11 +66,7 @@ final class ComposeDatabaseSupport {
               "config");
       builder.redirectOutput(ProcessBuilder.Redirect.DISCARD);
       builder.redirectError(stderrFile.toFile());
-      if (emptyOverride == null) {
-        builder.environment().remove("TAYT_DATABASE_PASSWORD");
-      } else {
-        builder.environment().put("TAYT_DATABASE_PASSWORD", emptyOverride);
-      }
+      configurePasswordEnvironment(builder.environment(), targetVar, overrideValue);
       var process = builder.start();
       if (!process.waitFor(COMPOSE_CONFIG_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
         process.destroyForcibly();
@@ -65,6 +87,21 @@ final class ComposeDatabaseSupport {
     }
   }
 
+  private static void configurePasswordEnvironment(
+      Map<String, String> environment, String targetVar, @Nullable String overrideValue) {
+    for (var variableName : REQUIRED_PASSWORD_VARS) {
+      if (variableName.equals(targetVar)) {
+        if (overrideValue == null) {
+          environment.remove(variableName);
+        } else {
+          environment.put(variableName, overrideValue);
+        }
+      } else {
+        environment.put(variableName, generateEphemeralPassword());
+      }
+    }
+  }
+
   private static void deleteTempFileQuietly(@Nullable Path tempFile) {
     if (tempFile == null) {
       return;
@@ -75,6 +112,32 @@ final class ComposeDatabaseSupport {
       // Best-effort cleanup inside finally so primary failures are never masked.
       LoggerFactory.getLogger(ComposeDatabaseSupport.class)
           .warn("Failed to clean up temporary file {}", tempFile, ex);
+    }
+  }
+
+  static ImmutableSet<String> readProcessEnvironmentNames(ContainerState container) {
+    try {
+      var result =
+          container.execInContainer(
+              "/bin/sh", "-c", "tr '\\0' '\\n' < /proc/1/environ | cut -d= -f1");
+      if (result.getExitCode() != 0) {
+        throw new IllegalStateException(
+            "Reading PID 1 environment variable names failed (exit="
+                + result.getExitCode()
+                + ", stderr='"
+                + result.getStderr()
+                + "')");
+      }
+      return Splitter.on('\n')
+          .omitEmptyStrings()
+          .trimResults()
+          .splitToStream(result.getStdout())
+          .collect(toImmutableSet());
+    } catch (InterruptedException ex) {
+      Thread.currentThread().interrupt();
+      throw new IllegalStateException("Interrupted reading PID 1 environment variable names", ex);
+    } catch (IOException ex) {
+      throw new IllegalStateException("Failed reading PID 1 environment variable names", ex);
     }
   }
 
@@ -116,6 +179,22 @@ final class ComposeDatabaseSupport {
       throw new IllegalStateException("Interrupted executing psql inside database container", ex);
     } catch (IOException ex) {
       throw new IllegalStateException("Failed executing psql inside database container", ex);
+    }
+  }
+
+  record DatabaseCredentials(
+      String superuserPassword,
+      String migrationPassword,
+      String adminPassword,
+      String userPassword) {
+    @Override
+    public String toString() {
+      return "DatabaseCredentials["
+          + "superuserPassword=[REDACTED]"
+          + ", migrationPassword=[REDACTED]"
+          + ", adminPassword=[REDACTED]"
+          + ", userPassword=[REDACTED]"
+          + "]";
     }
   }
 

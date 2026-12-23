@@ -11,15 +11,29 @@ final class DefaultDatabaseProbe implements DatabaseProbe {
   private static final String HEALTH_QUERY = "SELECT 1";
   private static final int EXPECTED_RESULT = 1;
 
-  private final Logger logger = LoggerFactory.getLogger(DefaultDatabaseProbe.class);
+  private final Logger logger;
   private final JdbcClient jdbcClient;
+  private final String poolLabel;
 
-  private DefaultDatabaseProbe(JdbcClient jdbcClient) {
-    this.jdbcClient = jdbcClient;
+  private DefaultDatabaseProbe(JdbcClient jdbcClient, String poolLabel) {
+    this(jdbcClient, poolLabel, LoggerFactory.getLogger(DefaultDatabaseProbe.class));
   }
 
-  static DefaultDatabaseProbe create(JdbcClient jdbcClient) {
-    return new DefaultDatabaseProbe(jdbcClient);
+  private DefaultDatabaseProbe(JdbcClient jdbcClient, String poolLabel, Logger logger) {
+    if (poolLabel.isBlank()) {
+      throw new IllegalArgumentException("poolLabel must not be blank");
+    }
+    this.jdbcClient = jdbcClient;
+    this.poolLabel = poolLabel;
+    this.logger = logger;
+  }
+
+  static DefaultDatabaseProbe create(JdbcClient jdbcClient, String poolLabel) {
+    return new DefaultDatabaseProbe(jdbcClient, poolLabel);
+  }
+
+  static DefaultDatabaseProbe create(JdbcClient jdbcClient, String poolLabel, Logger logger) {
+    return new DefaultDatabaseProbe(jdbcClient, poolLabel, logger);
   }
 
   @Override
@@ -28,11 +42,15 @@ final class DefaultDatabaseProbe implements DatabaseProbe {
     return isExpectedProbeValue(probeValue);
   }
 
+  String poolLabel() {
+    return poolLabel;
+  }
+
   private Optional<Integer> queryProbeValue() {
     try {
       return jdbcClient.sql(HEALTH_QUERY).query(Integer.class).optional();
     } catch (DataAccessException ex) {
-      logger.warn("Database health probe query failed", ex);
+      logger.warn("Database health probe query failed for pool {}", poolLabel, ex);
       return Optional.empty();
     }
   }

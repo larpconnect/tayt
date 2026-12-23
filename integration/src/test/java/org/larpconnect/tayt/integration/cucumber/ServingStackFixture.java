@@ -31,7 +31,7 @@ final class ServingStackFixture implements AutoCloseable {
   private static final String SERVER_SERVICE = "server";
   private static final String DATABASE_SERVICE = "database";
   private static final String DATABASE_NAME = "tayt";
-  private static final String DATABASE_USER = "tayt";
+  private static final String DATABASE_USER = "tayt_user";
   private static final int HAPROXY_PORT = 8080;
   private static final String DRAIN_FILE_PATH = "/tmp/tayt-drain";
   private static final Duration STARTUP_TIMEOUT = Duration.ofMinutes(2);
@@ -53,22 +53,22 @@ final class ServingStackFixture implements AutoCloseable {
   private final Logger logger = LoggerFactory.getLogger(getClass());
   private final ComposeContainer composeContainer;
   private final ServingStackClient client;
-  private final String ephemeralDatabasePassword;
+  private final ComposeDatabaseSupport.DatabaseCredentials databaseCredentials;
 
   private ServingStackFixture(
       ComposeContainer composeContainer,
       ServingStackClient client,
-      String ephemeralDatabasePassword) {
+      ComposeDatabaseSupport.DatabaseCredentials databaseCredentials) {
     this.composeContainer = composeContainer;
     this.client = client;
-    this.ephemeralDatabasePassword = ephemeralDatabasePassword;
+    this.databaseCredentials = databaseCredentials;
   }
 
   private static ServingStackFixture create(
       ComposeContainer composeContainer,
       ServingStackClient client,
-      String ephemeralDatabasePassword) {
-    return new ServingStackFixture(composeContainer, client, ephemeralDatabasePassword);
+      ComposeDatabaseSupport.DatabaseCredentials databaseCredentials) {
+    return new ServingStackFixture(composeContainer, client, databaseCredentials);
   }
 
   static ServingStackFixture acquire() {
@@ -147,7 +147,7 @@ final class ServingStackFixture implements AutoCloseable {
             requireServiceContainer(DATABASE_SERVICE),
             DATABASE_USER,
             DATABASE_NAME,
-            ephemeralDatabasePassword,
+            databaseCredentials.userPassword(),
             "SHOW server_version_num;");
     return Integer.parseInt(version);
   }
@@ -157,8 +157,13 @@ final class ServingStackFixture implements AutoCloseable {
         requireServiceContainer(DATABASE_SERVICE),
         DATABASE_USER,
         DATABASE_NAME,
-        ephemeralDatabasePassword,
+        databaseCredentials.userPassword(),
         "SELECT PostGIS_Version();");
+  }
+
+  ImmutableSet<String> readServerProcessEnvironmentNames() {
+    return ComposeDatabaseSupport.readProcessEnvironmentNames(
+        requireServiceContainer(SERVER_SERVICE));
   }
 
   private void stopContainer(String serviceName) {
@@ -384,15 +389,15 @@ final class ServingStackFixture implements AutoCloseable {
 
   private static ServingStackFixture startNewFixture() {
     var composeFile = resolveComposeFile();
-    var ephemeralDatabasePassword = ComposeDatabaseSupport.generateEphemeralPassword();
+    var databaseCredentials = ComposeDatabaseSupport.generateCredentials();
     var startupLogger = LoggerFactory.getLogger(ServingStackFixture.class);
-    var container = createComposeContainer(composeFile, startupLogger, ephemeralDatabasePassword);
+    var container = createComposeContainer(composeFile, startupLogger, databaseCredentials);
     try {
       container.start();
       var host = container.getServiceHost(HAPROXY_SERVICE, HAPROXY_PORT);
       var port = container.getServicePort(HAPROXY_SERVICE, HAPROXY_PORT);
       var stackClient = ServingStackClient.forEndpoint(host, port);
-      return create(container, stackClient, ephemeralDatabasePassword);
+      return create(container, stackClient, databaseCredentials);
     } catch (RuntimeException failure) {
       stopAfterStartupFailure(container, failure);
       throw failure;
@@ -409,13 +414,22 @@ final class ServingStackFixture implements AutoCloseable {
   }
 
   private static ComposeContainer createComposeContainer(
-      Path composeFile, Logger startupLogger, String ephemeralDatabasePassword) {
+      Path composeFile,
+      Logger startupLogger,
+      ComposeDatabaseSupport.DatabaseCredentials databaseCredentials) {
     var container =
         new ComposeContainer(composeFile.toFile())
             .withBuild(true)
             .withRemoveVolumes(true)
             .withEnv("TAYT_HTTP_PORT", "0")
-            .withEnv("TAYT_DATABASE_PASSWORD", ephemeralDatabasePassword)
+            .withEnv(
+                ComposeDatabaseSupport.SUPERUSER_PASSWORD_ENV,
+                databaseCredentials.superuserPassword())
+            .withEnv(
+                ComposeDatabaseSupport.MIGRATION_PASSWORD_ENV,
+                databaseCredentials.migrationPassword())
+            .withEnv(ComposeDatabaseSupport.ADMIN_PASSWORD_ENV, databaseCredentials.adminPassword())
+            .withEnv(ComposeDatabaseSupport.USER_PASSWORD_ENV, databaseCredentials.userPassword())
             .withLogConsumer(
                 HAPROXY_SERVICE, new Slf4jLogConsumer(startupLogger).withPrefix(HAPROXY_SERVICE))
             .withLogConsumer(

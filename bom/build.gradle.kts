@@ -9,6 +9,7 @@ dependencies {
     api(project(":common"))
     api(project(":api"))
     api(project(":database"))
+    api(project(":migration"))
     api(project(":server"))
     api(project(":integration"))
   }

@@ -2,6 +2,7 @@ package org.larpconnect.tayt.integration.cucumber;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.google.common.collect.ImmutableSet;
 import io.cucumber.java.en.Given;
 import io.cucumber.java.en.Then;
 import io.cucumber.java.en.When;
@@ -18,6 +19,7 @@ public final class DatabaseStepDefinitions {
 
   private int postgresVersionNumber;
   private @Nullable String postgisVersion;
+  private @Nullable ImmutableSet<String> serverProcessEnvironmentNames;
   private ComposeDatabaseSupport.@Nullable CommandOutcome composeConfigOutcome;
 
   /** Stops the database container and waits until public health degrades to HTTP 500. */
@@ -46,20 +48,27 @@ public final class DatabaseStepDefinitions {
     postgisVersion = fixture.queryPostgisVersion();
   }
 
-  /** Evaluates compose.yaml with TAYT_DATABASE_PASSWORD unset in the environment. */
-  @When("Docker Compose evaluates compose.yaml without TAYT_DATABASE_PASSWORD")
-  public void dockerComposeEvaluatesWithoutDatabasePassword() {
-    composeConfigOutcome =
-        ComposeDatabaseSupport.runComposeConfigWithoutPassword(
-            ServingStackFixture.resolveComposeFile(), null);
+  /** Inspects environment variable names present on PID 1 inside the running server container. */
+  @When("the running server PID 1 environment variable names are inspected")
+  public void theRunningServerPid1EnvironmentVariableNamesAreInspected() {
+    serverProcessEnvironmentNames =
+        ServingStackFixture.acquire().readServerProcessEnvironmentNames();
   }
 
-  /** Evaluates compose.yaml with TAYT_DATABASE_PASSWORD set to an empty string. */
-  @When("Docker Compose evaluates compose.yaml with an empty TAYT_DATABASE_PASSWORD")
-  public void dockerComposeEvaluatesWithEmptyDatabasePassword() {
+  /** Evaluates compose.yaml with the specified password variable unset in the environment. */
+  @When("Docker Compose evaluates compose.yaml without {string}")
+  public void dockerComposeEvaluatesWithoutDatabasePassword(String variableName) {
     composeConfigOutcome =
-        ComposeDatabaseSupport.runComposeConfigWithoutPassword(
-            ServingStackFixture.resolveComposeFile(), "");
+        ComposeDatabaseSupport.runComposeConfigWithPasswordState(
+            ServingStackFixture.resolveComposeFile(), variableName, null);
+  }
+
+  /** Evaluates compose.yaml with the specified password variable set to an empty string. */
+  @When("Docker Compose evaluates compose.yaml with an empty {string}")
+  public void dockerComposeEvaluatesWithEmptyDatabasePassword(String variableName) {
+    composeConfigOutcome =
+        ComposeDatabaseSupport.runComposeConfigWithPasswordState(
+            ServingStackFixture.resolveComposeFile(), variableName, "");
   }
 
   /** Asserts the database container publishes zero ports to the Docker host. */
@@ -87,6 +96,23 @@ public final class DatabaseStepDefinitions {
         .matches("^\\d+\\.\\d+.*");
   }
 
+  /** Asserts the running server PID 1 process environment defines the named variable. */
+  @Then("the server PID 1 environment contains {string}")
+  public void theServerPid1EnvironmentContains(String variableName) {
+    assertThat(requireServerProcessEnvironmentNames())
+        .as("server PID 1 environment variable names")
+        .contains(variableName);
+  }
+
+  /** Asserts the running server PID 1 process environment excludes the named variable. */
+  @Then("the server PID 1 environment does not contain {string}")
+  public void theServerPid1EnvironmentDoesNotContain(String variableName) {
+    assertThat(requireServerProcessEnvironmentNames())
+        .as("server PID 1 environment variable names")
+        .isNotEmpty()
+        .doesNotContain(variableName);
+  }
+
   /** Asserts Compose configuration evaluation exited non-zero naming the missing variable. */
   @Then("Compose configuration fails closed referencing {string}")
   public void composeConfigurationFailsClosedReferencing(String variableName) {
@@ -96,5 +122,13 @@ public final class DatabaseStepDefinitions {
     }
     assertThat(outcome.exitCode()).as("docker compose config exit code").isNotZero();
     assertThat(outcome.stderr()).as("docker compose config stderr").contains(variableName);
+  }
+
+  private ImmutableSet<String> requireServerProcessEnvironmentNames() {
+    var names = serverProcessEnvironmentNames;
+    if (names == null) {
+      throw new AssertionError("No server PID 1 environment variable names have been recorded");
+    }
+    return names;
   }
 }

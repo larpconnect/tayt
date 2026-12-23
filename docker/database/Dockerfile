@@ -21,4 +21,5 @@ RUN set -eux; \
       postgresql-19-postgis-3-scripts; \
     rm -rf /var/lib/apt/lists/*
 
+COPY --chmod=0755 docker/database/initdb/05-roles.sh /docker-entrypoint-initdb.d/05-roles.sh
 COPY --chmod=0644 docker/database/initdb/10-postgis.sql /docker-entrypoint-initdb.d/10-postgis.sql
