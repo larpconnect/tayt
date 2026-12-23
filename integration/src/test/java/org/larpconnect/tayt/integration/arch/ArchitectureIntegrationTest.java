@@ -95,7 +95,8 @@ final class ArchitectureIntegrationTest {
 
     classes()
         .should()
-        .resideInAnyPackage(modulePkgs("test", "common", "api", "server", "integration"))
+        .resideInAnyPackage(
+            modulePkgs("test", "common", "api", "database", "server", "integration"))
         .check(ALL_PROJECT);
     classes()
         .should(condition("match source Gradle module", ArchitectureIntegrationTest::checkParity))
@@ -127,9 +128,10 @@ final class ArchitectureIntegrationTest {
     classes()
         .should(condition("not depend upward", ArchitectureIntegrationTest::checkNoUpwardDep))
         .check(PRODUCTION);
-    forbidModuleDeps("common", "api", "server", "test", "integration");
-    forbidModuleDeps("test", "common", "api", "server", "integration");
-    forbidModuleDeps("api", "server", "integration", "test");
+    forbidModuleDeps("common", "api", "database", "server", "test", "integration");
+    forbidModuleDeps("test", "common", "api", "database", "server", "integration");
+    forbidModuleDeps("api", "database", "server", "integration", "test");
+    forbidModuleDeps("database", "api", "server", "integration", "test");
     forbidModuleDeps("server", "integration", "test");
   }
 
@@ -138,7 +140,7 @@ final class ArchitectureIntegrationTest {
     assertThat(LIBRARY_MODULES)
         .as("discovered library modules")
         .isNotEmpty()
-        .contains("api", "common", "test");
+        .contains("api", "common", "database", "test");
     for (var moduleName : LIBRARY_MODULES) {
       var rootPkg = ROOT_PKG + "." + moduleName;
       var configs =
@@ -222,7 +224,7 @@ final class ArchitectureIntegrationTest {
         .check(NON_INTEGRATION_ALL);
     assertThat(discoveredModules(SIBLING_TESTS))
         .as("audited sibling test modules")
-        .contains("api", "common", "server", "test");
+        .contains("api", "common", "database", "server", "test");
   }
 
   private static void checkArchTests() {
@@ -287,6 +289,7 @@ final class ArchitectureIntegrationTest {
         .contains(
             ROOT_PKG + ".api",
             ROOT_PKG + ".common",
+            ROOT_PKG + ".database",
             ROOT_PKG + ".server",
             ROOT_PKG + ".test",
             ROOT_PKG + ".integration");

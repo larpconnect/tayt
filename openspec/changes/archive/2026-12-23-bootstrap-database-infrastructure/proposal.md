@@ -1,0 +1,34 @@
+## Why
+
+**Tayt** now has a runnable **Walking Skeleton** serving stack (`haproxy` **Front Door Proxy** fronting the Spring Boot `:server` **Module Composition Root** with an OpenAPI-governed `GET /healthz` endpoint), but it remains completely stateless without its primary system-of-record data store. Provisioning a self-contained PostgreSQL 19 + PostGIS database alongside the serving stack and wiring a `SELECT 1` health probe through a dedicated `:database` library module establishes the core persistence runtime, credential hygiene, and outage-resilient readiness semantics before domain schemas, migrations, and Row-Level Security policies are introduced.
+
+## What Changes
+
+- Rename the planned database module in `DESIGN.md` from `db` to `database` and expand the multi-module Gradle topology from seven to eight modules by adding `:database` (`org.larpconnect.tayt.database`), updating `settings.gradle.kts`, `gradle/libs.versions.toml` (**Version Catalog**), the `:parent` **Java Platform**, and the `:bom` **Java Platform** with focused Spring Boot `4.2.1` JDBC (`spring-boot-jdbc`, `spring-boot-starter-jdbc`), BOM-managed Mockito (`mockito-core`, `mockito-junit-jupiter` exposed via `:test`), and PostgreSQL JDBC driver (`org.postgresql:postgresql`) coordinates.
+- Implement `:database` under `tayt-library` (**Convention Plugin**) enforcing **Package-to-Module Parity** and JSpecify **Null-Marked** defaults, exposing a single explicit `@Configuration(proxyBeanMethods = false)` **Module Configuration** (`DatabaseModuleConfiguration`) and an **IOSP-Lite** / **Pure Factory Isolation** database health probe executing `SELECT 1` over JDBC without broad component scanning.
+- Wire `DatabaseModuleConfiguration` into `:server`'s **Module Composition Root** (`ServerApplication`) with lazy physical connection acquisition (`spring.datasource.connection-fetch=lazy`), non-fatal startup pool initialization (`spring.datasource.hikari.initialization-fail-timeout=-1`), and explicit probe isolation:
+  1. `GET /healthz` on `:8080` and the **Readiness Probe** (`/actuator/health/readiness`) on `:8081` (**Internal Management Port**) include the `:database` `SELECT 1` health check, returning `200` `{"status": "UP"}` when PostgreSQL responds and `500` `{"status": "DOWN"}` (with zero leaked SQL, stack traces, or component details) when PostgreSQL is unreachable.
+  2. The **Liveness Probe** (`/actuator/health/liveness`) on `:8081` remains strictly JVM-scoped so a database outage degrades readiness and `/healthz` cleanly without triggering container restart loops, recovering automatically to `200` `{"status": "UP"}` once PostgreSQL returns.
+- Add `docker/database/` (`Dockerfile` built on multi-architecture `postgres:19.0-trixie` with PGDG `postgresql-19-postgis-3` and an initialization script enabling the `postgis` extension) and extend `compose.yaml` with the internal-only `database` service using PostgreSQL 18+ `/var/lib/postgresql` volume semantics, zero host-published database ports, and fail-closed `TAYT_DATABASE_PASSWORD` injection (**BREAKING** for local `docker compose up`: requires `TAYT_DATABASE_PASSWORD` in the environment rather than a committed default password).
+- Extend `:integration` ArchUnit rules to govern `:database` in the eight-module DAG (`:server -> :database -> :common`, with `:api` and `:database` decoupled and zero `org.testcontainers..` usages outside `:integration`) and expand the Testcontainers `ComposeContainer` Cucumber suite to generate a per-run `SecureRandom` **Ephemeral Credential** for `TAYT_DATABASE_PASSWORD`, verify PostgreSQL 19+ and PostGIS availability, assert internal-only database port isolation, and test `200` `UP` -> `500` `DOWN` -> `200` `UP` transitions across live database stop/start cycles while `:8081` liveness stays `200`.
+- Update `README.md` to document the eight-module layout, **Ephemeral Credential** setup for `docker compose up --build`, and database-backed `/healthz` behavior.
+- Explicitly exclude application schemas, migration tools (such as Flyway), ORM layers (Hibernate/JPA), message brokers (RabbitMQ), caching tiers, and the **Static Web Tier** from this slice.
+
+## Capabilities
+
+### New Capabilities
+- `database-infrastructure`: Multi-architecture PostgreSQL 19 + PostGIS container image (`docker/database/`), fail-closed runtime credential injection, explicit `:database` **Module Configuration** (`DatabaseModuleConfiguration`) with an **IOSP-Lite** `SELECT 1` JDBC health indicator, lazy/resilient datasource startup in `:server`, and readiness-scoped health evaluation preserving JVM **Liveness Probe** stability across database outages and recoveries.
+
+### Modified Capabilities
+- `module-dependency-graph`: Expands the centralized **Version Catalog**, `:parent` and `:bom` **Java Platform** constraints, and Gradle DAG from seven to eight modules by adding `:database` (`org.larpconnect.tayt.database`), permits focused Spring JDBC and PostgreSQL driver dependencies while keeping ORM/migration/broker/frontend libraries omitted, and replaces deferred `:db` references with active `:database`.
+- `serving-infrastructure`: Expands `compose.yaml` from a two-service stack (`haproxy`, `server`) to a three-service internal network topology (`haproxy`, `server`, `database`) keeping `database:5432` unexposed on the host and requiring `TAYT_DATABASE_PASSWORD`, and extends `:integration` ArchUnit and Cucumber `ComposeContainer` verification to cover `:database`, PostGIS installation, **Ephemeral Credential** provisioning, and database outage/recovery health transitions.
+- `build-ci-and-docs`: Updates `README.md` from the seven-module layout to the eight-module layout (adding `:database` and aligning `DESIGN.md`) and documents generating/supplying `TAYT_DATABASE_PASSWORD` when running the local Docker Compose stack.
+
+## Impact
+
+- **Design & Documentation**: Updates `DESIGN.md` (`db` -> `database`) and `README.md` (eight-module table and `TAYT_DATABASE_PASSWORD` Compose instructions).
+- **Build & Platforms**: Updates `settings.gradle.kts`, `gradle/libs.versions.toml`, `parent/build.gradle.kts`, and `bom/build.gradle.kts`.
+- **New Library Module**: Adds `database/` (`org.larpconnect.tayt.database`) applying the `tayt-library` **Convention Plugin**.
+- **Application Composition Root**: Updates `server/` (`build.gradle.kts`, `ServerApplication.java`, `application.properties`, and `:server` tests) to import `DatabaseModuleConfiguration` and include `:database` health in readiness and `GET /healthz`.
+- **Container & Compose Assets**: Adds `docker/database/Dockerfile` and PostGIS init script, updates `docker/server/Dockerfile` to copy and cache `:database`, and updates `compose.yaml` to wire `database` and `server` with fail-closed `TAYT_DATABASE_PASSWORD`.
+- **Integration Verification**: Updates `integration/build.gradle.kts`, ArchUnit module/DAG rules, `ServingStackFixture`, and Cucumber healthcheck/database scenarios.

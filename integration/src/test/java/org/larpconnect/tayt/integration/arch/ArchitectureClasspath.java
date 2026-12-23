@@ -26,7 +26,7 @@ final class ArchitectureClasspath {
   static final String SIBLING_TEST_PROP = "tayt.arch.siblingTestClassesDirs";
   private static final Pattern MODULE_SOURCE_PATTERN =
       Pattern.compile(
-          "/(test|common|api|server|integration)/build/"
+          "/(test|common|api|database|server|integration)/build/"
               + "(?:classes/[^/]+/(main|test)|libs/[^/]+\\.jar!)(?:/|$)");
 
   private ArchitectureClasspath() {}

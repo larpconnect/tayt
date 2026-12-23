@@ -108,7 +108,7 @@ Java modules are typically of the form: `org.larpconnect.<module-name>[.<subpack
   - `common` — Common utilities.
   - `test` – Common utilities, conventions, and dependencies for test ecosystems to import. 
   - `api` — Defines the **contract** to the outside world and keeps it in sync, along with the parts of the system dedicated to processing API requests.
-  - `db` — Database interaction layer. Wraps most of the database code.
+  - `database` — Database interaction layer. Wraps most of the database code.
   - `messaging` — Queue interction layer. Wraps the actual interactions with RabbitMQ.
   - `media` — S3 interaction layer. 
   - `cache` — Caching layer and utilities. 

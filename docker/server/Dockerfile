@@ -7,6 +7,46 @@ RUN if [ -n "$EXTRA_CA_CERT_PEM" ]; then \
            -alias extra-build-ca -file /usr/local/share/ca-certificates/extra-build-ca.crt; \
     fi
 
+RUN mkdir -p /root/.gradle/init.d \
+    && cat <<'EOF' > /root/.gradle/init.d/maven-mirror.gradle
+beforeSettings { settings ->
+  def mirrorUrl = System.getenv('MAVEN_CENTRAL_MIRROR_URL')
+  if (mirrorUrl == null || mirrorUrl.isBlank()) {
+    return
+  }
+  def mirrorUri = URI.create(mirrorUrl.trim())
+  if ((mirrorUri.scheme != 'http' && mirrorUri.scheme != 'https')
+      || mirrorUri.host == null
+      || mirrorUri.host.isBlank()) {
+    throw new IllegalArgumentException(
+        'MAVEN_CENTRAL_MIRROR_URL must be an absolute http or https URL')
+  }
+  def configureRepos = { repos ->
+    repos.all { repo ->
+      if (repo instanceof MavenArtifactRepository) {
+        def repoUrl = repo.url.toString()
+        if (repoUrl == 'https://repo.maven.apache.org/maven2'
+            || repoUrl.startsWith('https://repo.maven.apache.org/maven2/')) {
+          repo.url = mirrorUri
+        }
+      }
+    }
+    if (repos.findByName('mavenCentralMirror') == null) {
+      def mirror = repos.maven {
+        name = 'mavenCentralMirror'
+        url = mirrorUri
+      }
+      repos.remove(mirror)
+      repos.addFirst(mirror)
+    }
+  }
+  configureRepos(settings.pluginManagement.repositories)
+  configureRepos(settings.dependencyResolutionManagement.repositories)
+}
+EOF
+
+ARG MAVEN_CENTRAL_MIRROR_URL=""
+
 WORKDIR /workspace
 
 COPY gradlew ./
@@ -20,6 +60,7 @@ COPY bom/build.gradle.kts bom/build.gradle.kts
 COPY test/build.gradle.kts test/build.gradle.kts
 COPY common/build.gradle.kts common/build.gradle.kts
 COPY api/build.gradle.kts api/build.gradle.kts
+COPY database/build.gradle.kts database/build.gradle.kts
 COPY server/build.gradle.kts server/build.gradle.kts
 COPY integration/build.gradle.kts integration/build.gradle.kts
 
@@ -28,6 +69,7 @@ RUN ./gradlew --no-daemon :server:dependencies --configuration runtimeClasspath 
 
 COPY common/src/main common/src/main
 COPY api/src/main api/src/main
+COPY database/src/main database/src/main
 COPY server/src/main server/src/main
 
 RUN ./gradlew --no-daemon :server:installDist -x check \
