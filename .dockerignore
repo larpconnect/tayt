@@ -1,0 +1,34 @@
+# Version control, CI, and agent state
+.git/
+.github/
+.agents/
+
+# OpenSpec planning artifacts and repository docs
+openspec/
+adr/
+glossary/
+*.md
+LICENSE
+compose.yaml
+
+# Host Gradle, Kotlin, and module build outputs (including build-logic/)
+**/.gradle/
+**/.kotlin/
+**/build/
+.gradletasknamecache
+
+# Test-only modules and Layer 1 test sources (retain test/build.gradle.kts and integration/build.gradle.kts)
+integration/src/
+test/src/
+**/src/test/
+
+# IDE, OS, and local environment files
+.idea/
+.vscode/
+.project
+.classpath
+.DS_Store
+Thumbs.db
+*.log
+.env
+.env.*

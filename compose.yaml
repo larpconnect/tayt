@@ -1,0 +1,27 @@
+services:
+  haproxy:
+    build:
+      context: .
+      dockerfile: docker/haproxy/Dockerfile
+    ports:
+      - "${TAYT_HTTP_PORT:-8080}:8080"
+    depends_on:
+      - server
+    networks:
+      - tayt-internal
+
+  server:
+    build:
+      context: .
+      dockerfile: docker/server/Dockerfile
+      args:
+        EXTRA_CA_CERT_PEM: ${EXTRA_CA_CERT_PEM:-}
+    expose:
+      - "8080"
+      - "8081"
+    networks:
+      - tayt-internal
+
+networks:
+  tayt-internal:
+    driver: bridge
