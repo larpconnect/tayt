@@ -1,7 +1,7 @@
 # healthcheck-api Specification
 
 ## Purpose
-TBD - created by syncing `bootstrap-serving-infrastructure` delta spec.
+Defines the canonical OpenAPI `3.1` contract for `GET /healthz`, real health and readiness evaluation wired from `:api`'s **Module Configuration** into `:server`'s **Module Composition Root**, bidirectional contract drift guards, and **Internal Management Port** isolation for **Liveness Probe** and **Readiness Probe** endpoints in **Tayt**.
 
 ## Requirements
 

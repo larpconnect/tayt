@@ -1,7 +1,7 @@
 # serving-infrastructure Specification
 
 ## Purpose
-TBD - created by syncing `bootstrap-serving-infrastructure` delta spec.
+Defines the self-contained Docker Compose serving stack fronting `:server` with the HAProxy **Front Door Proxy** (including `/actuator/*` edge denial and JSON `500` unavailability fallback) and the `:integration` Cucumber, Testcontainers, and ArchUnit verification suites for **Tayt**.
 
 ## Requirements
 
