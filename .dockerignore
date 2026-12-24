@@ -21,6 +21,8 @@ compose.yaml
 integration/src/
 test/src/
 **/src/test/
+**/node_modules/
+frontend/**/*.test.*
 
 # IDE, OS, and local environment files
 .idea/

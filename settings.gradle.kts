@@ -14,6 +14,18 @@ dependencyResolutionManagement {
   repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
   repositories {
     mavenCentral()
+    ivy("https://nodejs.org/dist") {
+      name = "Node.js"
+      patternLayout {
+        artifact("v[revision]/[artifact](-v[revision]-[classifier]).[ext]")
+      }
+      metadataSources {
+        artifact()
+      }
+      content {
+        includeModule("org.nodejs", "node")
+      }
+    }
   }
 }
 
@@ -28,5 +40,6 @@ include(
   ":database",
   ":migration",
   ":server",
+  ":frontend",
   ":integration",
 )

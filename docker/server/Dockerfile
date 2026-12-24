@@ -63,6 +63,7 @@ COPY api/build.gradle.kts api/build.gradle.kts
 COPY database/build.gradle.kts database/build.gradle.kts
 COPY migration/build.gradle.kts migration/build.gradle.kts
 COPY server/build.gradle.kts server/build.gradle.kts
+COPY frontend/build.gradle.kts frontend/build.gradle.kts
 COPY integration/build.gradle.kts integration/build.gradle.kts
 
 RUN ./gradlew --no-daemon :migration:dependencies --configuration runtimeClasspath :server:dependencies --configuration runtimeClasspath > /dev/null \

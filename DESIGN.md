@@ -114,7 +114,7 @@ Java modules are typically of the form: `org.larpconnect.<module-name>[.<subpack
   - `cache` — Caching layer and utilities. 
   - `server` — Application. Runs the actual core logic of the server. 
 - **Additional Directories**:
-  - `web` — The web frontend of the application lives here. 
+  - `frontend` — The web frontend of the application lives here. 
   - `openspec` — OpenSpec designs
   - `adr` — Architectural Decision Records. 
   - `glossary` — Common _system_ terms for things. Some parts of this language can be overriden for individual studios / individuals, but this defines the language that we use _within_ the application.

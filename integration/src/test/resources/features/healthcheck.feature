@@ -91,6 +91,7 @@ Feature: Serving infrastructure healthcheck and edge isolation
     Scenario: Only the Front Door Proxy publishes a host-reachable port
       When the running Compose stack port bindings are inspected
       Then the Front Door Proxy publishes port 8080 to the host
+      And the frontend service publishes no ports to the host
       And the backend server publishes no ports to the host
       And the database service publishes no ports to the host
 

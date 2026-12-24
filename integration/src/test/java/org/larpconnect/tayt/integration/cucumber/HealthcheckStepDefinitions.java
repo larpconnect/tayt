@@ -29,6 +29,7 @@ public final class HealthcheckStepDefinitions {
   private ImmutableList<HttpProbeResponse> concurrentResponses = ImmutableList.of();
   private ImmutableList<HttpProbeResponse> sweptResponses = ImmutableList.of();
   private ImmutableSet<Integer> haproxyPublishedPorts = ImmutableSet.of();
+  private ImmutableSet<Integer> frontendPublishedPorts = ImmutableSet.of();
   private ImmutableSet<Integer> serverPublishedPorts = ImmutableSet.of();
   private @Nullable DrainWorkflowResult drainWorkflowResult;
   private @Nullable OutageWorkflowResult outageWorkflowResult;
@@ -147,11 +148,12 @@ public final class HealthcheckStepDefinitions {
     sweptResponses = collected.build();
   }
 
-  /** Inspects published Docker host ports for the HAProxy and backend server containers. */
+  /** Inspects published Docker host ports for the HAProxy, frontend, and server containers. */
   @When("the running Compose stack port bindings are inspected")
   public void theRunningComposeStackPortBindingsAreInspected() {
     var fixture = ServingStackFixture.acquire();
     haproxyPublishedPorts = fixture.publishedHostPortsForService("haproxy");
+    frontendPublishedPorts = fixture.publishedHostPortsForService("frontend");
     serverPublishedPorts = fixture.publishedHostPortsForService("server");
   }
 
@@ -276,6 +278,12 @@ public final class HealthcheckStepDefinitions {
     assertThat(haproxyPublishedPorts)
         .as("published host ports on haproxy service")
         .containsExactly(expectedPort);
+  }
+
+  /** Asserts the frontend container publishes zero ports to the Docker host. */
+  @Then("the frontend service publishes no ports to the host")
+  public void theFrontendServicePublishesNoPortsToHost() {
+    assertThat(frontendPublishedPorts).as("published host ports on frontend service").isEmpty();
   }
 
   /** Asserts the backend server container publishes zero ports to the Docker host. */

@@ -1,0 +1,50 @@
+## MODIFIED Requirements
+
+### Requirement: Self-contained Docker Compose serving stack with Front Door Proxy
+The repository SHALL define a self-contained `compose.yaml` (`docker/server/`, `docker/frontend/`, `docker/haproxy/`, `docker/database/`) running `haproxy` (**Front Door Proxy**), `frontend` (**Static Web Tier**), `server` (running pre-launch `:migration` before `exec`-ing `:server`), and `database` on an internal network with four fail-closed role passwords and only `haproxy` published on the host.
+
+#### Scenario: Healthy Compose stack serves 200 UP at /healthz through the Front Door Proxy
+- **GIVEN** the `compose.yaml` stack is started from a clean checkout with `TAYT_DATABASE_SUPERUSER_PASSWORD`, `TAYT_DATABASE_MIGRATION_PASSWORD`, `TAYT_DATABASE_ADMIN_PASSWORD`, and `TAYT_DATABASE_USER_PASSWORD` supplied and `database`, `frontend`, and `server` complete initialization and pre-launch Flyway migration
+- **WHEN** an external client sends `GET /healthz` to the **Front Door Proxy**
+- **THEN** the **Front Door Proxy** forwards the request to `:server`, `:server` verifies `SELECT 1` across both `tayt_user` and `tayt_admin` pools against `database`, and the **Front Door Proxy** returns HTTP `200` with `Content-Type: application/json` and body `{"status": "UP"}` conforming to `openapi.json`
+
+#### Scenario: Live but unhealthy server returns 500 DOWN through the Front Door Proxy
+- **GIVEN** the `compose.yaml` stack is running, `:server`'s **Liveness Probe** on `:8081` remains `UP`, and either `:server`'s drain/readiness state degrades or the `database` service becomes unreachable
+- **WHEN** an external client sends `GET /healthz` to the **Front Door Proxy**
+- **THEN** the **Front Door Proxy** forwards `:server`'s HTTP `500` response with `Content-Type: application/json` and body `{"status": "DOWN"}` conforming to `openapi.json`
+
+#### Scenario: Compose stack serves the Static Web Tier through the Front Door Proxy even when server is stopped
+- **GIVEN** the `compose.yaml` stack is running with `haproxy` and `frontend` healthy, whether `server` is running or stopped
+- **WHEN** an external client requests `GET /`, `GET /manifest.webmanifest`, or `GET /.well-known/security.txt` through the **Front Door Proxy**
+- **THEN** the **Front Door Proxy** forwards those requests to `frontend` and returns HTTP `200` with the compiled HTML shell, `application/manifest+json` web manifest, and `text/plain` security disclosure respectively, while `frontend`, `server`, and `database` publish zero ports to the host
+
+### Requirement: Front Door Proxy JSON 500 fallback and internal path denial
+The HAProxy **Front Door Proxy** MUST deny external requests targeting `/actuator` or `/actuator/*`, route `/healthz`, `/api`, and `/api/*` to `:server` (probed via `:8081` **Liveness Probe**) with HTTP `500` `{"status": "DOWN"}` JSON fallback on backend unavailability, and route all other paths to `frontend` (probed via `:8081` `/healthz` and preserving HTTP `404` on unmapped paths).
+
+#### Scenario: Front Door Proxy returns 500 DOWN JSON when the backend server is unreachable
+- **GIVEN** `haproxy` and `frontend` are running in the Compose stack while the `server` container is stopped or not yet listening
+- **WHEN** an external client sends `GET /healthz` and `GET /` to the **Front Door Proxy**
+- **THEN** `haproxy` responds to `GET /healthz` with HTTP `500`, `Content-Type: application/json`, and body `{"status": "DOWN"}` conforming to `openapi.json` rather than an HTML `503` error page, and responds to `GET /` with HTTP `200` `text/html` from `frontend`
+
+#### Scenario: Front Door Proxy blocks external access to Actuator paths
+- **GIVEN** the `compose.yaml` stack is running with `haproxy`, `frontend`, and `server` healthy
+- **WHEN** an external client sends a request for `/actuator` or `/actuator/health/liveness` (including encoded or traversal variants) to the **Front Door Proxy**
+- **THEN** `haproxy` denies the request at the edge with HTTP `403` without forwarding it to `:server` or `frontend`
+
+#### Scenario: Unmapped non-API paths return HTTP 404 through the Front Door Proxy
+- **GIVEN** the `compose.yaml` stack is running with `haproxy` and `frontend` healthy
+- **WHEN** an external client sends `GET /nonexistent` to the **Front Door Proxy**
+- **THEN** `haproxy` routes the request to `frontend` and returns HTTP `404` without falling back to `{"status": "DOWN"}` or rewriting to `index.html`
+
+### Requirement: Automated Cucumber acceptance and ArchUnit verification in `:integration`
+The `:integration` module MUST contain exclusively Cucumber integration tests and ArchUnit restriction tests, and `./gradlew check` SHALL execute both suites—booting the four-service `compose.yaml` stack via Testcontainers `ComposeContainer` with four per-run `SecureRandom` **Ephemeral Credential** values alongside Testcontainers headless Chromium, and verifying Java module boundaries via ArchUnit.
+
+#### Scenario: Gradle check executes Cucumber end-to-end healthcheck scenarios against Compose
+- **GIVEN** Docker is available on the host executing the build
+- **WHEN** `./gradlew :integration:check` (or `./gradlew check`) executes
+- **THEN** Testcontainers generates four distinct per-run **Ephemeral Credential** values, starts the `compose.yaml` stack (`haproxy`, `frontend`, `server` with pre-launch `:migration`, `database`), and Cucumber verifies healthy `200` across dual-pool `SELECT 1`, migration credential scrubbing from `:server`'s PID 1 environment, PostgreSQL 19+ and PostGIS availability, fail-closed Compose password interpolation, internal-only port bindings across `frontend`, `server`, and `database`, static delivery of `/`, `/manifest.webmanifest`, and `/.well-known/security.txt`, headless Chromium DOM rendering of `"UP"` when healthy and `"DOWN"` when `server` is degraded or stopped, OpenAPI wire conformance, and `/actuator/*` edge denial
+
+#### Scenario: ArchUnit enforces module DAG, configuration isolation, and Testcontainers containment
+- **GIVEN** the compiled classes across all **Tayt** Java modules (`:test`, `:common`, `:api`, `:database`, `:migration`, `:server`, `:integration`)
+- **WHEN** the `:integration` ArchUnit suite runs during `./gradlew check`
+- **THEN** it verifies **Package-to-Module Parity** (`org.larpconnect.tayt.<module>`), zero package or module cycles, `:migration` independence from `org.springframework..`, `:api`, `:database`, and `:server`, `:api` and `:database` mutual independence beneath `:server`, at most one explicit `@Configuration(proxyBeanMethods = false)` **Module Configuration** per library module with no sibling `@Import`, `:integration` containing only Cucumber and ArchUnit tests, and zero `org.testcontainers..` or `org.openqa.selenium..` usages outside `:integration`

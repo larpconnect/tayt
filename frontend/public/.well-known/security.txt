@@ -1,0 +1,4 @@
+Contact: https://github.com/larpconnect/tayt/security/advisories/new
+Expires: 2027-12-01T00:00:00.000Z
+Preferred-Languages: en
+Policy: https://github.com/larpconnect/tayt/blob/main/SECURITY.md
