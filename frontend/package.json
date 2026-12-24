@@ -1,0 +1,32 @@
+{
+  "name": "tayt-frontend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit",
+    "lint": "biome lint",
+    "openapi:generate": "node scripts/verify-openapi-types.mjs --write",
+    "openapi:check": "node scripts/verify-openapi-types.mjs",
+    "test": "vitest run --coverage"
+  },
+  "dependencies": {
+    "@solidjs/web": "2.0.6",
+    "solid-js": "2.0.6"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.12",
+    "@solidjs/vite-plugin": "3.0.1",
+    "@tailwindcss/vite": "4.3.5",
+    "@testing-library/dom": "10.4.2",
+    "@vitest/coverage-v8": "5.1.2",
+    "jsdom": "31.3.0",
+    "openapi-typescript": "7.13.0",
+    "tailwindcss": "4.3.5",
+    "typescript": "5.9.3",
+    "vite": "8.4.6",
+    "vitest": "5.1.2"
+  }
+}

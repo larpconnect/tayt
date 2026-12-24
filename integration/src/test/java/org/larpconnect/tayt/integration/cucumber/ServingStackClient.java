@@ -1,13 +1,16 @@
 package org.larpconnect.tayt.integration.cucumber;
 
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableMap;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
+import java.net.http.HttpHeaders;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Locale;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -45,15 +48,27 @@ final class ServingStackClient implements AutoCloseable {
     try {
       var response =
           httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-      @Nullable String contentType = response.headers().firstValue("Content-Type").orElse(null);
+      var headers = extractHeaders(response.headers());
+      @Nullable String contentType = headers.get("content-type");
       return new HttpProbeResponse(
-          method, path, response.statusCode(), contentType, response.body());
+          method, path, response.statusCode(), contentType, response.body(), headers);
     } catch (InterruptedException ex) {
       Thread.currentThread().interrupt();
       throw new IllegalStateException("Interrupted while sending " + method + " " + path, ex);
     } catch (IOException ex) {
       throw new IllegalStateException("HTTP request failed for " + method + " " + path, ex);
     }
+  }
+
+  private static ImmutableMap<String, String> extractHeaders(HttpHeaders httpHeaders) {
+    var builder = ImmutableMap.<String, String>builder();
+    for (var entry : httpHeaders.map().entrySet()) {
+      var values = entry.getValue();
+      if (!values.isEmpty()) {
+        builder.put(entry.getKey().toLowerCase(Locale.ROOT), values.getFirst());
+      }
+    }
+    return builder.buildKeepingLast();
   }
 
   ImmutableList<HttpProbeResponse> sendConcurrentGets(String path, int requestCount) {

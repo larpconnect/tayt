@@ -1,0 +1,22 @@
+## MODIFIED Requirements
+
+### Requirement: GitHub Actions continuous integration verification
+The repository SHALL define `.github/workflows/ci.yml` to set up Java 25 and Gradle on a Docker-capable runner and execute `./gradlew check build`—including `:frontend` auto-provisioned Node 26 LTS checks and `:integration` ArchUnit, Docker Compose HTTP, and Testcontainers Chromium Cucumber scenarios—on pushes and pull requests.
+
+#### Scenario: Pull request triggers CI verification
+- **GIVEN** a pull request or push targets the default branch
+- **WHEN** the `.github/workflows/ci.yml` workflow executes
+- **THEN** it runs `./gradlew check build` using the repository Gradle wrapper on JDK 25 (with `:frontend` automatically provisioning its pinned Node 26 LTS toolchain) and reports success only when Java and frontend formatting, static analysis, OpenAPI contract checks, unit tests, coverage verification, `:integration` ArchUnit and Docker Compose + Chromium Cucumber suites, and bundle/distribution packaging all succeed
+
+#### Scenario: CI surfaces failures on verification errors
+- **GIVEN** a commit introduces a Java or `:frontend` formatting, static analysis, OpenAPI contract, unit test, coverage, ArchUnit, or Docker Compose / Chromium acceptance failure
+- **WHEN** the `.github/workflows/ci.yml` workflow executes
+- **THEN** the workflow fails and uploads verification report artifacts (including Gradle and `:frontend` reports) to assist diagnosis
+
+### Requirement: Developer build instructions in README
+The repository root SHALL provide `README.md` (aligned with `DESIGN.md` and `glossary/technical.md` on `frontend` naming) documenting Java 25 and Docker Compose prerequisites, the ten-module layout including `:frontend`, Gradle and `docker compose` commands with the four role-scoped **Ephemeral Credential** variables, browser access at `http://localhost:8080/`, and `GET /healthz`.
+
+#### Scenario: Developer builds and verifies the repository using README instructions
+- **GIVEN** a developer reads `README.md` after cloning the repository
+- **WHEN** they follow the documented commands for building, running `./gradlew check build` and `:frontend` verification/build tasks, packaging/running `:migration` and `:server`, exporting `TAYT_DATABASE_SUPERUSER_PASSWORD`, `TAYT_DATABASE_MIGRATION_PASSWORD`, `TAYT_DATABASE_ADMIN_PASSWORD`, and `TAYT_DATABASE_USER_PASSWORD` for `docker compose up --build`, visiting `http://localhost:8080/` in a browser, and querying `/healthz`
+- **THEN** every documented command and service/directory name matches the actual Gradle tasks, ten-module names, four-container Compose topology (`haproxy`, `frontend`, `server`, `database`), fail-closed credential configuration, and public endpoints in the repository

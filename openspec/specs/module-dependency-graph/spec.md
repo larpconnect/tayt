@@ -6,17 +6,17 @@ Defines the centralized **Version Catalog**, the `:parent` and `:bom` **Java Pla
 ## Requirements
 
 ### Requirement: Centralized Version Catalog constrained to active slice dependencies
-All third-party library and plugin versions used by the root build, subprojects, and `build-logic` MUST be declared exclusively in `gradle/libs.versions.toml`, and MUST be limited to dependencies required by the build foundation and active modules (`:parent`, `:bom`, `:test`, `:common`, `:api`, `:database`, `:migration`, `:server`, and `:integration`).
+All third-party JVM library, Gradle plugin, and Spotless tool versions MUST be declared exclusively in `gradle/libs.versions.toml` and limited to active modules (`:parent`, `:bom`, `:test`, `:common`, `:api`, `:database`, `:migration`, `:server`, `:frontend`, `:integration`), while `:frontend` npm versions MUST be locked in `frontend/package.json` and `frontend/package-lock.json`.
 
 #### Scenario: Build scripts resolve versions from the centralized catalog
-- **GIVEN** `gradle/libs.versions.toml` declares the build, Spring Boot (including WebMVC, Actuator/Health, and JDBC), HikariCP, Flyway (`flyway-core` and `flyway-database-postgresql`), Logback (`logback-classic`), PostgreSQL JDBC driver, OpenAPI schema validation, Cucumber, Testcontainers, and ArchUnit coordinates
+- **GIVEN** `gradle/libs.versions.toml` declares the build, Node Gradle plugin (`gradle-node-plugin`), Biome formatter version, Spring Boot (including WebMVC, Actuator/Health, and JDBC), HikariCP, Flyway (`flyway-core` and `flyway-database-postgresql`), Logback (`logback-classic`), PostgreSQL JDBC driver, OpenAPI schema validation, Cucumber, Testcontainers (including `testcontainers-selenium`), Selenium WebDriver, and ArchUnit coordinates
 - **WHEN** `build-logic` and subproject build scripts are evaluated
-- **THEN** all external dependency coordinates and plugin versions resolve from the **Version Catalog** (with Spring Boot BOM-managed library versions governed via `:parent`) without hardcoded duplicate version strings
+- **THEN** all Gradle plugin versions, Spotless tool versions, and external JVM dependency coordinates resolve from the **Version Catalog** (with Spring Boot and Testcontainers BOM-managed library versions governed via `:parent`) without hardcoded duplicate version strings
 
 #### Scenario: Unrequested runtime libraries are omitted
-- **GIVEN** the active serving, database, and Flyway migration infrastructure slice excludes ORM layers, message brokers, object storage, and frontend bundles
-- **WHEN** `gradle/libs.versions.toml` and module build scripts are inspected
-- **THEN** no unrequested dependencies (such as Hibernate/JPA, Liquibase, RabbitMQ/AMQP clients, S3 SDKs, or frontend toolchains) are declared
+- **GIVEN** the active serving, frontend, database, and Flyway migration infrastructure slice excludes JVM ORM layers, message brokers, and object storage
+- **WHEN** `gradle/libs.versions.toml`, `frontend/package.json`, and module build scripts are inspected
+- **THEN** no unrequested dependencies (such as Hibernate/JPA, Liquibase, RabbitMQ/AMQP clients, or S3 SDKs) are declared
 
 ### Requirement: Platform version alignment via `:parent` and `:bom`
 The `:parent` **Java Platform** SHALL declare only external dependency constraints and imported BOMs, and the `:bom` **Java Platform** SHALL import `:parent` and declare constraints for all internal Java modules (`:test`, `:common`, `:api`, `:database`, `:migration`, `:server`, and `:integration`).
@@ -31,8 +31,8 @@ The `:parent` **Java Platform** SHALL declare only external dependency constrain
 - **WHEN** its declared dependencies are evaluated
 - **THEN** `:bom` declares `:parent` and constrains the internal modules `:test`, `:common`, `:api`, `:database`, `:migration`, `:server`, and `:integration`
 
-### Requirement: Nine-module serving, database, and migration dependency topology
-The root `settings.gradle.kts` MUST include only the nine modules `:parent`, `:bom`, `:test`, `:common`, `:api`, `:database`, `:migration`, `:server`, and `:integration` (plus `build-logic` as an included build), wired in a strictly acyclic dependency graph matching their declared scopes.
+### Requirement: Ten-module serving, frontend, database, and migration dependency topology
+The root `settings.gradle.kts` MUST include only the ten modules `:parent`, `:bom`, `:test`, `:common`, `:api`, `:database`, `:migration`, `:server`, `:frontend`, and `:integration` (plus `build-logic` as an included build), wired in a strictly acyclic dependency graph matching their declared scopes.
 
 #### Scenario: Verifying `:test` and `:common` dependency scopes
 - **GIVEN** `:test` and `:common` apply `tayt-library`
@@ -54,10 +54,15 @@ The root `settings.gradle.kts` MUST include only the nine modules `:parent`, `:b
 - **WHEN** its dependency configurations are inspected
 - **THEN** `:migration` depends on `:parent` and `:common` alongside Flyway (`flyway-core`, `flyway-database-postgresql`), PostgreSQL JDBC driver, and Logback coordinates with zero dependency on `org.springframework..`, `:api`, `:database`, or `:server`, and uses `:test` for unit tests without Testcontainers
 
+#### Scenario: Verifying `:frontend` non-JVM dependency scopes
+- **GIVEN** `:frontend` applies `tayt-frontend`
+- **WHEN** its project configuration and inputs are inspected
+- **THEN** `:frontend` consumes `api/src/main/resources/openapi/openapi.json` strictly as a declared contract file input for TypeScript schema generation without applying `JavaPlugin`, without entering `:bom` **Java Platform** JVM constraints, and without creating any circular dependency with `:api`, `:server`, or `:integration`
+
 #### Scenario: Verifying `:server` dependency scopes and omitted modules
 - **GIVEN** `:server` applies `tayt-application` and `:integration` applies `tayt-library`
 - **WHEN** the Gradle project graph is resolved
-- **THEN** `:server` depends on `:common`, `:api`, and `:database` (without depending on `:migration` or Flyway), `:integration` depends on internal modules only in test scope alongside Cucumber, Testcontainers, and ArchUnit, no circular project dependencies exist, and deferred modules (`:messaging`, `:media`, `:cache`) are not registered
+- **THEN** `:server` depends on `:common`, `:api`, and `:database` (without depending on `:migration`, `:frontend`, or Flyway), `:integration` depends on internal Java modules only in test scope alongside Cucumber, Testcontainers (`testcontainers`, `testcontainers-junit-jupiter`, `testcontainers-selenium`), Selenium WebDriver, and ArchUnit while tracking `frontend/` and `docker/` as Compose test inputs, no circular project dependencies exist, and deferred modules (`:messaging`, `:media`, `:cache`) are not registered
 
 ### Requirement: Package-to-Module Parity and nullability defaults across modules
 Each Java module (`:test`, `:common`, `:api`, `:database`, `:migration`, `:server`, `:integration`) SHALL declare a single top-level package under `org.larpconnect.tayt.<module>` annotated with JSpecify `@NullMarked` in `package-info.java`, packaging `:migration` and `:server` as executable applications while keeping `:integration` free of production classes.

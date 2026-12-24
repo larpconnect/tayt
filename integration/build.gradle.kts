@@ -47,6 +47,9 @@ dependencies {
   testImplementation(libs.junit.platform.suite)
   testImplementation(libs.testcontainers)
   testImplementation(libs.testcontainers.junit.jupiter)
+  testImplementation(libs.testcontainers.selenium)
+  testImplementation(libs.selenium.java)
+  testImplementation(libs.jackson.databind)
   testImplementation(libs.archunit.junit6)
   testRuntimeOnly(libs.junit.platform.launcher)
 }
@@ -65,6 +68,10 @@ auditedSiblingModules.forEach { modulePath ->
 }
 
 val rootDir = rootProject.layout.projectDirectory
+val frontendInputs =
+  fileTree(rootDir.dir("frontend")) {
+    exclude("node_modules/**", "build/**", "**/*.test.*")
+  }
 
 tasks.named<Test>("test") {
   jvmArgumentProviders.add(SiblingTestClassesArgumentProvider(siblingTestClasses))
@@ -73,6 +80,7 @@ tasks.named<Test>("test") {
       rootDir.file("compose.yaml"),
       rootDir.file(".dockerignore"),
       rootDir.dir("docker"),
+      frontendInputs,
     )
     .withPropertyName("servingInfrastructureInputs")
     .withPathSensitivity(PathSensitivity.RELATIVE)

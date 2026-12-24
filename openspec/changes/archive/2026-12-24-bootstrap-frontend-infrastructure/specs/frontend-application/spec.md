@@ -1,0 +1,55 @@
+## ADDED Requirements
+
+### Requirement: OpenAPI-synchronized web application shell and live health display
+The `:frontend` module (`frontend/`) SHALL implement a TypeScript, SolidJS, Vite, and TailwindCSS v4 web **App** shell whose `/healthz` client payload types are generated from `:api`'s canonical `openapi.json`, rendering an accessible `<header>`, `<main>` landmark, and live health status view that queries `GET /healthz` and displays loading, healthy (`UP`), degraded (`DOWN`), and unreachable states.
+
+#### Scenario: Healthy backend renders UP in the web application shell
+- **GIVEN** the web **App** shell is loaded in a browser and `GET /healthz` returns HTTP `200` with JSON body `{"status": "UP"}`
+- **WHEN** the application shell completes its initial health query
+- **THEN** the rendered page displays the **Skein** header, a `<main>` landmark, and an accessible live status indicator reporting `"UP"`
+
+#### Scenario: Degraded backend HTTP 500 response renders DOWN in the web application shell
+- **GIVEN** the web **App** shell is loaded in a browser and `GET /healthz` returns HTTP `500` with JSON body `{"status": "DOWN"}`
+- **WHEN** the application shell evaluates the `/healthz` response
+- **THEN** the rendered page remains interactive and displays an accessible status indicator reporting `"DOWN"`
+
+#### Scenario: Network error querying /healthz degrades gracefully to DOWN
+- **GIVEN** the web **App** shell is loaded in a browser and `GET /healthz` fails with a network error or non-JSON gateway failure
+- **WHEN** the application shell handles the failed fetch
+- **THEN** the rendered page catches the failure without unhandled script errors and reports service status `"DOWN"`
+
+#### Scenario: OpenAPI TypeScript contract drift fails frontend verification
+- **GIVEN** `:frontend` generates its TypeScript API schema types from `api/src/main/resources/openapi/openapi.json`
+- **WHEN** `openapi.json` and `:frontend`'s committed or expected TypeScript API contract diverge during `./gradlew :frontend:check`
+- **THEN** the verification task fails with a non-zero exit status identifying the out-of-sync contract
+
+### Requirement: Progressive Web App manifest scaffolding and RFC 9116 security disclosure
+The `:frontend` bundle SHALL link and publish a Progressive Web App web manifest at `/manifest.webmanifest` (with application metadata and icon descriptors, without registering an offline caching service worker) and an RFC 9116 security disclosure file at `/.well-known/security.txt` containing `Contact:` and `Expires:` fields aligned with `SECURITY.md`.
+
+#### Scenario: Browser retrieves linked PWA manifest metadata
+- **GIVEN** the compiled `:frontend` bundle is served by the **Static Web Tier**
+- **WHEN** a client requests `GET /` and follows the `<link rel="manifest" href="/manifest.webmanifest">` reference
+- **THEN** `GET /manifest.webmanifest` returns HTTP `200` with `Content-Type` matching `application/manifest+json` and valid JSON containing `name`, `short_name`, `start_url`, `display`, and `icons` without registering a service worker
+
+#### Scenario: External researcher retrieves RFC 9116 security.txt
+- **GIVEN** the compiled `:frontend` bundle is served by the **Static Web Tier**
+- **WHEN** a client sends `GET /.well-known/security.txt`
+- **THEN** the server responds with HTTP `200`, `text/plain` media type, and RFC 9116 `Contact:` (referencing the repository GitHub Security Advisory reporting URL) and future ISO-8601 `Expires:` directives
+
+### Requirement: Read-only unprivileged Caddy Static Web Tier container
+The repository SHALL define `docker/frontend/` (`Dockerfile` and `Caddyfile`) building `:frontend`'s static production bundle and serving it from a minimal Caddy **Static Web Tier** container running as a non-root user on an unprivileged internal port (`8080`), exposing an internal container health probe on a dedicated internal management port (`8081`) and returning HTTP `404` for unmapped paths rather than rewriting unknown paths to `index.html`.
+
+#### Scenario: Static Web Tier serves compiled assets as a non-root user
+- **GIVEN** the `frontend` container image is built from `docker/frontend/Dockerfile` and started with a read-only root filesystem (plus writable ephemeral `/tmp` if required)
+- **WHEN** the container process state and HTTP responses for `/` and `/assets/*` are inspected
+- **THEN** Caddy runs under a non-root UID/GID and serves the compiled HTML, JavaScript, and CSS assets with HTTP `200`
+
+#### Scenario: Unmapped static path returns HTTP 404 without SPA fallback rewrite
+- **GIVEN** the `frontend` **Static Web Tier** container is running
+- **WHEN** a client requests an unmapped path such as `GET /nonexistent`
+- **THEN** Caddy responds with HTTP `404` rather than serving `index.html` with HTTP `200`
+
+#### Scenario: Internal Static Web Tier health probe succeeds on internal management port
+- **GIVEN** the `frontend` **Static Web Tier** container is running
+- **WHEN** the **Front Door Proxy** or container healthcheck sends `GET /healthz` to Caddy's internal probe listener on port `8081`
+- **THEN** Caddy responds with HTTP `200` without colliding with `:server`'s public `GET /healthz` API route

@@ -28,6 +28,7 @@ import org.testcontainers.containers.wait.strategy.Wait;
 final class ServingStackFixture implements AutoCloseable {
 
   private static final String HAPROXY_SERVICE = "haproxy";
+  private static final String FRONTEND_SERVICE = "frontend";
   private static final String SERVER_SERVICE = "server";
   private static final String DATABASE_SERVICE = "database";
   private static final String DATABASE_NAME = "tayt";
@@ -257,7 +258,8 @@ final class ServingStackFixture implements AutoCloseable {
   }
 
   HttpProbeResponse awaitHealthzStatus(int expectedStatus, Duration timeout) {
-    return pollForStatus(() -> sendRequest("GET", "/healthz"), expectedStatus, timeout);
+    return pollForStatus(
+        "GET /healthz", () -> sendRequest("GET", "/healthz"), expectedStatus, timeout);
   }
 
   void restoreHealthyBaseline() {
@@ -279,7 +281,10 @@ final class ServingStackFixture implements AutoCloseable {
   }
 
   private static HttpProbeResponse pollForStatus(
-      Supplier<HttpProbeResponse> probe, int expectedStatus, Duration timeout) {
+      String targetDescription,
+      Supplier<HttpProbeResponse> probe,
+      int expectedStatus,
+      Duration timeout) {
     var deadline = Instant.now().plus(timeout);
     @Nullable HttpProbeResponse lastResponse = null;
     @Nullable RuntimeException lastError = null;
@@ -306,7 +311,13 @@ final class ServingStackFixture implements AutoCloseable {
             ? "last status=" + lastResponse.statusCode() + ", body=" + lastResponse.body()
             : "last error=" + (lastError != null ? lastError.getMessage() : "none");
     throw new AssertionError(
-        "Timed out waiting for GET /healthz status " + expectedStatus + " (" + diagnostics + ")");
+        "Timed out waiting for "
+            + targetDescription
+            + " status "
+            + expectedStatus
+            + " ("
+            + diagnostics
+            + ")");
   }
 
   private static void verifyHealthyStatus(HttpProbeResponse response) {
@@ -387,6 +398,14 @@ final class ServingStackFixture implements AutoCloseable {
     }
   }
 
+  ContainerState haproxyContainer() {
+    return requireServiceContainer(HAPROXY_SERVICE);
+  }
+
+  ContainerState frontendContainer() {
+    return requireServiceContainer(FRONTEND_SERVICE);
+  }
+
   private static ServingStackFixture startNewFixture() {
     var composeFile = resolveComposeFile();
     var databaseCredentials = ComposeDatabaseSupport.generateCredentials();
@@ -397,6 +416,7 @@ final class ServingStackFixture implements AutoCloseable {
       var host = container.getServiceHost(HAPROXY_SERVICE, HAPROXY_PORT);
       var port = container.getServicePort(HAPROXY_SERVICE, HAPROXY_PORT);
       var stackClient = ServingStackClient.forEndpoint(host, port);
+      pollForStatus("GET /", () -> stackClient.send("GET", "/"), 200, RECOVERY_TIMEOUT);
       return create(container, stackClient, databaseCredentials);
     } catch (RuntimeException failure) {
       stopAfterStartupFailure(container, failure);
@@ -432,6 +452,8 @@ final class ServingStackFixture implements AutoCloseable {
             .withEnv(ComposeDatabaseSupport.USER_PASSWORD_ENV, databaseCredentials.userPassword())
             .withLogConsumer(
                 HAPROXY_SERVICE, new Slf4jLogConsumer(startupLogger).withPrefix(HAPROXY_SERVICE))
+            .withLogConsumer(
+                FRONTEND_SERVICE, new Slf4jLogConsumer(startupLogger).withPrefix(FRONTEND_SERVICE))
             .withLogConsumer(
                 SERVER_SERVICE, new Slf4jLogConsumer(startupLogger).withPrefix(SERVER_SERVICE))
             .withLogConsumer(

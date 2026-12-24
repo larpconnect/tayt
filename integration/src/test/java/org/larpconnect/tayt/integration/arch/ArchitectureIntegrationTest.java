@@ -230,7 +230,7 @@ final class ArchitectureIntegrationTest {
   }
 
   @Test
-  void testcontainers_nonIntegrationModules_areForbidden() {
+  void testcontainersAndSelenium_nonIntegrationModules_areForbidden() {
     assertThat(NON_INTEGRATION_ALL).as("non-:integration main and sibling tests").isNotEmpty();
     assertThat(System.getProperty(SIBLING_TEST_PROP))
         .as("required system property %s", SIBLING_TEST_PROP)
@@ -240,6 +240,9 @@ final class ArchitectureIntegrationTest {
         .should()
         .dependOnClassesThat()
         .resideInAPackage("org.testcontainers..")
+        .orShould()
+        .dependOnClassesThat()
+        .resideInAPackage("org.openqa.selenium..")
         .check(NON_INTEGRATION_ALL);
     assertThat(discoveredModules(SIBLING_TESTS))
         .as("audited sibling test modules")

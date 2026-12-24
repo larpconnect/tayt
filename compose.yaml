@@ -6,7 +6,27 @@ services:
     ports:
       - "${TAYT_HTTP_PORT:-8080}:8080"
     depends_on:
+      - frontend
       - server
+    networks:
+      - tayt-internal
+
+  frontend:
+    build:
+      context: .
+      dockerfile: docker/frontend/Dockerfile
+      args:
+        EXTRA_CA_CERT_PEM: ${EXTRA_CA_CERT_PEM:-}
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=16m,mode=1777
+    expose:
+      - "8080"
+      - "8081"
     networks:
       - tayt-internal
 
