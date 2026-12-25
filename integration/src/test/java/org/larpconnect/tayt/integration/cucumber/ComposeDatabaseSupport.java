@@ -147,12 +147,36 @@ final class ComposeDatabaseSupport {
       String databaseName,
       String password,
       String sql) {
+    var outcome = execPsql(databaseContainer, databaseUser, databaseName, password, sql);
+    if (outcome.exitCode() != 0) {
+      throw new IllegalStateException(
+          "Database query '"
+              + sql
+              + "' failed (exit="
+              + outcome.exitCode()
+              + ", stdout='"
+              + outcome.stdout()
+              + "', stderr='"
+              + outcome.stderr()
+              + "')");
+    }
+    return outcome.stdout().trim();
+  }
+
+  static PsqlOutcome execPsql(
+      ContainerState databaseContainer,
+      String databaseUser,
+      String databaseName,
+      String password,
+      String sql) {
     try {
       var result =
           databaseContainer.execInContainer(
               "env",
               "PGPASSWORD=" + password,
               "psql",
+              "-v",
+              "ON_ERROR_STOP=1",
               "-h",
               "127.0.0.1",
               "-U",
@@ -161,19 +185,7 @@ final class ComposeDatabaseSupport {
               databaseName,
               "-tAc",
               sql);
-      if (result.getExitCode() != 0) {
-        throw new IllegalStateException(
-            "Database query '"
-                + sql
-                + "' failed (exit="
-                + result.getExitCode()
-                + ", stdout='"
-                + result.getStdout()
-                + "', stderr='"
-                + result.getStderr()
-                + "')");
-      }
-      return result.getStdout().trim();
+      return new PsqlOutcome(result.getExitCode(), result.getStdout(), result.getStderr());
     } catch (InterruptedException ex) {
       Thread.currentThread().interrupt();
       throw new IllegalStateException("Interrupted executing psql inside database container", ex);
@@ -199,4 +211,6 @@ final class ComposeDatabaseSupport {
   }
 
   record CommandOutcome(int exitCode, String stderr) {}
+
+  record PsqlOutcome(int exitCode, String stdout, String stderr) {}
 }

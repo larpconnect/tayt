@@ -30,6 +30,7 @@ function resolveBadgeClass(state: HealthViewState): string {
 export function HealthStatusCard(props: HealthStatusCardProps) {
   return (
     <section
+      data-testid="health-status-card"
       aria-labelledby="system-status-heading"
       aria-busy={props.state.kind === "checking" ? "true" : "false"}
       class="rounded-2xl border border-slate-800 bg-slate-900/80 p-6 shadow-xl shadow-slate-950/50"

@@ -39,17 +39,27 @@ final class ServingStackClient implements AutoCloseable {
   }
 
   HttpProbeResponse send(String method, String path) {
-    var request =
+    return sendWithHeaders(method, path, ImmutableMap.of());
+  }
+
+  HttpProbeResponse sendWithHeaders(
+      String method, String path, ImmutableMap<String, String> requestHeaders) {
+    var builder =
         HttpRequest.newBuilder()
             .uri(URI.create(baseUrl + normalizePath(path)))
             .timeout(REQUEST_TIMEOUT)
-            .method(method, HttpRequest.BodyPublishers.noBody())
-            .build();
+            .method(method, HttpRequest.BodyPublishers.noBody());
+    for (var entry : requestHeaders.entrySet()) {
+      builder.header(entry.getKey(), entry.getValue());
+    }
+    var request = builder.build();
     try {
       var response =
           httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
       var headers = extractHeaders(response.headers());
-      @Nullable String contentType = headers.get("content-type");
+      var contentTypes = headers.get("content-type");
+      @Nullable String contentType =
+          contentTypes == null || contentTypes.isEmpty() ? null : contentTypes.getFirst();
       return new HttpProbeResponse(
           method, path, response.statusCode(), contentType, response.body(), headers);
     } catch (InterruptedException ex) {
@@ -60,12 +70,13 @@ final class ServingStackClient implements AutoCloseable {
     }
   }
 
-  private static ImmutableMap<String, String> extractHeaders(HttpHeaders httpHeaders) {
-    var builder = ImmutableMap.<String, String>builder();
+  private static ImmutableMap<String, ImmutableList<String>> extractHeaders(
+      HttpHeaders httpHeaders) {
+    var builder = ImmutableMap.<String, ImmutableList<String>>builder();
     for (var entry : httpHeaders.map().entrySet()) {
       var values = entry.getValue();
       if (!values.isEmpty()) {
-        builder.put(entry.getKey().toLowerCase(Locale.ROOT), values.getFirst());
+        builder.put(entry.getKey().toLowerCase(Locale.ROOT), ImmutableList.copyOf(values));
       }
     }
     return builder.buildKeepingLast();

@@ -4,7 +4,7 @@ plugins {
 
 dependencies {
   implementation(platform(project(":parent")))
-  implementation(project(":common"))
+  api(project(":common"))
   implementation(libs.hikari)
   api(libs.spring.boot.jdbc)
   api(libs.spring.boot.health)

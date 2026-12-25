@@ -1,0 +1,42 @@
+## MODIFIED Requirements
+
+### Requirement: Self-contained Docker Compose serving stack with Front Door Proxy
+The repository SHALL define a self-contained `compose.yaml` (`docker/server/`, `docker/frontend/`, `docker/haproxy/`, `docker/database/`) running `haproxy` (**Front Door Proxy**), `frontend` (**Static Web Tier**), `server` (running pre-launch `:migration` before `:server` and accepting optional `TAYT_AUTH_GOOGLE_*` and `TAYT_PUBLIC_BASE_URL` settings), and `database` on an internal network with four fail-closed role passwords and only `haproxy` published on the host.
+
+#### Scenario: Healthy Compose stack serves 200 UP at /healthz through the Front Door Proxy
+- **GIVEN** the `compose.yaml` stack is started from a clean checkout with `TAYT_DATABASE_SUPERUSER_PASSWORD`, `TAYT_DATABASE_MIGRATION_PASSWORD`, `TAYT_DATABASE_ADMIN_PASSWORD`, and `TAYT_DATABASE_USER_PASSWORD` supplied (whether `TAYT_AUTH_GOOGLE_CLIENT_ID` and `TAYT_AUTH_GOOGLE_CLIENT_SECRET` are set or omitted) and `database`, `frontend`, and `server` complete initialization and pre-launch Flyway `V1` and `V2` migrations
+- **WHEN** an external client sends `GET /healthz` and `GET /api/auth/session` to the **Front Door Proxy**
+- **THEN** the **Front Door Proxy** forwards both requests to `:server`, `:server` verifies `SELECT 1` across both `tayt_user` and `tayt_admin` pools against `database`, `GET /healthz` returns HTTP `200` with `Content-Type: application/json` and body `{"status": "UP"}` conforming to `openapi.json`, and `GET /api/auth/session` returns HTTP `200` conforming to `openapi.json`
+
+#### Scenario: Live but unhealthy server returns 500 DOWN through the Front Door Proxy
+- **GIVEN** the `compose.yaml` stack is running, `:server`'s **Liveness Probe** on `:8081` remains `UP`, and either `:server`'s drain/readiness state degrades or the `database` service becomes unreachable
+- **WHEN** an external client sends `GET /healthz` to the **Front Door Proxy**
+- **THEN** the **Front Door Proxy** forwards `:server`'s HTTP `500` response with `Content-Type: application/json` and body `{"status": "DOWN"}` conforming to `openapi.json`
+
+#### Scenario: Front Door Proxy preserves backend 503 application/problem+json responses on /api/auth/*
+- **GIVEN** the `compose.yaml` stack is running with `haproxy` routing `/api/*` to a live `:server` instance
+- **WHEN** `:server` returns an intentional HTTP `503` response with `Content-Type: application/problem+json` on `/api/auth/login/google` or `/api/auth/callback/google` (for example, when Google OIDC credentials are unconfigured or the upstream OIDC provider is unavailable)
+- **THEN** the **Front Door Proxy** preserves HTTP `503` and the `application/problem+json` body without rewriting the status to `500`, while gateway `502`/`503`/`504` failures without `application/problem+json` continue normalizing to HTTP `500` `{"status": "DOWN"}`
+
+#### Scenario: Compose stack serves the Static Web Tier through the Front Door Proxy even when server is stopped
+- **GIVEN** the `compose.yaml` stack is running with `haproxy` and `frontend` healthy, whether `server` is running or stopped
+- **WHEN** an external client requests `GET /`, `GET /manifest.webmanifest`, or `GET /.well-known/security.txt` through the **Front Door Proxy**
+- **THEN** the **Front Door Proxy** forwards those requests to `frontend` and returns HTTP `200` with the compiled HTML shell, `application/manifest+json` web manifest, and `text/plain` security disclosure respectively, while `frontend`, `server`, and `database` publish zero ports to the host
+
+### Requirement: Automated Cucumber acceptance and ArchUnit verification in `:integration`
+The `:integration` module MUST contain exclusively Cucumber integration tests and ArchUnit restriction tests, and `./gradlew check` SHALL execute both suites—booting the four-service `compose.yaml` stack via Testcontainers `ComposeContainer` with per-run `SecureRandom` **Ephemeral Credential** values alongside an in-network hermetic Testcontainers OIDC provider stub and Testcontainers headless Chromium, and verifying Java module boundaries via ArchUnit.
+
+#### Scenario: Gradle check executes Cucumber end-to-end healthcheck scenarios against Compose
+- **GIVEN** Docker is available on the host executing the build
+- **WHEN** `./gradlew :integration:check` (or `./gradlew check`) executes
+- **THEN** Testcontainers generates four distinct per-run database **Ephemeral Credential** values, starts the `compose.yaml` stack (`haproxy`, `frontend`, `server` with pre-launch `:migration`, `database`), and Cucumber verifies healthy `200` across dual-pool `SELECT 1`, migration credential scrubbing from `:server`'s PID 1 environment, PostgreSQL 19+ and PostGIS availability, fail-closed Compose password interpolation, internal-only port bindings across `frontend`, `server`, and `database`, static delivery of `/`, `/manifest.webmanifest`, and `/.well-known/security.txt`, headless Chromium DOM rendering of `"UP"` when healthy and `"DOWN"` when `server` is degraded or stopped, OpenAPI wire conformance, and `/actuator/*` edge denial
+
+#### Scenario: Gradle check executes Cucumber end-to-end OIDC browser sign-in, RLS, and sign-out scenarios
+- **GIVEN** Docker is available and `:integration` attaches a hermetic Testcontainers OIDC provider stub with ephemeral RS256 JWKS signing keys to `tayt-internal`
+- **WHEN** `./gradlew :integration:check` executes the authentication acceptance scenarios in headless Chromium
+- **THEN** Chromium loads the signed-out welcome view at `http://haproxy:8080/`, follows "Sign in with Google" through `/api/auth/login/google` and `/api/auth/callback/google` with PKCE `S256` and `nonce` validation, persists the 3NF–5NF records across `tayt_admin` and `tayt_user` with verified Row-Level Security and schema ACL isolation, renders the distinct signed-in workspace view displaying the **User**'s **Profile** `displayName` and `primaryEmail`, and returns to the signed-out view upon activating "Sign out"
+
+#### Scenario: ArchUnit enforces module DAG, configuration isolation, and Testcontainers containment
+- **GIVEN** the compiled classes across all **Tayt** Java modules (`:test`, `:common`, `:api`, `:database`, `:migration`, `:server`, `:integration`)
+- **WHEN** the `:integration` ArchUnit suite runs during `./gradlew check`
+- **THEN** it verifies **Package-to-Module Parity** (`org.larpconnect.tayt.<module>`), zero package or module cycles, `:migration` independence from `org.springframework..`, `:api`, `:database`, and `:server`, `:common`, `:api`, `:database`, and `:migration` independence from `org.springframework.security..`, `:api` and `:database` mutual independence beneath `:server`, at most one explicit `@Configuration(proxyBeanMethods = false)` **Module Configuration** per library module with no sibling `@Import`, `:integration` containing only Cucumber and ArchUnit tests, and zero `org.testcontainers..` or `org.openqa.selenium..` usages outside `:integration`

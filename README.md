@@ -8,7 +8,7 @@
 
 - **Java 25 LTS**: Installed locally or auto-provisioned via Gradle's Foojay toolchain resolver, invoked through the pinned Gradle wrapper (`./gradlew`, Gradle `9.9.4`).
 - **Node.js 26 LTS (`:frontend`)**: Auto-provisioned by Gradle (`tayt-frontend` **Convention Plugin**) during `:frontend` tasks; no manual global Node installation is required.
-- **Docker and Docker Compose**: Required to run the local **Front Door Proxy** (`haproxy`), Caddy **Static Web Tier** (`frontend`), `server` (running pre-launch `:migration` before `:server`), and PostgreSQL 19 + PostGIS `database` serving stack (`docker compose up --build`) and to execute `:integration` Testcontainers `ComposeContainer` and headless Chromium acceptance tests during `./gradlew check` and `./gradlew check build`.
+- **Docker and Docker Compose**: Required to run the local **Front Door Proxy** (`haproxy`), Caddy **Static Web Tier** (`frontend`), `server` (running pre-launch `:migration` before `:server`), and PostgreSQL 19 + PostGIS `database` serving stack (`docker compose up --build`) and to execute `:integration` Testcontainers `ComposeContainer`, hermetic OIDC provider stub, and headless Chromium acceptance tests during `./gradlew check` and `./gradlew check build`.
 
 ## Build Architecture
 
@@ -23,13 +23,13 @@ Each Java module enforces **Package-to-Module Parity** under `org.larpconnect.ta
 | `:parent` | `tayt-platform` | *(none — Java Platform)* | Imports external BOMs (`junit-bom`, `spring-boot-dependencies`, `cucumber-bom`, `testcontainers-bom`) and constrains external dependencies (`assertj-core`, `slf4j-api`, `guava`, `jspecify`, `json-schema-validator`, `archunit-junit6`) with no bytecode. |
 | `:bom` | `tayt-platform` | *(none — Java Platform)* | Imports `:parent` and constrains internal Java modules (`:test`, `:common`, `:api`, `:database`, `:migration`, `:server`, `:integration`) with no bytecode. |
 | `:test` | `tayt-library` | `org.larpconnect.tayt.test` | Shared unit-test support library exposing JUnit 6, AssertJ, Mockito, and JSpecify APIs (excluding Testcontainers). |
-| `:common` | `tayt-library` | `org.larpconnect.tayt.common` | Shared core library exposing SLF4J, Guava, and JSpecify APIs. |
-| `:api` | `tayt-library` | `org.larpconnect.tayt.api` | Canonical OpenAPI `3.1` contract (`openapi.json`), Java 25 `record` DTOs, `GET /healthz` controller and evaluator, explicit `ApiModuleConfiguration` **Module Configuration**, and dual OpenAPI drift guards. |
-| `:database` | `tayt-library` | `org.larpconnect.tayt.database` | Explicit `DatabaseModuleConfiguration` **Module Configuration**, dual lazy runtime Hikari `DataSource` pools and `JdbcClient` beans (`@Primary` `tayt_user` and `@AdminDatabase` `tayt_admin`), dual-pool `SELECT 1` JDBC health probe and indicator, and focused Spring JDBC / HikariCP / PostgreSQL driver dependencies. |
-| `:migration` | `tayt-application` | `org.larpconnect.tayt.migration` | Standalone Spring-free Java 25 Flyway CLI (`MigrationApplication`) running versioned SQL migrations (`classpath:db/migration`) as non-superuser owner role `tayt` (`tayt.flyway_schema_history`) prior to launching `:server`. |
-| `:server` | `tayt-application` | `org.larpconnect.tayt.server` | Spring Boot `4.2.1` **Module Composition Root** (`ServerApplication`) on Java 25 virtual threads, composing `:api` and `:database` across the ten-module layout with dual-pool runtime connections (`tayt_user` userland and `tayt_admin` administration), serving public API routes on `:8080`, and isolating Actuator **Liveness Probe** and **Readiness Probe** endpoints on **Internal Management Port** `:8081`. |
-| `:frontend` | `tayt-frontend` | *(none — TypeScript / SolidJS)* | SolidJS 2.0, TypeScript, Vite 8, and TailwindCSS v4 web **App** shell displaying live `GET /healthz` status, PWA `manifest.webmanifest` scaffolding, RFC 9116 `/.well-known/security.txt`, OpenAPI TypeScript contract types (`openapi-schema.d.ts`), and Vitest coverage gates; excluded from `:bom` **Java Platform** constraints. |
-| `:integration` | `tayt-library` | `org.larpconnect.tayt.integration` | Exclusive home of ArchUnit structural boundary tests and Cucumber + Testcontainers `ComposeContainer` + headless Chromium end-to-end acceptance suites (zero production classes beyond `package-info.java`). |
+| `:common` | `tayt-library` | `org.larpconnect.tayt.common` | Shared Spring-free core library exposing SLF4J, Guava, JSpecify APIs, RFC 9562 UUIDv7/UUIDv4 generators and typed identifier records (`UserId`, `PublicUserId`), and SHA-256 / Base64URL token primitives. |
+| `:api` | `tayt-library` | `org.larpconnect.tayt.api` | Canonical OpenAPI `3.1` contract (`openapi.json`), Java 25 `record` DTOs, `GET /healthz` and `/api/auth/*` (`GET /api/auth/session`, `GET /api/auth/login/google`, `GET /api/auth/callback/google`, `POST /api/auth/logout`) controllers and port interfaces, explicit `ApiModuleConfiguration` **Module Configuration**, and dual OpenAPI drift guards. |
+| `:database` | `tayt-library` | `org.larpconnect.tayt.database` | Explicit `DatabaseModuleConfiguration` **Module Configuration**, dual lazy runtime Hikari `DataSource` pools and `JdbcClient` beans (`@Primary` `tayt_user` and `@AdminDatabase` `tayt_admin`), dual `TransactionTemplate` runners (`UserRlsTransactionRunner` applying transaction-local `tayt.current_user_id` and `AdminTransactionRunner`), explicitly schema-qualified auth/session/userland RLS JDBC repositories, dual-pool `SELECT 1` JDBC health probe and indicator, and focused Spring JDBC / HikariCP / PostgreSQL driver dependencies. |
+| `:migration` | `tayt-application` | `org.larpconnect.tayt.migration` | Standalone Spring-free Java 25 Flyway CLI (`MigrationApplication`) running versioned SQL migrations (`classpath:db/migration`, including `V1` baseline and `V2` 3NF–5NF `tayt_user` RLS + `tayt_admin` OIDC/session tables) as non-superuser owner role `tayt` (`tayt.flyway_schema_history`) prior to launching `:server`. |
+| `:server` | `tayt-application` | `org.larpconnect.tayt.server` | Spring Boot `4.2.1` **Module Composition Root** (`ServerApplication`) on Java 25 virtual threads, composing `:api` and `:database` across the ten-module layout with dual-pool runtime connections (`tayt_user` userland and `tayt_admin` administration), implementing Thin-Spring Google OIDC BFF orchestration (`RestClient` + `spring-security-oauth2-jose` `NimbusJwtDecoder` and SHA-256-hashed database session cookies), serving public API routes on `:8080`, and isolating Actuator **Liveness Probe** and **Readiness Probe** endpoints on **Internal Management Port** `:8081`. |
+| `:frontend` | `tayt-frontend` | *(none — TypeScript / SolidJS)* | SolidJS 2.0, TypeScript, Vite 8, and TailwindCSS v4 web **App** shell displaying live `GET /healthz` status and distinct signed-out welcome vs. signed-in workspace views driven by `/api/auth/session` and `/api/auth/logout`, PWA `manifest.webmanifest` scaffolding, RFC 9116 `/.well-known/security.txt`, OpenAPI TypeScript contract types (`openapi-schema.d.ts`), and Vitest coverage gates; excluded from `:bom` **Java Platform** constraints. |
+| `:integration` | `tayt-library` | `org.larpconnect.tayt.integration` | Exclusive home of ArchUnit structural boundary tests and Cucumber + Testcontainers `ComposeContainer` + hermetic RS256 OIDC provider stub + headless Chromium end-to-end acceptance suites (zero production classes beyond `package-info.java`). |
 
 ### Automated Verification Gates
 
@@ -41,8 +41,8 @@ Running `./gradlew check` enforces:
 - **SpotBugs**: Bytecode static analysis at `Effort.MAX` with XML and HTML reports.
 - **JUnit 6 + JaCoCo**: Unit tests on JUnit Platform with XML/HTML coverage reports and minimum thresholds of **85% line coverage** and **90% branch coverage**.
 - **Frontend Verification (`:frontend`)**: OpenAPI TypeScript contract drift verification (`verifyOpenApiTypes` against `api/src/main/resources/openapi/openapi.json`), strict TypeScript typechecking (`tsc --noEmit`), Biome static lint (`biome lint`), and Vitest unit/DOM tests enforcing minimum **85% line coverage** and **90% branch coverage** (`frontend/build/reports/vitest-coverage`).
-- **OpenAPI Drift Guards (`:api` & `:integration`)**: Spring MVC route-parity verification and JSON Schema 2020-12 wire validation against `openapi.json`.
-- **ArchUnit & Cucumber Compose + Chromium Acceptance (`:integration`)**: Structural boundary enforcement (**Package-to-Module Parity**, acyclic dependencies, Spring-free `:migration` isolation, explicit **Module Configuration**, Testcontainers and Selenium containment) and end-to-end four-service Docker Compose HTTP and Testcontainers headless Chromium verification.
+- **OpenAPI Drift Guards (`:api` & `:integration`)**: Spring MVC route-parity verification (`/healthz` and `/api/auth/*`) and JSON Schema 2020-12 wire validation against `openapi.json`.
+- **ArchUnit & Cucumber Compose + OIDC + Chromium Acceptance (`:integration`)**: Structural boundary enforcement (**Package-to-Module Parity**, acyclic dependencies, Spring-free `:migration` isolation, `org.springframework.security..` exclusion from `:common`, `:api`, `:database`, and `:migration`, explicit **Module Configuration**, Testcontainers and Selenium containment) and end-to-end four-service Docker Compose HTTP, hermetic OIDC browser sign-in/RLS/sign-out, and headless Chromium verification.
 
 ## Common Commands
 
@@ -107,11 +107,22 @@ Run the Spring Boot `:server` locally (public API on `:8080`, Actuator **Livenes
 Generate and export four distinct **Ephemeral Credential** passwords (all four are required — `compose.yaml` fails closed if any variable is unset or empty, with no committed fallback passwords), then build and start the HAProxy **Front Door Proxy** (`:8080`), read-only unprivileged Caddy **Static Web Tier** (`frontend`), `server`, and PostgreSQL 19 + PostGIS `database` on the isolated internal bridge network (keeping `frontend:8080`, `frontend:8081`, `server:8080`, `server:8081`, and `database:5432` private):
 
 - `TAYT_DATABASE_SUPERUSER_PASSWORD`: Cluster superuser (`postgres`) password, passed exclusively to `database` and never exposed to `server`.
-- `TAYT_DATABASE_MIGRATION_PASSWORD`: Non-superuser `tayt` database-owner password used by pre-launch `:migration` to run Flyway SQL migrations.
+- `TAYT_DATABASE_MIGRATION_PASSWORD`: Non-superuser `tayt` database-owner password used by pre-launch `:migration` to run Flyway SQL migrations (`V1` and `V2`).
 - `TAYT_DATABASE_ADMIN_PASSWORD`: Non-superuser `tayt_admin` password used by `:server`'s secondary administration `DataSource` pool.
 - `TAYT_DATABASE_USER_PASSWORD`: Non-superuser `tayt_user` password used by `:server`'s primary userland `DataSource` pool.
 
 On startup, the `server` container entrypoint executes `:migration` to completion as role `tayt` before `:server` starts (aborting container startup on migration failure), scrubs all `TAYT_DATABASE_MIGRATION_*` variables (`TAYT_DATABASE_MIGRATION_PASSWORD`, `TAYT_DATABASE_MIGRATION_USERNAME`, `TAYT_DATABASE_MIGRATION_CONNECT_RETRIES`, and `TAYT_DATABASE_MIGRATION_CONNECT_RETRY_INTERVAL_SECONDS`), and `exec`s `:server` as PID 1 connected solely through the `tayt_user` and `tayt_admin` runtime pools.
+
+#### Optional Google OIDC Sign-In Configuration
+
+The serving stack boots cleanly without Google OAuth credentials: when `TAYT_AUTH_GOOGLE_CLIENT_ID` or `TAYT_AUTH_GOOGLE_CLIENT_SECRET` is unset or empty, `GET /healthz` still reports `200 UP`, `GET /api/auth/session` reports `{"authenticated":false,"googleLoginEnabled":false}`, and `GET /api/auth/login/google` fails closed with HTTP `503` (`application/problem+json`).
+
+To enable live Google OIDC sign-in, configure a Google Cloud OAuth 2.0 Web Application client with authorized redirect URI `<TAYT_PUBLIC_BASE_URL>/api/auth/callback/google` (by default `http://localhost:8080/api/auth/callback/google`) and export the optional environment variables before running `docker compose up --build`:
+
+- `TAYT_AUTH_GOOGLE_CLIENT_ID`: Optional Google OAuth 2.0 client ID.
+- `TAYT_AUTH_GOOGLE_CLIENT_SECRET`: Optional Google OAuth 2.0 client secret.
+- `TAYT_AUTH_GOOGLE_ISSUER_URI`: Optional OIDC issuer override (defaults to `https://accounts.google.com` inside `:server`; overridden in `:integration` for the hermetic OIDC stub).
+- `TAYT_PUBLIC_BASE_URL`: Public origin used to build the OAuth callback redirect URI, cookie `Secure` flag (`https://` origins), and same-origin logout checks (defaults to `http://localhost:8080` in `compose.yaml`).
 
 > If you have a pre-existing local PostgreSQL volume initialized before the three-role bootstrap was added, reset it once with `docker compose down -v` before starting the stack so PostgreSQL runs `/docker-entrypoint-initdb.d/` on a fresh volume.
 
@@ -120,15 +131,25 @@ export TAYT_DATABASE_SUPERUSER_PASSWORD="$(openssl rand -base64 32)"
 export TAYT_DATABASE_MIGRATION_PASSWORD="$(openssl rand -base64 32)"
 export TAYT_DATABASE_ADMIN_PASSWORD="$(openssl rand -base64 32)"
 export TAYT_DATABASE_USER_PASSWORD="$(openssl rand -base64 32)"
+
+# Optional — omit to boot cleanly with Google sign-in disabled:
+# export TAYT_AUTH_GOOGLE_CLIENT_ID="<your-google-client-id>"
+# export TAYT_AUTH_GOOGLE_CLIENT_SECRET="<your-google-client-secret>"
+# export TAYT_PUBLIC_BASE_URL="http://localhost:8080"
+
 docker compose up --build
 ```
 
-Open the **Skein** web **App** in a browser at `http://localhost:8080/` (which loads the static shell from `frontend` and fetches live health status from `/healthz`, even when `server` is stopped or degraded).
+Open the **Skein** web **App** in a browser at `http://localhost:8080/` (which loads the static shell from `frontend`, polls `/healthz` in `<header>` even when `server` is stopped or degraded, and queries `GET /api/auth/session` when healthy):
 
-Verify `GET /healthz` (which evaluates dual-pool database connectivity via `SELECT 1` on both `tayt_user` and `tayt_admin` pools alongside application readiness) and static metadata endpoints through the **Front Door Proxy**:
+- **Signed-out welcome view**: Rendered when unauthenticated, welcoming visitors to **Skein** and showing a **Sign in with Google** link targeting `/api/auth/login/google` when Google credentials are configured (or a configuration notice when disabled).
+- **Signed-in workspace view**: After completing Google OIDC sign-in and receiving an `HttpOnly; SameSite=Lax` session cookie (`tayt_session`), `/` switches to a distinct authenticated workspace displaying the **User**'s **Profile** display name, primary email, and a **Sign out** button calling `POST /api/auth/logout` to revoke the database session and return to the signed-out welcome view.
+
+Verify `GET /healthz` (which evaluates dual-pool database connectivity via `SELECT 1` on both `tayt_user` and `tayt_admin` pools alongside application readiness), `GET /api/auth/session`, and static metadata endpoints through the **Front Door Proxy**:
 
 ```bash
 curl -i http://localhost:8080/healthz
+curl -i http://localhost:8080/api/auth/session
 curl -i http://localhost:8080/manifest.webmanifest
 curl -i http://localhost:8080/.well-known/security.txt
 ```
@@ -137,8 +158,12 @@ Expected responses through HAProxy:
 
 - Web shell (`/`, `/manifest.webmanifest`, `/.well-known/security.txt`): HTTP `200` served by Caddy (`frontend`), even while `server` is stopped.
 - Unknown non-API paths (e.g., `/nonexistent`): HTTP `404` returned by Caddy (`frontend`) without rewriting to `index.html`.
-- `/healthz` healthy: HTTP `200` with `Content-Type: application/json` and body `{"status":"UP"}`.
-- `/healthz` degraded, database unreachable, or backend unavailable (and `/api/*` when `server` is unavailable): HTTP `500` with `Content-Type: application/json` and body `{"status":"DOWN"}`.
+- `GET /healthz` healthy: HTTP `200` with `Content-Type: application/json` and body `{"status":"UP"}`.
+- `GET /healthz` degraded, database unreachable, or backend unavailable (and `/api/*` when `server` is unavailable): HTTP `500` with `Content-Type: application/json` and body `{"status":"DOWN"}`.
+- `GET /api/auth/session`: HTTP `200` with `Content-Type: application/json` returning `{"authenticated":false,"googleLoginEnabled":...}` when signed out (never `401`) or `{"authenticated":true,"googleLoginEnabled":...,"user":{"id":"<uuid-v4>","displayName":"...","primaryEmail":"..."}}` when holding a valid `tayt_session` cookie.
+- `GET /api/auth/login/google`: HTTP `302` redirect to the configured OIDC authorization endpoint with PKCE (`S256`), `state`, and `nonce`, or HTTP `503` `application/problem+json` when Google OIDC credentials are not configured.
+- `GET /api/auth/callback/google`: Single-use OIDC callback exchanging `code` + PKCE verifier, validating the RS256 JWKS-signed ID Token (`nonce`, `email_verified = true`), issuing `tayt_session`, and redirecting HTTP `302` to `/` (or `400` / `401` / `503` `application/problem+json` on failure).
+- `POST /api/auth/logout`: Same-origin session revocation (`Origin` / `Sec-Fetch-Site` checked; cross-site requests return HTTP `403` `application/problem+json`) deleting the session hash from `tayt_admin.user_sessions`, expiring the cookie, and returning HTTP `204`.
 - Internal Actuator paths (`/actuator` and `/actuator/*`): denied at the edge with HTTP `403`.
 
 Stop and remove the local serving stack:
@@ -159,3 +184,6 @@ docker compose down
 - [ADR-0006: Three-Tier PostgreSQL Role and Schema Isolation](adr/0006-three-tier-postgresql-role-and-schema-isolation.md)
 - [ADR-0007: Govern Frontend Module via `tayt-frontend` Convention Plugin](adr/0007-govern-frontend-module-via-tayt-frontend-convention-plugin.md)
 - [ADR-0008: Serve Frontend from Unprivileged Caddy Behind HAProxy Split Routing](adr/0008-serve-frontend-from-unprivileged-caddy-behind-haproxy-split-routing.md)
+- [ADR-0009: Partition 3NF–5NF User Identity and OIDC Authentication Tables Across RLS-Enforced `tayt_user` and Schema-Isolated `tayt_admin`](adr/0009-partition-normalized-identity-and-oauth-tables-across-rls-userland-and-admin-schemas.md)
+- [ADR-0010: Authenticate Browser Sessions via Thin-Spring `/api/auth/*` BFF OIDC Controllers, `NimbusJwtDecoder`, and Hashed Database Session Cookies](adr/0010-authenticate-browser-sessions-via-thin-spring-bff-oidc-and-hashed-database-cookies.md)
+- [ADR-0011: Standardize on Non-Sequential UUIDv7 Entity Keys with Dedicated UUIDv4 Public Identifiers for Users and Studios](adr/0011-use-uuidv7-by-default-with-uuidv4-public-ids-for-users-and-studios-and-forbid-sequential-ids.md)

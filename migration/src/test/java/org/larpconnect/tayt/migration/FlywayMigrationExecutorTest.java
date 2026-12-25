@@ -122,10 +122,14 @@ final class FlywayMigrationExecutorTest {
     var v1Resource =
         FlywayMigrationExecutorTest.class.getResource(
             "/db/migration/V1__initialize_schemas_and_privileges.sql");
+    var v2Resource =
+        FlywayMigrationExecutorTest.class.getResource(
+            "/db/migration/V2__create_identity_and_oauth_tables.sql");
     var logbackResource = FlywayMigrationExecutorTest.class.getResource("/logback.xml");
 
     assertThat(executor).isInstanceOf(DefaultFlywayMigrationExecutor.class);
     assertThat(v1Resource).isNotNull();
+    assertThat(v2Resource).isNotNull();
     assertThat(logbackResource).isNotNull();
   }
 

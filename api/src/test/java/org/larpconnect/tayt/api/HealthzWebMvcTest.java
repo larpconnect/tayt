@@ -8,6 +8,7 @@ import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.larpconnect.tayt.api.auth.AuthService;
 import org.larpconnect.tayt.test.openapi.OpenApiContractValidator;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.availability.ApplicationAvailabilityBean;
@@ -231,6 +232,11 @@ final class HealthzWebMvcTest {
     @Bean
     ApplicationAvailabilityBean applicationAvailability() {
       return new ApplicationAvailabilityBean();
+    }
+
+    @Bean
+    AuthService authService() {
+      return new StubAuthService();
     }
   }
 }
