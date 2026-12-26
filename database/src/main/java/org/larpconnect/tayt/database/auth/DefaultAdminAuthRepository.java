@@ -52,17 +52,13 @@ final class DefaultAdminAuthRepository implements AdminAuthRepository {
   }
 
   @Override
-  public Optional<OauthProviderRecord> findEnabledProviderByKey(String providerKey) {
+  public OauthProviderResolution resolveEnabledProviderForIssuer(
+      String providerKey, String expectedIssuerUri) {
     var normalizedKey = AuthDatabaseSupport.normalizeLowercaseKey("providerKey", providerKey);
-    return adminTransactionRunner.execute(() -> queries.findEnabledProvider(normalizedKey));
-  }
-
-  @Override
-  public Optional<OauthProviderRecord> syncProviderIssuerUri(String providerKey, String issuerUri) {
-    var normalizedKey = AuthDatabaseSupport.normalizeLowercaseKey("providerKey", providerKey);
-    var trimmedIssuerUri = AuthDatabaseSupport.requireNonBlankTrimmed("issuerUri", issuerUri);
+    var trimmedIssuerUri =
+        AuthDatabaseSupport.requireNonBlankTrimmed("expectedIssuerUri", expectedIssuerUri);
     return adminTransactionRunner.execute(
-        () -> syncProviderInTransaction(normalizedKey, trimmedIssuerUri));
+        () -> resolveProviderInTransaction(normalizedKey, trimmedIssuerUri));
   }
 
   @Override
@@ -84,7 +80,7 @@ final class DefaultAdminAuthRepository implements AdminAuthRepository {
     var trimmedRedirectUri = AuthDatabaseSupport.requireNonBlankTrimmed("redirectUri", redirectUri);
     AuthDatabaseSupport.requireExpiryAfterCreated(createdAt, expiresAt);
     adminTransactionRunner.executeWithoutResult(() ->
-        saveAuthorizationRequestInTransaction(
+        queries.insertAuthorizationRequest(
             validatedStateHash,
             validatedBrowserBindingHash,
             providerId,
@@ -107,9 +103,24 @@ final class DefaultAdminAuthRepository implements AdminAuthRepository {
   }
 
   @Override
-  public UserId provisionOrResolveOidcUserAndCreateSession(OidcProvisionRequest request) {
+  public OidcProvisionOutcome provisionOrResolveOidcUserAndCreateSession(
+      OidcProvisionRequest request) {
     return AuthDatabaseSupport.retryOnceOnDuplicateKey(
         () -> executeProvisionTransaction(request), this::logDuplicateKeyRetry);
+  }
+
+  @Override
+  public int pruneExpiredAuthorizationRequests(Instant cutoff, int batchSize) {
+    var validatedBatchSize = AuthDatabaseSupport.requirePositiveBatchSize(batchSize);
+    return adminTransactionRunner.execute(
+        () -> queries.pruneExpiredAuthorizationRequests(cutoff, validatedBatchSize));
+  }
+
+  @Override
+  public int pruneExpiredSessions(Instant now, int batchSize) {
+    var validatedBatchSize = AuthDatabaseSupport.requirePositiveBatchSize(batchSize);
+    return adminTransactionRunner.execute(
+        () -> queries.pruneExpiredSessions(now, validatedBatchSize));
   }
 
   @Override
@@ -124,7 +135,7 @@ final class DefaultAdminAuthRepository implements AdminAuthRepository {
     return adminTransactionRunner.execute(() -> deleteSessionInTransaction(validatedHash));
   }
 
-  private UserId executeProvisionTransaction(OidcProvisionRequest request) {
+  private OidcProvisionOutcome executeProvisionTransaction(OidcProvisionRequest request) {
     return adminTransactionRunner.execute(() -> provisionAndCreateSessionInTransaction(request));
   }
 
@@ -134,69 +145,56 @@ final class DefaultAdminAuthRepository implements AdminAuthRepository {
         conflict);
   }
 
-  private Optional<OauthProviderRecord> syncProviderInTransaction(
+  private OauthProviderResolution resolveProviderInTransaction(
       String normalizedKey, String trimmedIssuerUri) {
     var existing = queries.findEnabledProvider(normalizedKey);
-    return AuthDatabaseSupport.mapIfPresent(
-        existing, provider -> syncExistingProvider(provider, trimmedIssuerUri));
-  }
-
-  private OauthProviderRecord syncExistingProvider(
-      OauthProviderRecord existing, String targetIssuerUri) {
-    return AuthDatabaseSupport.syncIfIssuerChanged(
+    return AuthDatabaseSupport.routeProviderLookup(
         existing,
-        targetIssuerUri,
-        updated -> queries.updateProviderIssuerUri(updated.id(), updated.issuerUri()));
+        trimmedIssuerUri,
+        provider -> updateUnboundProviderIssuer(provider, normalizedKey, trimmedIssuerUri));
   }
 
-  private void saveAuthorizationRequestInTransaction(
-      byte[] stateHash,
-      byte[] browserBindingHash,
-      EntityId providerId,
-      String nonce,
-      String pkceCodeVerifier,
-      String redirectUri,
-      Instant createdAt,
-      Instant expiresAt) {
-    queries.pruneExpiredAuthorizationRequests(createdAt);
-    queries.insertAuthorizationRequest(
-        stateHash,
-        browserBindingHash,
-        providerId,
-        nonce,
-        pkceCodeVerifier,
-        redirectUri,
-        createdAt,
-        expiresAt);
+  private OauthProviderResolution updateUnboundProviderIssuer(
+      OauthProviderRecord provider, String normalizedKey, String trimmedIssuerUri) {
+    var updatedRows = queries.updateUnboundProviderIssuerUri(provider.id(), trimmedIssuerUri);
+    return AuthDatabaseSupport.routeUnboundIssuerUpdate(
+        provider,
+        trimmedIssuerUri,
+        updatedRows,
+        () -> rereadProviderAfterUpdateMiss(normalizedKey, trimmedIssuerUri));
   }
 
-  private UserId provisionAndCreateSessionInTransaction(OidcProvisionRequest request) {
-    var userId = resolveOrProvisionUser(request);
-    queries.pruneExpiredSessions(request.createdAt());
+  private OauthProviderResolution rereadProviderAfterUpdateMiss(
+      String normalizedKey, String trimmedIssuerUri) {
+    var reread = queries.findEnabledProvider(normalizedKey);
+    return AuthDatabaseSupport.resolveRereadProvider(reread, trimmedIssuerUri);
+  }
+
+  private OidcProvisionOutcome provisionAndCreateSessionInTransaction(
+      OidcProvisionRequest request) {
+    var existingIdentity = queries.findIdentityUserId(request.providerId(), request.subject());
+    return AuthDatabaseSupport.routeIdentityLookup(
+        existingIdentity,
+        userId -> insertSessionAndReturn(userId, request),
+        () -> provisionNewIdentityIfEmailAvailable(request));
+  }
+
+  private OidcProvisionOutcome provisionNewIdentityIfEmailAvailable(OidcProvisionRequest request) {
+    var emailExists = queries.existsUserEmail(request.email());
+    return AuthDatabaseSupport.routeEmailAvailability(
+        emailExists, () -> createUserAndSession(request));
+  }
+
+  private OidcProvisionOutcome createUserAndSession(OidcProvisionRequest request) {
+    var userId = createNewUserWithIdentity(request);
+    return insertSessionAndReturn(userId, request);
+  }
+
+  private OidcProvisionOutcome.Provisioned insertSessionAndReturn(
+      UserId userId, OidcProvisionRequest request) {
     queries.insertUserSession(
         request.sessionTokenHashBytes(), userId, request.createdAt(), request.sessionExpiresAt());
-    return userId;
-  }
-
-  private UserId resolveOrProvisionUser(OidcProvisionRequest request) {
-    var existingIdentity = queries.findIdentityUserId(request.providerId(), request.subject());
-    return AuthDatabaseSupport.resolveOrFallback(
-        existingIdentity, () -> linkVerifiedEmailOrCreateUser(request));
-  }
-
-  private UserId linkVerifiedEmailOrCreateUser(OidcProvisionRequest request) {
-    var verifiedEmailUser = queries.findVerifiedEmailUserId(request.email());
-    return AuthDatabaseSupport.resolveOrTransform(
-        verifiedEmailUser,
-        existingUserId -> linkIdentityToExistingUser(existingUserId, request),
-        () -> createNewUserWithIdentity(request));
-  }
-
-  private UserId linkIdentityToExistingUser(UserId existingUserId, OidcProvisionRequest request) {
-    var identityId = uuidGenerator.nextEntityId();
-    queries.insertOauthIdentity(
-        identityId, existingUserId, request.providerId(), request.subject(), request.createdAt());
-    return existingUserId;
+    return new OidcProvisionOutcome.Provisioned(userId);
   }
 
   private UserId createNewUserWithIdentity(OidcProvisionRequest request) {

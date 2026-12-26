@@ -7,9 +7,10 @@ import java.util.Arrays;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Supplier;
-import java.util.function.UnaryOperator;
 import org.larpconnect.tayt.common.crypto.TokenDigests;
+import org.larpconnect.tayt.common.id.UserId;
 import org.springframework.dao.DuplicateKeyException;
 
 /** Pure validation, normalization, and continuation-routing helpers for auth persistence. */
@@ -51,6 +52,13 @@ final class AuthDatabaseSupport {
     }
   }
 
+  static int requirePositiveBatchSize(int batchSize) {
+    if (batchSize <= 0) {
+      throw new IllegalArgumentException("batchSize must be positive: " + batchSize);
+    }
+    return batchSize;
+  }
+
   static OffsetDateTime toUtcOffsetDateTime(Instant instant) {
     return OffsetDateTime.ofInstant(instant, ZoneOffset.UTC);
   }
@@ -59,44 +67,59 @@ final class AuthDatabaseSupport {
     return deletedCount > 0;
   }
 
-  static <T> Optional<T> mapIfPresent(Optional<T> candidate, UnaryOperator<T> onPresent) {
-    if (candidate.isEmpty()) {
-      return Optional.empty();
+  static OauthProviderResolution routeProviderLookup(
+      Optional<OauthProviderRecord> existing,
+      String expectedIssuerUri,
+      Function<OauthProviderRecord, OauthProviderResolution> onIssuerDiffers) {
+    if (existing.isEmpty()) {
+      return new OauthProviderResolution.Unavailable();
     }
-    return Optional.of(onPresent.apply(candidate.orElseThrow()));
+    var provider = existing.orElseThrow();
+    if (provider.issuerUri().equals(expectedIssuerUri)) {
+      return new OauthProviderResolution.Resolved(provider);
+    }
+    return onIssuerDiffers.apply(provider);
   }
 
-  static OauthProviderRecord syncIfIssuerChanged(
-      OauthProviderRecord existing,
-      String targetIssuerUri,
-      Consumer<OauthProviderRecord> updateAction) {
-    if (existing.issuerUri().equals(targetIssuerUri)) {
-      return existing;
+  static OauthProviderResolution routeUnboundIssuerUpdate(
+      OauthProviderRecord provider,
+      String expectedIssuerUri,
+      int updatedRows,
+      Supplier<OauthProviderResolution> onUpdateMissed) {
+    if (updatedRows == 1) {
+      return new OauthProviderResolution.Resolved(provider.withIssuerUri(expectedIssuerUri));
     }
-    var updated =
-        new OauthProviderRecord(
-            existing.id(),
-            existing.providerKey(),
-            targetIssuerUri,
-            existing.displayName(),
-            existing.enabled());
-    updateAction.accept(updated);
-    return updated;
+    return onUpdateMissed.get();
   }
 
-  static <T> T resolveOrFallback(Optional<T> existing, Supplier<T> onAbsent) {
-    if (existing.isPresent()) {
-      return existing.orElseThrow();
+  static OauthProviderResolution resolveRereadProvider(
+      Optional<OauthProviderRecord> reread, String expectedIssuerUri) {
+    if (reread.isEmpty()) {
+      return new OauthProviderResolution.Unavailable();
     }
-    return onAbsent.get();
+    var provider = reread.orElseThrow();
+    if (provider.issuerUri().equals(expectedIssuerUri)) {
+      return new OauthProviderResolution.Resolved(provider);
+    }
+    return new OauthProviderResolution.IssuerMismatch(provider.issuerUri(), expectedIssuerUri);
   }
 
-  static <T> T resolveOrTransform(
-      Optional<T> existing, UnaryOperator<T> onPresent, Supplier<T> onAbsent) {
-    if (existing.isPresent()) {
-      return onPresent.apply(existing.orElseThrow());
+  static OidcProvisionOutcome routeIdentityLookup(
+      Optional<UserId> existingUserId,
+      Function<UserId, OidcProvisionOutcome> onExistingUser,
+      Supplier<OidcProvisionOutcome> onMissingIdentity) {
+    if (existingUserId.isPresent()) {
+      return onExistingUser.apply(existingUserId.orElseThrow());
     }
-    return onAbsent.get();
+    return onMissingIdentity.get();
+  }
+
+  static OidcProvisionOutcome routeEmailAvailability(
+      boolean emailExists, Supplier<OidcProvisionOutcome> onEmailAvailable) {
+    if (emailExists) {
+      return new OidcProvisionOutcome.EmailAlreadyRegistered();
+    }
+    return onEmailAvailable.get();
   }
 
   static <T> T retryOnceOnDuplicateKey(

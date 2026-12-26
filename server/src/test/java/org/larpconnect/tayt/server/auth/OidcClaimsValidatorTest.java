@@ -141,6 +141,142 @@ final class OidcClaimsValidatorTest {
         .isInstanceOf(IdTokenVerificationResult.Rejected.class);
   }
 
+  @Test
+  void validateAndExtract_oversizedOrControlCharSubOrEmail_rejects() {
+    var badSub =
+        buildJwt(
+            Map.of(
+                "sub", "a".repeat(256), "nonce", "n1", "email", "a@b.com", "email_verified", true));
+    var ctrlSub =
+        buildJwt(
+            Map.of("sub", "sub\n1", "nonce", "n1", "email", "a@b.com", "email_verified", true));
+    var longEmail =
+        buildJwt(
+            Map.of(
+                "sub",
+                "s1",
+                "nonce",
+                "n1",
+                "email",
+                "a".repeat(245) + "@example.com",
+                "email_verified",
+                true));
+    var ctrlEmail =
+        buildJwt(
+            Map.of("sub", "s1", "nonce", "n1", "email", "a\u007F@b.com", "email_verified", true));
+
+    assertThat(OidcClaimsValidator.validateAndExtract(badSub, "n1"))
+        .isInstanceOf(IdTokenVerificationResult.Rejected.class);
+    assertThat(OidcClaimsValidator.validateAndExtract(ctrlSub, "n1"))
+        .isInstanceOf(IdTokenVerificationResult.Rejected.class);
+    assertThat(OidcClaimsValidator.validateAndExtract(longEmail, "n1"))
+        .isInstanceOf(IdTokenVerificationResult.Rejected.class);
+    assertThat(OidcClaimsValidator.validateAndExtract(ctrlEmail, "n1"))
+        .isInstanceOf(IdTokenVerificationResult.Rejected.class);
+  }
+
+  @Test
+  void validateAndExtract_controlCharDisplayNames_fallsBackToEmailLocalPart() {
+    var ctrlNames =
+        buildJwt(
+            Map.of(
+                "sub",
+                "s1",
+                "nonce",
+                "n1",
+                "email",
+                "alice@example.com",
+                "email_verified",
+                true,
+                "name",
+                "Bad\r\nName",
+                "given_name",
+                "Bad\u0000Given"));
+
+    var result = OidcClaimsValidator.validateAndExtract(ctrlNames, "n1");
+
+    assertThat(result)
+        .isEqualTo(
+            new IdTokenVerificationResult.Verified(
+                new VerifiedOidcIdentity("s1", "alice@example.com", "alice")));
+  }
+
+  @Test
+  void validateAndExtract_oversizedDisplayName_capsAtMaxLength() {
+    var longName =
+        buildJwt(
+            Map.of(
+                "sub",
+                "s1",
+                "nonce",
+                "n1",
+                "email",
+                "alice@example.com",
+                "email_verified",
+                true,
+                "name",
+                "N".repeat(250)));
+
+    var result = OidcClaimsValidator.validateAndExtract(longName, "n1");
+
+    assertThat(result)
+        .isEqualTo(
+            new IdTokenVerificationResult.Verified(
+                new VerifiedOidcIdentity("s1", "alice@example.com", "N".repeat(200))));
+  }
+
+  @Test
+  void validateAndExtract_surrogatePairCrossingMaxLength_stepsBackWithoutSplitting() {
+    var emoji = Character.toString(0x1F600);
+    var nameWithSplitEmoji = "A".repeat(199) + emoji + "Z";
+    var jwt =
+        buildJwt(
+            Map.of(
+                "sub",
+                "s1",
+                "nonce",
+                "n1",
+                "email",
+                "alice@example.com",
+                "email_verified",
+                true,
+                "name",
+                nameWithSplitEmoji));
+
+    var result = OidcClaimsValidator.validateAndExtract(jwt, "n1");
+
+    assertThat(result)
+        .isEqualTo(
+            new IdTokenVerificationResult.Verified(
+                new VerifiedOidcIdentity("s1", "alice@example.com", "A".repeat(199))));
+  }
+
+  @Test
+  void validateAndExtract_surrogatePairEndingAtMaxLength_preservesCompletePair() {
+    var emoji = Character.toString(0x1F600);
+    var nameWithCompleteEmoji = "A".repeat(198) + emoji + "Z";
+    var jwt =
+        buildJwt(
+            Map.of(
+                "sub",
+                "s1",
+                "nonce",
+                "n1",
+                "email",
+                "alice@example.com",
+                "email_verified",
+                true,
+                "name",
+                nameWithCompleteEmoji));
+
+    var result = OidcClaimsValidator.validateAndExtract(jwt, "n1");
+
+    assertThat(result)
+        .isEqualTo(
+            new IdTokenVerificationResult.Verified(
+                new VerifiedOidcIdentity("s1", "alice@example.com", "A".repeat(198) + emoji)));
+  }
+
   private static Jwt buildJwt(Map<String, Object> claims) {
     var mutableClaims = new LinkedHashMap<String, Object>(claims);
     mutableClaims.putIfAbsent("iss", "https://accounts.google.com");

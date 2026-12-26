@@ -14,6 +14,23 @@
         "responses": {
           "200": {
             "description": "Service is healthy and accepting traffic.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
+              },
+              "X-Content-Type-Options": {
+                "$ref": "#/components/headers/XContentTypeOptionsNosniff"
+              },
+              "Referrer-Policy": {
+                "$ref": "#/components/headers/ReferrerPolicyNoReferrer"
+              },
+              "Content-Security-Policy": {
+                "$ref": "#/components/headers/ContentSecurityPolicy"
+              },
+              "Permissions-Policy": {
+                "$ref": "#/components/headers/PermissionsPolicy"
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -32,6 +49,23 @@
           },
           "500": {
             "description": "Service is unhealthy, degraded, or refusing traffic.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
+              },
+              "X-Content-Type-Options": {
+                "$ref": "#/components/headers/XContentTypeOptionsNosniff"
+              },
+              "Referrer-Policy": {
+                "$ref": "#/components/headers/ReferrerPolicyNoReferrer"
+              },
+              "Content-Security-Policy": {
+                "$ref": "#/components/headers/ContentSecurityPolicy"
+              },
+              "Permissions-Policy": {
+                "$ref": "#/components/headers/PermissionsPolicy"
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -59,8 +93,23 @@
           "200": {
             "description": "Current authentication session state for signed-out or signed-in visitors.",
             "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
+              },
+              "X-Content-Type-Options": {
+                "$ref": "#/components/headers/XContentTypeOptionsNosniff"
+              },
+              "Referrer-Policy": {
+                "$ref": "#/components/headers/ReferrerPolicyNoReferrer"
+              },
+              "Content-Security-Policy": {
+                "$ref": "#/components/headers/ContentSecurityPolicy"
+              },
+              "Permissions-Policy": {
+                "$ref": "#/components/headers/PermissionsPolicy"
+              },
               "Set-Cookie": {
-                "description": "Optional expired session cookie header emitted when clearing a stale or revoked cookie.",
+                "description": "Optional expired HttpOnly SameSite=Lax session cookie header (tayt_session, prefixed with __Host- and marked Secure when publicBaseUrl uses https://; Path=/; Max-Age=0) emitted when clearing a stale or revoked cookie.",
                 "required": false,
                 "schema": {
                   "type": "string"
@@ -71,6 +120,33 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AuthSessionResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected internal error while inspecting the session.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
+              },
+              "X-Content-Type-Options": {
+                "$ref": "#/components/headers/XContentTypeOptionsNosniff"
+              },
+              "Referrer-Policy": {
+                "$ref": "#/components/headers/ReferrerPolicyNoReferrer"
+              },
+              "Content-Security-Policy": {
+                "$ref": "#/components/headers/ContentSecurityPolicy"
+              },
+              "Permissions-Policy": {
+                "$ref": "#/components/headers/PermissionsPolicy"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
                 }
               }
             }
@@ -86,16 +162,32 @@
           "302": {
             "description": "Redirect browser to the configured Google OIDC authorization endpoint.",
             "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
+              },
+              "X-Content-Type-Options": {
+                "$ref": "#/components/headers/XContentTypeOptionsNosniff"
+              },
+              "Referrer-Policy": {
+                "$ref": "#/components/headers/ReferrerPolicyNoReferrer"
+              },
+              "Content-Security-Policy": {
+                "$ref": "#/components/headers/ContentSecurityPolicy"
+              },
+              "Permissions-Policy": {
+                "$ref": "#/components/headers/PermissionsPolicy"
+              },
               "Location": {
                 "description": "Google OIDC authorization URL containing client_id, redirect_uri, state, nonce, code_challenge, and code_challenge_method=S256.",
                 "required": true,
                 "schema": {
                   "type": "string",
-                  "format": "uri"
+                  "format": "uri",
+                  "minLength": 1
                 }
               },
               "Set-Cookie": {
-                "description": "HttpOnly SameSite=Lax login correlation cookie (tayt_oauth_state; Path=/api/auth/callback/google) binding the authorization request to the initiating browser.",
+                "description": "HttpOnly SameSite=Lax login correlation cookie (tayt_oauth_state, prefixed with __Secure- and marked Secure when publicBaseUrl uses https://; Path=/api/auth/callback/google) binding the authorization request to the initiating browser.",
                 "required": true,
                 "schema": {
                   "type": "string"
@@ -103,8 +195,60 @@
               }
             }
           },
+          "500": {
+            "description": "Unexpected internal error while initiating Google OIDC login.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
+              },
+              "X-Content-Type-Options": {
+                "$ref": "#/components/headers/XContentTypeOptionsNosniff"
+              },
+              "Referrer-Policy": {
+                "$ref": "#/components/headers/ReferrerPolicyNoReferrer"
+              },
+              "Content-Security-Policy": {
+                "$ref": "#/components/headers/ContentSecurityPolicy"
+              },
+              "Permissions-Policy": {
+                "$ref": "#/components/headers/PermissionsPolicy"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
           "503": {
-            "description": "Google OIDC login is not configured or unavailable.",
+            "description": "Google OIDC login is not configured, temporarily throttled, or unavailable.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
+              },
+              "X-Content-Type-Options": {
+                "$ref": "#/components/headers/XContentTypeOptionsNosniff"
+              },
+              "Referrer-Policy": {
+                "$ref": "#/components/headers/ReferrerPolicyNoReferrer"
+              },
+              "Content-Security-Policy": {
+                "$ref": "#/components/headers/ContentSecurityPolicy"
+              },
+              "Permissions-Policy": {
+                "$ref": "#/components/headers/PermissionsPolicy"
+              },
+              "Retry-After": {
+                "description": "Optional delay in seconds before retrying a temporarily throttled login request.",
+                "required": false,
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -127,7 +271,8 @@
             "required": false,
             "description": "OIDC authorization code returned by Google.",
             "schema": {
-              "type": "string"
+              "type": "string",
+              "maxLength": 2048
             }
           },
           {
@@ -136,7 +281,8 @@
             "required": false,
             "description": "Cryptographic anti-CSRF state token issued during login initiation.",
             "schema": {
-              "type": "string"
+              "type": "string",
+              "maxLength": 512
             }
           },
           {
@@ -145,7 +291,8 @@
             "required": false,
             "description": "Optional OAuth 2.0 error code returned by the identity provider.",
             "schema": {
-              "type": "string"
+              "type": "string",
+              "maxLength": 128
             }
           },
           {
@@ -154,7 +301,8 @@
             "required": false,
             "description": "Optional human-readable error description returned by the identity provider.",
             "schema": {
-              "type": "string"
+              "type": "string",
+              "maxLength": 1024
             }
           }
         ],
@@ -162,15 +310,31 @@
           "302": {
             "description": "Authentication succeeded; sets an HttpOnly SameSite=Lax session cookie, expires tayt_oauth_state, and redirects to /.",
             "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
+              },
+              "X-Content-Type-Options": {
+                "$ref": "#/components/headers/XContentTypeOptionsNosniff"
+              },
+              "Referrer-Policy": {
+                "$ref": "#/components/headers/ReferrerPolicyNoReferrer"
+              },
+              "Content-Security-Policy": {
+                "$ref": "#/components/headers/ContentSecurityPolicy"
+              },
+              "Permissions-Policy": {
+                "$ref": "#/components/headers/PermissionsPolicy"
+              },
               "Location": {
                 "description": "Application root redirect target (/).",
                 "required": true,
                 "schema": {
-                  "type": "string"
+                  "type": "string",
+                  "const": "/"
                 }
               },
               "Set-Cookie": {
-                "description": "HttpOnly SameSite=Lax session cookie (tayt_session) containing the opaque session token and expired login correlation cookie (tayt_oauth_state; Max-Age=0).",
+                "description": "HttpOnly SameSite=Lax session cookie (tayt_session, prefixed with __Host- and marked Secure when publicBaseUrl uses https://; Path=/) containing the opaque session token and expired login correlation cookie (tayt_oauth_state, prefixed with __Secure- and marked Secure when publicBaseUrl uses https://; Path=/api/auth/callback/google; Max-Age=0).",
                 "required": true,
                 "schema": {
                   "type": "string"
@@ -179,10 +343,25 @@
             }
           },
           "400": {
-            "description": "Callback parameters are missing, malformed, or indicate an upstream OAuth error.",
+            "description": "Callback parameters are missing, oversized, malformed, or indicate an upstream OAuth error.",
             "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
+              },
+              "X-Content-Type-Options": {
+                "$ref": "#/components/headers/XContentTypeOptionsNosniff"
+              },
+              "Referrer-Policy": {
+                "$ref": "#/components/headers/ReferrerPolicyNoReferrer"
+              },
+              "Content-Security-Policy": {
+                "$ref": "#/components/headers/ContentSecurityPolicy"
+              },
+              "Permissions-Policy": {
+                "$ref": "#/components/headers/PermissionsPolicy"
+              },
               "Set-Cookie": {
-                "description": "Optional expired HttpOnly SameSite=Lax login correlation cookie (tayt_oauth_state; Path=/api/auth/callback/google; Max-Age=0).",
+                "description": "Optional expired HttpOnly SameSite=Lax login correlation cookie (tayt_oauth_state, prefixed with __Secure- and marked Secure when publicBaseUrl uses https://; Path=/api/auth/callback/google; Max-Age=0) emitted only when the initiating handshake was consumed.",
                 "required": false,
                 "schema": {
                   "type": "string"
@@ -200,8 +379,91 @@
           "401": {
             "description": "OIDC state, browser correlation cookie, nonce, ID token signature/claims, or verified email validation failed.",
             "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
+              },
+              "X-Content-Type-Options": {
+                "$ref": "#/components/headers/XContentTypeOptionsNosniff"
+              },
+              "Referrer-Policy": {
+                "$ref": "#/components/headers/ReferrerPolicyNoReferrer"
+              },
+              "Content-Security-Policy": {
+                "$ref": "#/components/headers/ContentSecurityPolicy"
+              },
+              "Permissions-Policy": {
+                "$ref": "#/components/headers/PermissionsPolicy"
+              },
               "Set-Cookie": {
-                "description": "Optional expired HttpOnly SameSite=Lax login correlation cookie (tayt_oauth_state; Path=/api/auth/callback/google; Max-Age=0).",
+                "description": "Optional expired HttpOnly SameSite=Lax login correlation cookie (tayt_oauth_state, prefixed with __Secure- and marked Secure when publicBaseUrl uses https://; Path=/api/auth/callback/google; Max-Age=0) emitted only when the initiating handshake was consumed.",
+                "required": false,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "An account already exists with the presented email address under a different OIDC subject.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
+              },
+              "X-Content-Type-Options": {
+                "$ref": "#/components/headers/XContentTypeOptionsNosniff"
+              },
+              "Referrer-Policy": {
+                "$ref": "#/components/headers/ReferrerPolicyNoReferrer"
+              },
+              "Content-Security-Policy": {
+                "$ref": "#/components/headers/ContentSecurityPolicy"
+              },
+              "Permissions-Policy": {
+                "$ref": "#/components/headers/PermissionsPolicy"
+              },
+              "Set-Cookie": {
+                "description": "Optional expired HttpOnly SameSite=Lax login correlation cookie (tayt_oauth_state, prefixed with __Secure- and marked Secure when publicBaseUrl uses https://; Path=/api/auth/callback/google; Max-Age=0) emitted when the initiating handshake was consumed.",
+                "required": false,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected internal error while completing the Google OIDC callback.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
+              },
+              "X-Content-Type-Options": {
+                "$ref": "#/components/headers/XContentTypeOptionsNosniff"
+              },
+              "Referrer-Policy": {
+                "$ref": "#/components/headers/ReferrerPolicyNoReferrer"
+              },
+              "Content-Security-Policy": {
+                "$ref": "#/components/headers/ContentSecurityPolicy"
+              },
+              "Permissions-Policy": {
+                "$ref": "#/components/headers/PermissionsPolicy"
+              },
+              "Set-Cookie": {
+                "description": "Optional expired HttpOnly SameSite=Lax login correlation cookie (tayt_oauth_state, prefixed with __Secure- and marked Secure when publicBaseUrl uses https://; Path=/api/auth/callback/google; Max-Age=0).",
                 "required": false,
                 "schema": {
                   "type": "string"
@@ -219,8 +481,23 @@
           "503": {
             "description": "Google OIDC login is not configured or the upstream provider is unavailable.",
             "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
+              },
+              "X-Content-Type-Options": {
+                "$ref": "#/components/headers/XContentTypeOptionsNosniff"
+              },
+              "Referrer-Policy": {
+                "$ref": "#/components/headers/ReferrerPolicyNoReferrer"
+              },
+              "Content-Security-Policy": {
+                "$ref": "#/components/headers/ContentSecurityPolicy"
+              },
+              "Permissions-Policy": {
+                "$ref": "#/components/headers/PermissionsPolicy"
+              },
               "Set-Cookie": {
-                "description": "Optional expired HttpOnly SameSite=Lax login correlation cookie (tayt_oauth_state; Path=/api/auth/callback/google; Max-Age=0).",
+                "description": "Optional expired HttpOnly SameSite=Lax login correlation cookie (tayt_oauth_state, prefixed with __Secure- and marked Secure when publicBaseUrl uses https://; Path=/api/auth/callback/google; Max-Age=0) emitted only when the initiating handshake was consumed.",
                 "required": false,
                 "schema": {
                   "type": "string"
@@ -246,8 +523,23 @@
           "204": {
             "description": "Session revoked (idempotent) and browser session cookie expired.",
             "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
+              },
+              "X-Content-Type-Options": {
+                "$ref": "#/components/headers/XContentTypeOptionsNosniff"
+              },
+              "Referrer-Policy": {
+                "$ref": "#/components/headers/ReferrerPolicyNoReferrer"
+              },
+              "Content-Security-Policy": {
+                "$ref": "#/components/headers/ContentSecurityPolicy"
+              },
+              "Permissions-Policy": {
+                "$ref": "#/components/headers/PermissionsPolicy"
+              },
               "Set-Cookie": {
-                "description": "Expired HttpOnly SameSite=Lax session cookie (Max-Age=0).",
+                "description": "Expired HttpOnly SameSite=Lax session cookie (tayt_session, prefixed with __Host- and marked Secure when publicBaseUrl uses https://; Path=/; Max-Age=0).",
                 "required": true,
                 "schema": {
                   "type": "string"
@@ -257,6 +549,50 @@
           },
           "403": {
             "description": "Cross-site request rejected by Origin or Sec-Fetch-Site protection.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
+              },
+              "X-Content-Type-Options": {
+                "$ref": "#/components/headers/XContentTypeOptionsNosniff"
+              },
+              "Referrer-Policy": {
+                "$ref": "#/components/headers/ReferrerPolicyNoReferrer"
+              },
+              "Content-Security-Policy": {
+                "$ref": "#/components/headers/ContentSecurityPolicy"
+              },
+              "Permissions-Policy": {
+                "$ref": "#/components/headers/PermissionsPolicy"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected internal error while revoking the session.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
+              },
+              "X-Content-Type-Options": {
+                "$ref": "#/components/headers/XContentTypeOptionsNosniff"
+              },
+              "Referrer-Policy": {
+                "$ref": "#/components/headers/ReferrerPolicyNoReferrer"
+              },
+              "Content-Security-Policy": {
+                "$ref": "#/components/headers/ContentSecurityPolicy"
+              },
+              "Permissions-Policy": {
+                "$ref": "#/components/headers/PermissionsPolicy"
+              }
+            },
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -270,6 +606,48 @@
     }
   },
   "components": {
+    "headers": {
+      "CacheControlNoStore": {
+        "description": "Prevents browser and intermediary caching of health and authentication responses.",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "pattern": "(^|,\\s*)no-store(\\s*,|$)"
+        }
+      },
+      "XContentTypeOptionsNosniff": {
+        "description": "Prevents MIME type sniffing by browsers.",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "const": "nosniff"
+        }
+      },
+      "ReferrerPolicyNoReferrer": {
+        "description": "Suppresses Referer header emission on auth and health responses.",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "const": "no-referrer"
+        }
+      },
+      "ContentSecurityPolicy": {
+        "description": "Locks down document framing and active content execution on API responses.",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "const": "default-src 'none'; frame-ancestors 'none'"
+        }
+      },
+      "PermissionsPolicy": {
+        "description": "Disables sensitive browser hardware and payment features on API responses.",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "const": "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()"
+        }
+      }
+    },
     "schemas": {
       "AuthSessionResponse": {
         "description": "Discriminated authentication session payload returned by GET /api/auth/session.",
@@ -326,12 +704,14 @@
           },
           "displayName": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "maxLength": 200
           },
           "primaryEmail": {
             "type": "string",
             "format": "email",
-            "minLength": 3
+            "minLength": 3,
+            "maxLength": 254
           }
         }
       },
@@ -343,11 +723,13 @@
           "type": {
             "type": "string",
             "format": "uri-reference",
-            "minLength": 1
+            "minLength": 1,
+            "maxLength": 256
           },
           "title": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "maxLength": 128
           },
           "status": {
             "type": "integer",
@@ -356,12 +738,14 @@
           },
           "detail": {
             "type": "string",
-            "minLength": 1
+            "minLength": 1,
+            "maxLength": 1024
           },
           "instance": {
             "type": "string",
             "format": "uri-reference",
-            "minLength": 1
+            "minLength": 1,
+            "maxLength": 256
           }
         }
       }

@@ -131,7 +131,18 @@ export interface components {
   responses: never;
   parameters: never;
   requestBodies: never;
-  headers: never;
+  headers: {
+    /** @description Prevents browser and intermediary caching of health and authentication responses. */
+    CacheControlNoStore: string;
+    /** @description Prevents MIME type sniffing by browsers. */
+    XContentTypeOptionsNosniff: "nosniff";
+    /** @description Suppresses Referer header emission on auth and health responses. */
+    ReferrerPolicyNoReferrer: "no-referrer";
+    /** @description Locks down document framing and active content execution on API responses. */
+    ContentSecurityPolicy: "default-src 'none'; frame-ancestors 'none'";
+    /** @description Disables sensitive browser hardware and payment features on API responses. */
+    PermissionsPolicy: "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()";
+  };
   pathItems: never;
 }
 export type $defs = Record<string, never>;
@@ -148,6 +159,11 @@ export interface operations {
       /** @description Service is healthy and accepting traffic. */
       200: {
         headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
           [name: string]: unknown;
         };
         content: {
@@ -160,6 +176,11 @@ export interface operations {
       /** @description Service is unhealthy, degraded, or refusing traffic. */
       500: {
         headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
           [name: string]: unknown;
         };
         content: {
@@ -183,12 +204,31 @@ export interface operations {
       /** @description Current authentication session state for signed-out or signed-in visitors. */
       200: {
         headers: {
-          /** @description Optional expired session cookie header emitted when clearing a stale or revoked cookie. */
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          /** @description Optional expired HttpOnly SameSite=Lax session cookie header (tayt_session, prefixed with __Host- and marked Secure when publicBaseUrl uses https://; Path=/; Max-Age=0) emitted when clearing a stale or revoked cookie. */
           "Set-Cookie"?: string;
           [name: string]: unknown;
         };
         content: {
           "application/json": components["schemas"]["AuthSessionResponse"];
+        };
+      };
+      /** @description Unexpected internal error while inspecting the session. */
+      500: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
         };
       };
     };
@@ -205,17 +245,43 @@ export interface operations {
       /** @description Redirect browser to the configured Google OIDC authorization endpoint. */
       302: {
         headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
           /** @description Google OIDC authorization URL containing client_id, redirect_uri, state, nonce, code_challenge, and code_challenge_method=S256. */
           Location: string;
-          /** @description HttpOnly SameSite=Lax login correlation cookie (tayt_oauth_state; Path=/api/auth/callback/google) binding the authorization request to the initiating browser. */
+          /** @description HttpOnly SameSite=Lax login correlation cookie (tayt_oauth_state, prefixed with __Secure- and marked Secure when publicBaseUrl uses https://; Path=/api/auth/callback/google) binding the authorization request to the initiating browser. */
           "Set-Cookie": string;
           [name: string]: unknown;
         };
         content?: never;
       };
-      /** @description Google OIDC login is not configured or unavailable. */
+      /** @description Unexpected internal error while initiating Google OIDC login. */
+      500: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+      /** @description Google OIDC login is not configured, temporarily throttled, or unavailable. */
       503: {
         headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          /** @description Optional delay in seconds before retrying a temporarily throttled login request. */
+          "Retry-After"?: number;
           [name: string]: unknown;
         };
         content: {
@@ -245,18 +311,28 @@ export interface operations {
       /** @description Authentication succeeded; sets an HttpOnly SameSite=Lax session cookie, expires tayt_oauth_state, and redirects to /. */
       302: {
         headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
           /** @description Application root redirect target (/). */
-          Location: string;
-          /** @description HttpOnly SameSite=Lax session cookie (tayt_session) containing the opaque session token and expired login correlation cookie (tayt_oauth_state; Max-Age=0). */
+          Location: "/";
+          /** @description HttpOnly SameSite=Lax session cookie (tayt_session, prefixed with __Host- and marked Secure when publicBaseUrl uses https://; Path=/) containing the opaque session token and expired login correlation cookie (tayt_oauth_state, prefixed with __Secure- and marked Secure when publicBaseUrl uses https://; Path=/api/auth/callback/google; Max-Age=0). */
           "Set-Cookie": string;
           [name: string]: unknown;
         };
         content?: never;
       };
-      /** @description Callback parameters are missing, malformed, or indicate an upstream OAuth error. */
+      /** @description Callback parameters are missing, oversized, malformed, or indicate an upstream OAuth error. */
       400: {
         headers: {
-          /** @description Optional expired HttpOnly SameSite=Lax login correlation cookie (tayt_oauth_state; Path=/api/auth/callback/google; Max-Age=0). */
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          /** @description Optional expired HttpOnly SameSite=Lax login correlation cookie (tayt_oauth_state, prefixed with __Secure- and marked Secure when publicBaseUrl uses https://; Path=/api/auth/callback/google; Max-Age=0) emitted only when the initiating handshake was consumed. */
           "Set-Cookie"?: string;
           [name: string]: unknown;
         };
@@ -267,7 +343,44 @@ export interface operations {
       /** @description OIDC state, browser correlation cookie, nonce, ID token signature/claims, or verified email validation failed. */
       401: {
         headers: {
-          /** @description Optional expired HttpOnly SameSite=Lax login correlation cookie (tayt_oauth_state; Path=/api/auth/callback/google; Max-Age=0). */
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          /** @description Optional expired HttpOnly SameSite=Lax login correlation cookie (tayt_oauth_state, prefixed with __Secure- and marked Secure when publicBaseUrl uses https://; Path=/api/auth/callback/google; Max-Age=0) emitted only when the initiating handshake was consumed. */
+          "Set-Cookie"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+      /** @description An account already exists with the presented email address under a different OIDC subject. */
+      409: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          /** @description Optional expired HttpOnly SameSite=Lax login correlation cookie (tayt_oauth_state, prefixed with __Secure- and marked Secure when publicBaseUrl uses https://; Path=/api/auth/callback/google; Max-Age=0) emitted when the initiating handshake was consumed. */
+          "Set-Cookie"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+      /** @description Unexpected internal error while completing the Google OIDC callback. */
+      500: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          /** @description Optional expired HttpOnly SameSite=Lax login correlation cookie (tayt_oauth_state, prefixed with __Secure- and marked Secure when publicBaseUrl uses https://; Path=/api/auth/callback/google; Max-Age=0). */
           "Set-Cookie"?: string;
           [name: string]: unknown;
         };
@@ -278,7 +391,12 @@ export interface operations {
       /** @description Google OIDC login is not configured or the upstream provider is unavailable. */
       503: {
         headers: {
-          /** @description Optional expired HttpOnly SameSite=Lax login correlation cookie (tayt_oauth_state; Path=/api/auth/callback/google; Max-Age=0). */
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          /** @description Optional expired HttpOnly SameSite=Lax login correlation cookie (tayt_oauth_state, prefixed with __Secure- and marked Secure when publicBaseUrl uses https://; Path=/api/auth/callback/google; Max-Age=0) emitted only when the initiating handshake was consumed. */
           "Set-Cookie"?: string;
           [name: string]: unknown;
         };
@@ -300,7 +418,12 @@ export interface operations {
       /** @description Session revoked (idempotent) and browser session cookie expired. */
       204: {
         headers: {
-          /** @description Expired HttpOnly SameSite=Lax session cookie (Max-Age=0). */
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          /** @description Expired HttpOnly SameSite=Lax session cookie (tayt_session, prefixed with __Host- and marked Secure when publicBaseUrl uses https://; Path=/; Max-Age=0). */
           "Set-Cookie": string;
           [name: string]: unknown;
         };
@@ -309,6 +432,25 @@ export interface operations {
       /** @description Cross-site request rejected by Origin or Sec-Fetch-Site protection. */
       403: {
         headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+      /** @description Unexpected internal error while revoking the session. */
+      500: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
           [name: string]: unknown;
         };
         content: {

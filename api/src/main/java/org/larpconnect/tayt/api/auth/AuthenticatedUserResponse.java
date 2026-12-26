@@ -3,6 +3,7 @@ package org.larpconnect.tayt.api.auth;
 import com.fasterxml.jackson.annotation.JsonPropertyOrder;
 import com.google.errorprone.annotations.Immutable;
 import org.larpconnect.tayt.common.id.PublicUserId;
+import org.larpconnect.tayt.common.text.ControlCharacters;
 import tools.jackson.databind.annotation.JsonSerialize;
 
 /**
@@ -12,8 +13,8 @@ import tools.jackson.databind.annotation.JsonSerialize;
  * cannot cross into public HTTP responses.
  *
  * @param id external RFC 9562 UUIDv4 public identifier ({@code tayt_user.users.public_id})
- * @param displayName non-blank User profile display name
- * @param primaryEmail verified primary email address
+ * @param displayName non-blank User profile display name (at most 200 characters, no control chars)
+ * @param primaryEmail verified primary email address (at most 254 characters, no control chars)
  */
 @Immutable
 @JsonPropertyOrder({"id", "displayName", "primaryEmail"})
@@ -21,13 +22,21 @@ public record AuthenticatedUserResponse(
     @JsonSerialize(using = PublicUserIdSerializer.class) PublicUserId id,
     String displayName,
     String primaryEmail) {
+  static final int MAX_DISPLAY_NAME_LENGTH = 200;
+  static final int MAX_PRIMARY_EMAIL_LENGTH = 254;
+
   /**
-   * Validates non-blank display name and basic email syntax matching OpenAPI {@code format: email}
-   * constraints.
+   * Validates non-blank display name, basic email syntax, max lengths, and absence of control
+   * characters matching OpenAPI constraints.
    */
   public AuthenticatedUserResponse {
-    if (displayName.isBlank()) {
-      throw new IllegalArgumentException("displayName must not be blank");
+    if (displayName.isBlank()
+        || displayName.length() > MAX_DISPLAY_NAME_LENGTH
+        || ControlCharacters.containsControlChar(displayName)) {
+      throw new IllegalArgumentException(
+          "displayName must be non-blank, at most "
+              + MAX_DISPLAY_NAME_LENGTH
+              + " chars, without control characters");
     }
     if (!isValidBasicEmail(primaryEmail)) {
       throw new IllegalArgumentException("primaryEmail must be a valid email address");
@@ -35,7 +44,10 @@ public record AuthenticatedUserResponse(
   }
 
   private static boolean isValidBasicEmail(String email) {
-    if (email.isEmpty() || containsWhitespace(email)) {
+    if (email.isEmpty()
+        || email.length() > MAX_PRIMARY_EMAIL_LENGTH
+        || ControlCharacters.containsControlChar(email)
+        || containsWhitespace(email)) {
       return false;
     }
     var atIndex = email.indexOf('@');

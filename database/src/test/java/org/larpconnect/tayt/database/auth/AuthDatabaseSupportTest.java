@@ -91,41 +91,101 @@ final class AuthDatabaseSupportTest {
   }
 
   @Test
-  void routingHelpers_branchCleanlyAcrossPresentAndAbsentOptionals() {
-    assertThat(AuthDatabaseSupport.mapIfPresent(Optional.<String>empty(), value -> value + "!"))
-        .isEmpty();
-    assertThat(AuthDatabaseSupport.mapIfPresent(Optional.of("ok"), value -> value + "!"))
-        .contains("ok!");
+  void requirePositiveBatchSize_acceptsPositiveAndRejectsZeroOrNegative() {
+    assertThat(AuthDatabaseSupport.requirePositiveBatchSize(1)).isEqualTo(1);
+    assertThat(AuthDatabaseSupport.requirePositiveBatchSize(500)).isEqualTo(500);
+    assertThatThrownBy(() -> AuthDatabaseSupport.requirePositiveBatchSize(0))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("batchSize");
+    assertThatThrownBy(() -> AuthDatabaseSupport.requirePositiveBatchSize(-5))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("batchSize");
+  }
 
+  @Test
+  void routeProviderLookup_handlesMissingMatchingAndDifferentIssuer() {
     var existing =
         new OauthProviderRecord(
             PROVIDER_ID, "Google", "https://accounts.google.com", "Google", true);
-    var updatedCapture = new AtomicReference<OauthProviderRecord>();
-    var unchanged =
-        AuthDatabaseSupport.syncIfIssuerChanged(
-            existing, "https://accounts.google.com", updatedCapture::set);
-    assertThat(unchanged).isSameAs(existing);
-    assertThat(updatedCapture.get()).isNull();
-
-    var changed =
-        AuthDatabaseSupport.syncIfIssuerChanged(
-            existing, "http://oidc-stub:8080", updatedCapture::set);
-    assertThat(changed.issuerUri()).isEqualTo("http://oidc-stub:8080");
-    assertThat(updatedCapture.get()).isEqualTo(changed);
-
-    assertThat(AuthDatabaseSupport.resolveOrFallback(Optional.of("present"), () -> "fallback"))
-        .isEqualTo("present");
-    assertThat(AuthDatabaseSupport.resolveOrFallback(Optional.empty(), () -> "fallback"))
-        .isEqualTo("fallback");
+    var updated = existing.withIssuerUri("http://oidc-stub:8080");
+    assertThat(updated.issuerUri()).isEqualTo("http://oidc-stub:8080");
+    assertThat(updated.id()).isEqualTo(PROVIDER_ID);
 
     assertThat(
-            AuthDatabaseSupport.resolveOrTransform(
-                Optional.of("present"), value -> value + "-linked", () -> "created"))
-        .isEqualTo("present-linked");
+            AuthDatabaseSupport.routeProviderLookup(
+                Optional.empty(),
+                "https://accounts.google.com",
+                OauthProviderResolution.Resolved::new))
+        .isEqualTo(new OauthProviderResolution.Unavailable());
     assertThat(
-            AuthDatabaseSupport.resolveOrTransform(
-                Optional.<String>empty(), value -> value + "-linked", () -> "created"))
-        .isEqualTo("created");
+            AuthDatabaseSupport.routeProviderLookup(
+                Optional.of(existing),
+                "https://accounts.google.com",
+                provider -> new OauthProviderResolution.Unavailable()))
+        .isEqualTo(new OauthProviderResolution.Resolved(existing));
+    assertThat(
+            AuthDatabaseSupport.routeProviderLookup(
+                Optional.of(existing),
+                "http://oidc-stub:8080",
+                provider ->
+                    new OauthProviderResolution.Resolved(
+                        provider.withIssuerUri("http://oidc-stub:8080"))))
+        .isEqualTo(new OauthProviderResolution.Resolved(updated));
+  }
+
+  @Test
+  void routeUnboundIssuerUpdateAndReread_disambiguateAllOutcomes() {
+    var existing =
+        new OauthProviderRecord(
+            PROVIDER_ID, "Google", "https://accounts.google.com", "Google", true);
+    var updated = existing.withIssuerUri("http://oidc-stub:8080");
+
+    assertThat(
+            AuthDatabaseSupport.routeUnboundIssuerUpdate(
+                existing, "http://oidc-stub:8080", 1, OauthProviderResolution.Unavailable::new))
+        .isEqualTo(new OauthProviderResolution.Resolved(updated));
+    assertThat(
+            AuthDatabaseSupport.routeUnboundIssuerUpdate(
+                existing, "http://oidc-stub:8080", 0, OauthProviderResolution.Unavailable::new))
+        .isEqualTo(new OauthProviderResolution.Unavailable());
+
+    assertThat(AuthDatabaseSupport.resolveRereadProvider(Optional.empty(), "http://oidc-stub:8080"))
+        .isEqualTo(new OauthProviderResolution.Unavailable());
+    assertThat(
+            AuthDatabaseSupport.resolveRereadProvider(
+                Optional.of(updated), "http://oidc-stub:8080"))
+        .isEqualTo(new OauthProviderResolution.Resolved(updated));
+    assertThat(
+            AuthDatabaseSupport.resolveRereadProvider(
+                Optional.of(existing), "http://oidc-stub:8080"))
+        .isEqualTo(
+            new OauthProviderResolution.IssuerMismatch(
+                "https://accounts.google.com", "http://oidc-stub:8080"));
+  }
+
+  @Test
+  void routingHelpers_provisioningBranches_routeWithoutIo() {
+    assertThat(
+            AuthDatabaseSupport.routeIdentityLookup(
+                Optional.of(USER_ID),
+                OidcProvisionOutcome.Provisioned::new,
+                OidcProvisionOutcome.EmailAlreadyRegistered::new))
+        .isEqualTo(new OidcProvisionOutcome.Provisioned(USER_ID));
+    assertThat(
+            AuthDatabaseSupport.routeIdentityLookup(
+                Optional.empty(),
+                OidcProvisionOutcome.Provisioned::new,
+                OidcProvisionOutcome.EmailAlreadyRegistered::new))
+        .isEqualTo(new OidcProvisionOutcome.EmailAlreadyRegistered());
+
+    assertThat(
+            AuthDatabaseSupport.routeEmailAvailability(
+                true, () -> new OidcProvisionOutcome.Provisioned(USER_ID)))
+        .isEqualTo(new OidcProvisionOutcome.EmailAlreadyRegistered());
+    assertThat(
+            AuthDatabaseSupport.routeEmailAvailability(
+                false, () -> new OidcProvisionOutcome.Provisioned(USER_ID)))
+        .isEqualTo(new OidcProvisionOutcome.Provisioned(USER_ID));
   }
 
   @Test

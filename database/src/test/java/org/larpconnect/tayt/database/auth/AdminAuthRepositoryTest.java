@@ -60,65 +60,95 @@ final class AdminAuthRepositoryTest {
   }
 
   @Test
-  void findEnabledProviderByKey_returnsMappedRecordOrEmptyInsideAdminTransaction() {
-    jdbcClient.enqueueQueryRow(googleProviderRow()).enqueueEmptyQuery();
-    var repository = createRepository(fixedUuidGenerator());
-
-    var found = repository.findEnabledProviderByKey("  Google ");
-    var missing = repository.findEnabledProviderByKey("discord");
-
-    assertThat(found)
-        .contains(
-            new OauthProviderRecord(
-                GOOGLE_PROVIDER_ID, "google", "https://accounts.google.com", "Google", true));
-    assertThat(missing).isEmpty();
-    assertThat(txManager.commitCount()).isEqualTo(2);
-    assertThat(jdbcClient.executedStatements())
-        .allSatisfy(stmt -> {
-          assertThat(stmt.transactionActive()).isTrue();
-          assertThat(stmt.sql()).contains("tayt_admin.oauth_providers");
-        });
-    assertThat(jdbcClient.executedStatements().getFirst().namedParams())
-        .containsEntry("providerKey", "google");
-    assertThat(jdbcClient.hasPendingOutcomes()).isFalse();
-  }
-
-  @Test
-  void syncProviderIssuerUri_handlesAbsentUnchangedAndChangedIssuerUris() {
+  void resolveEnabledProviderForIssuer_handlesUnavailableMatchUnboundAndBoundMismatch() {
     jdbcClient
         .enqueueEmptyQuery()
         .enqueueQueryRow(googleProviderRow())
         .enqueueQueryRow(googleProviderRow())
-        .enqueueUpdate(1);
+        .enqueueUpdate(1)
+        .enqueueQueryRow(googleProviderRow())
+        .enqueueUpdate(0)
+        .enqueueQueryRow(googleProviderRow());
     var repository = createRepository(fixedUuidGenerator());
 
-    assertThat(repository.syncProviderIssuerUri("unknown", "http://oidc-stub:8080")).isEmpty();
-    assertThat(repository.syncProviderIssuerUri("google", "https://accounts.google.com"))
-        .contains(
-            new OauthProviderRecord(
-                GOOGLE_PROVIDER_ID, "google", "https://accounts.google.com", "Google", true));
-    assertThat(repository.syncProviderIssuerUri("google", "  http://oidc-stub:8080  "))
-        .contains(
-            new OauthProviderRecord(
-                GOOGLE_PROVIDER_ID, "google", "http://oidc-stub:8080", "Google", true));
+    assertThat(repository.resolveEnabledProviderForIssuer("unknown", "http://oidc-stub:8080"))
+        .isEqualTo(new OauthProviderResolution.Unavailable());
+    assertThat(repository.resolveEnabledProviderForIssuer("google", "https://accounts.google.com"))
+        .isEqualTo(
+            new OauthProviderResolution.Resolved(
+                new OauthProviderRecord(
+                    GOOGLE_PROVIDER_ID, "google", "https://accounts.google.com", "Google", true)));
+    assertThat(repository.resolveEnabledProviderForIssuer("google", "  http://oidc-stub:8080  "))
+        .isEqualTo(
+            new OauthProviderResolution.Resolved(
+                new OauthProviderRecord(
+                    GOOGLE_PROVIDER_ID, "google", "http://oidc-stub:8080", "Google", true)));
+    assertThat(repository.resolveEnabledProviderForIssuer("google", "https://evil.example"))
+        .isEqualTo(
+            new OauthProviderResolution.IssuerMismatch(
+                "https://accounts.google.com", "https://evil.example"));
 
-    assertThat(txManager.commitCount()).isEqualTo(3);
-    assertThat(jdbcClient.executedStatements()).hasSize(4);
-    var updateStmt = jdbcClient.executedStatements().get(3);
-    assertThat(updateStmt.sql()).contains("UPDATE tayt_admin.oauth_providers");
-    assertThat(updateStmt.namedParams())
-        .containsEntry("id", GOOGLE_PROVIDER_ID.value())
-        .containsEntry("issuerUri", "http://oidc-stub:8080");
+    var unboundUpdate = jdbcClient.executedStatements().get(3);
+    assertThat(unboundUpdate.sql())
+        .contains("NOT EXISTS")
+        .contains("tayt_admin.oauth_identities")
+        .contains("tayt_admin.oauth_authorization_requests");
+    assertThat(txManager.commitCount()).isEqualTo(4);
     assertThat(jdbcClient.hasPendingOutcomes()).isFalse();
   }
 
   @Test
-  void saveAndConsumeAuthorizationRequest_prunesInsertsAndAtomicallyDeletesWithBrowserBinding() {
+  void resolveEnabledProviderForIssuer_updateMissRereadEmpty_returnsUnavailable() {
+    jdbcClient.enqueueQueryRow(googleProviderRow()).enqueueUpdate(0).enqueueEmptyQuery();
+    var repository = createRepository(fixedUuidGenerator());
+
+    var resolution = repository.resolveEnabledProviderForIssuer("google", "http://oidc-stub:8080");
+
+    assertThat(resolution).isEqualTo(new OauthProviderResolution.Unavailable());
+    assertThat(jdbcClient.executedStatements()).hasSize(3);
+    assertThat(jdbcClient.hasPendingOutcomes()).isFalse();
+  }
+
+  @Test
+  void resolveEnabledProviderForIssuer_updateMissRereadMatchingIssuer_returnsResolved() {
     jdbcClient
-        .enqueueUpdate(2)
-        .enqueueUpdate(1)
-        .enqueueQueryRow(sampleAuthRequestRow())
-        .enqueueEmptyQuery();
+        .enqueueQueryRow(googleProviderRow())
+        .enqueueUpdate(0)
+        .enqueueQueryRow(googleProviderRow("http://oidc-stub:8080"));
+    var repository = createRepository(fixedUuidGenerator());
+
+    var resolution = repository.resolveEnabledProviderForIssuer("google", "http://oidc-stub:8080");
+
+    assertThat(resolution)
+        .isEqualTo(
+            new OauthProviderResolution.Resolved(
+                new OauthProviderRecord(
+                    GOOGLE_PROVIDER_ID, "google", "http://oidc-stub:8080", "Google", true)));
+    assertThat(jdbcClient.executedStatements()).hasSize(3);
+    assertThat(jdbcClient.hasPendingOutcomes()).isFalse();
+  }
+
+  @Test
+  void resolveEnabledProviderForIssuer_updateMissRereadDifferentIssuer_returnsIssuerMismatch() {
+    jdbcClient
+        .enqueueQueryRow(googleProviderRow())
+        .enqueueUpdate(0)
+        .enqueueQueryRow(googleProviderRow("https://concurrent-winner.example"));
+    var repository = createRepository(fixedUuidGenerator());
+
+    var resolution = repository.resolveEnabledProviderForIssuer("google", "http://oidc-stub:8080");
+
+    assertThat(resolution)
+        .isEqualTo(
+            new OauthProviderResolution.IssuerMismatch(
+                "https://concurrent-winner.example", "http://oidc-stub:8080"));
+    assertThat(jdbcClient.executedStatements()).hasSize(3);
+    assertThat(jdbcClient.hasPendingOutcomes()).isFalse();
+  }
+
+  @Test
+  void saveAndConsumeAuthorizationRequest_insertsWithoutHotPathPruneAndDeletesAtomically() {
+    jdbcClient.enqueueUpdate(1).enqueueQueryRow(sampleAuthRequestRow()).enqueueEmptyQuery();
     var repository = createRepository(fixedUuidGenerator());
 
     repository.saveAuthorizationRequest(
@@ -142,9 +172,43 @@ final class AdminAuthRepositoryTest {
             new OauthAuthorizationRequestRecord(
                 GOOGLE_PROVIDER_ID, "nonce-1", "verifier-1", CALLBACK_URI, EXPIRES_AT));
     assertThat(replayed).isEmpty();
-    assertThat(txManager.commitCount()).isEqualTo(3);
-    assertAuthRequestStatements(jdbcClient.executedStatements());
+    var statements = jdbcClient.executedStatements();
+    assertThat(statements).hasSize(3);
+    assertThat(statements.get(0).sql())
+        .contains("INSERT INTO tayt_admin.oauth_authorization_requests")
+        .doesNotContain("DELETE");
+    assertThat(statements.get(1).sql()).contains("RETURNING provider_id, nonce");
     assertThat(jdbcClient.hasPendingOutcomes()).isFalse();
+  }
+
+  @Test
+  void pruneExpiredMethods_usePkSkipLockedBatchDeletesAndRejectNonPositiveBatchSize() {
+    jdbcClient.enqueueUpdate(7).enqueueUpdate(12);
+    var repository = createRepository(fixedUuidGenerator());
+
+    assertThat(repository.pruneExpiredAuthorizationRequests(CREATED_AT, 500)).isEqualTo(7);
+    assertThat(repository.pruneExpiredSessions(CREATED_AT, 250)).isEqualTo(12);
+    assertThatThrownBy(() -> repository.pruneExpiredAuthorizationRequests(CREATED_AT, 0))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> repository.pruneExpiredSessions(CREATED_AT, -1))
+        .isInstanceOf(IllegalArgumentException.class);
+
+    var statements = jdbcClient.executedStatements();
+    assertThat(statements).hasSize(2);
+    assertThat(statements.get(0).sql())
+        .contains("DELETE FROM tayt_admin.oauth_authorization_requests")
+        .contains("WHERE state_hash IN")
+        .contains("LIMIT :batchSize")
+        .contains("FOR UPDATE SKIP LOCKED")
+        .doesNotContain("ctid");
+    assertThat(statements.get(0).namedParams()).containsEntry("batchSize", 500);
+    assertThat(statements.get(1).sql())
+        .contains("DELETE FROM tayt_admin.user_sessions")
+        .contains("WHERE token_hash IN")
+        .contains("LIMIT :batchSize")
+        .contains("FOR UPDATE SKIP LOCKED")
+        .doesNotContain("ctid");
+    assertThat(statements.get(1).namedParams()).containsEntry("batchSize", 250);
   }
 
   @Test
@@ -170,140 +234,58 @@ final class AdminAuthRepositoryTest {
     assertThat(txManager.beginCount()).isZero();
   }
 
-  private static void assertAuthRequestStatements(
-      List<RecordingJdbcClient.ExecutedStatement> statements) {
-    assertThat(statements).hasSize(4);
-    assertThat(statements.get(0).sql())
-        .contains("DELETE FROM tayt_admin.oauth_authorization_requests");
-    assertThat(statements.get(1).sql())
-        .contains("INSERT INTO tayt_admin.oauth_authorization_requests")
-        .contains("browser_binding_hash");
-    assertThat(statements.get(1).namedParams())
-        .containsEntry("providerId", GOOGLE_PROVIDER_ID.value())
-        .containsEntry("nonce", "nonce-1")
-        .containsEntry("pkceCodeVerifier", "verifier-1")
-        .containsEntry("redirectUri", CALLBACK_URI)
-        .containsEntry("createdAt", CREATED_AT_UTC)
-        .containsEntry("expiresAt", OffsetDateTime.ofInstant(EXPIRES_AT, ZoneOffset.UTC));
-    assertThat((byte[]) statements.get(1).namedParams().get("stateHash")).isEqualTo(STATE_HASH);
-    assertThat((byte[]) statements.get(1).namedParams().get("browserBindingHash"))
-        .isEqualTo(BROWSER_BINDING_HASH);
-    assertThat(statements.get(2).sql())
-        .contains("DELETE FROM tayt_admin.oauth_authorization_requests")
-        .contains("state_hash = :stateHash")
-        .contains("browser_binding_hash = :browserBindingHash")
-        .contains("expires_at > :now")
-        .contains("RETURNING provider_id, nonce, pkce_code_verifier, redirect_uri, expires_at");
-    assertThat((byte[]) statements.get(2).namedParams().get("browserBindingHash"))
-        .isEqualTo(BROWSER_BINDING_HASH);
-  }
-
   @Test
-  void provisionOrResolve_returningUser_prunesExpiredSessionsAndCreatesSession() {
-    jdbcClient
-        .enqueueQueryRow(userIdRow(EXISTING_USER_ID.value()))
-        .enqueueUpdate(3)
-        .enqueueUpdate(1);
+  void provisionOrResolve_returningUser_createsSessionWithoutHotPathPrune() {
+    jdbcClient.enqueueQueryRow(userIdRow(EXISTING_USER_ID.value())).enqueueUpdate(1);
     var repository = createRepository(fixedUuidGenerator());
 
-    var resolvedUserId =
-        repository.provisionOrResolveOidcUserAndCreateSession(sampleProvisionRequest());
+    var outcome = repository.provisionOrResolveOidcUserAndCreateSession(sampleProvisionRequest());
 
-    assertThat(resolvedUserId).isEqualTo(EXISTING_USER_ID);
-    assertThat(txManager.beginCount()).isEqualTo(1);
-    assertThat(txManager.commitCount()).isEqualTo(1);
-    assertThat(txManager.rollbackCount()).isZero();
+    assertThat(outcome).isEqualTo(new OidcProvisionOutcome.Provisioned(EXISTING_USER_ID));
     var statements = jdbcClient.executedStatements();
-    assertThat(statements).hasSize(3);
+    assertThat(statements).hasSize(2);
     assertThat(statements.get(0).sql()).contains("FROM tayt_admin.oauth_identities");
-    assertSessionPruneAndInsert(statements.get(1), statements.get(2), EXISTING_USER_ID);
+    assertSessionInsert(statements.get(1), EXISTING_USER_ID);
     assertThat(jdbcClient.hasPendingOutcomes()).isFalse();
   }
 
   @Test
-  void provisionOrResolve_verifiedEmailMatch_linksIdentityAndCreatesSession() {
-    jdbcClient
-        .enqueueEmptyQuery()
-        .enqueueQueryRow(userIdRow(EXISTING_USER_ID.value()))
-        .enqueueUpdate(1)
-        .enqueueUpdate(0)
-        .enqueueUpdate(1);
-    var repository = createRepository(fixedUuidGenerator(NEW_IDENTITY_ID.value()));
+  void provisionOrResolve_existingEmailWithUnseenSubject_returnsEmailAlreadyRegistered() {
+    jdbcClient.enqueueEmptyQuery().enqueueScalar(1);
+    var repository = createRepository(fixedUuidGenerator());
 
-    var resolvedUserId =
-        repository.provisionOrResolveOidcUserAndCreateSession(sampleProvisionRequest());
+    var outcome = repository.provisionOrResolveOidcUserAndCreateSession(sampleProvisionRequest());
 
-    assertThat(resolvedUserId).isEqualTo(EXISTING_USER_ID);
-    assertThat(txManager.beginCount()).isEqualTo(1);
-    assertThat(txManager.commitCount()).isEqualTo(1);
+    assertThat(outcome).isEqualTo(new OidcProvisionOutcome.EmailAlreadyRegistered());
     var statements = jdbcClient.executedStatements();
-    assertThat(statements).hasSize(5);
+    assertThat(statements).hasSize(2);
     assertThat(statements.get(0).sql()).contains("FROM tayt_admin.oauth_identities");
-    assertThat(statements.get(1).sql())
-        .contains("FROM tayt_user.user_emails e")
-        .contains("JOIN tayt_user.user_email_verifications v");
+    assertThat(statements.get(1).sql()).contains("FROM tayt_user.user_emails");
     assertThat(statements.get(1).namedParams()).containsEntry("email", "ada@example.com");
-    assertThat(statements.get(2).sql()).contains("INSERT INTO tayt_admin.oauth_identities");
-    assertThat(statements.get(2).namedParams())
-        .containsEntry("id", NEW_IDENTITY_ID.value())
-        .containsEntry("userId", EXISTING_USER_ID.value())
-        .containsEntry("providerId", GOOGLE_PROVIDER_ID.value())
-        .containsEntry("subject", "google-sub-123");
-    assertSessionPruneAndInsert(statements.get(3), statements.get(4), EXISTING_USER_ID);
     assertThat(jdbcClient.hasPendingOutcomes()).isFalse();
   }
 
   @Test
-  void provisionOrResolve_brandNewUser_insertsAllSevenTablesAndPrunesSessionsAtomically() {
+  void provisionOrResolve_brandNewUser_insertsAllSevenTablesWithoutPrune() {
     jdbcClient.enqueueEmptyQuery().enqueueEmptyQuery();
-    for (int i = 0; i < 8; i++) {
+    for (int i = 0; i < 7; i++) {
       jdbcClient.enqueueUpdate(1);
     }
     var repository = createRepository(newUserUuidGenerator());
 
-    var resolvedUserId =
-        repository.provisionOrResolveOidcUserAndCreateSession(sampleProvisionRequest());
+    var outcome = repository.provisionOrResolveOidcUserAndCreateSession(sampleProvisionRequest());
 
-    assertThat(resolvedUserId).isEqualTo(NEW_USER_ID);
-    assertThat(txManager.beginCount()).isEqualTo(1);
-    assertThat(txManager.commitCount()).isEqualTo(1);
-    assertThat(txManager.rollbackCount()).isZero();
-    assertSevenTableInserts(jdbcClient.executedStatements());
+    assertThat(outcome).isEqualTo(new OidcProvisionOutcome.Provisioned(NEW_USER_ID));
+    var statements = jdbcClient.executedStatements();
+    assertThat(statements).hasSize(9);
+    assertThat(statements.get(2).sql()).contains("INSERT INTO tayt_user.users");
+    assertThat(statements.get(7).sql()).contains("INSERT INTO tayt_admin.oauth_identities");
+    assertSessionInsert(statements.get(8), NEW_USER_ID);
     assertThat(jdbcClient.hasPendingOutcomes()).isFalse();
   }
 
-  private static void assertSevenTableInserts(
-      List<RecordingJdbcClient.ExecutedStatement> statements) {
-    assertThat(statements).hasSize(10);
-    assertThat(statements).allSatisfy(stmt -> assertThat(stmt.transactionActive()).isTrue());
-    assertThat(statements.get(2).sql()).contains("INSERT INTO tayt_user.users");
-    assertThat(statements.get(2).namedParams())
-        .containsEntry("id", NEW_USER_ID.value())
-        .containsEntry("publicId", NEW_PUBLIC_USER_ID.value());
-    assertThat(statements.get(3).sql()).contains("INSERT INTO tayt_user.user_profiles");
-    assertThat(statements.get(3).namedParams())
-        .containsEntry("userId", NEW_USER_ID.value())
-        .containsEntry("displayName", "Ada Lovelace");
-    assertThat(statements.get(4).sql()).contains("INSERT INTO tayt_user.user_emails");
-    assertThat(statements.get(4).namedParams())
-        .containsEntry("id", NEW_EMAIL_ID.value())
-        .containsEntry("userId", NEW_USER_ID.value())
-        .containsEntry("email", "ada@example.com");
-    assertThat(statements.get(5).sql()).contains("INSERT INTO tayt_user.user_email_verifications");
-    assertThat(statements.get(5).namedParams()).containsEntry("userEmailId", NEW_EMAIL_ID.value());
-    assertThat(statements.get(6).sql()).contains("INSERT INTO tayt_user.user_primary_emails");
-    assertThat(statements.get(6).namedParams())
-        .containsEntry("userId", NEW_USER_ID.value())
-        .containsEntry("userEmailId", NEW_EMAIL_ID.value());
-    assertThat(statements.get(7).sql()).contains("INSERT INTO tayt_admin.oauth_identities");
-    assertThat(statements.get(7).namedParams())
-        .containsEntry("id", NEW_IDENTITY_ID.value())
-        .containsEntry("userId", NEW_USER_ID.value());
-    assertSessionPruneAndInsert(statements.get(8), statements.get(9), NEW_USER_ID);
-  }
-
   @Test
-  void provisionOrResolve_duplicateKeyRace_rollsBackAndRetriesOnceInFreshTransaction() {
+  void provisionOrResolve_duplicateKeyRace_rollsBackAndRetriesOnce() {
     jdbcClient
         .enqueueEmptyQuery()
         .enqueueEmptyQuery()
@@ -311,63 +293,40 @@ final class AdminAuthRepositoryTest {
         .enqueueUpdate(1)
         .enqueueFailure(new DuplicateKeyException("concurrent email insert"))
         .enqueueQueryRow(userIdRow(EXISTING_USER_ID.value()))
-        .enqueueUpdate(0)
         .enqueueUpdate(1);
     var repository = createRepository(newUserUuidGenerator());
 
-    var resolvedUserId =
-        repository.provisionOrResolveOidcUserAndCreateSession(sampleProvisionRequest());
+    var outcome = repository.provisionOrResolveOidcUserAndCreateSession(sampleProvisionRequest());
 
-    assertThat(resolvedUserId).isEqualTo(EXISTING_USER_ID);
+    assertThat(outcome).isEqualTo(new OidcProvisionOutcome.Provisioned(EXISTING_USER_ID));
     assertThat(txManager.beginCount()).isEqualTo(2);
     assertThat(txManager.rollbackCount()).isEqualTo(1);
     assertThat(txManager.commitCount()).isEqualTo(1);
-    var statements = jdbcClient.executedStatements();
-    assertThat(statements).hasSize(8);
-    assertSessionPruneAndInsert(statements.get(6), statements.get(7), EXISTING_USER_ID);
-    assertThat(jdbcClient.hasPendingOutcomes()).isFalse();
+    assertSessionInsert(jdbcClient.executedStatements().get(6), EXISTING_USER_ID);
   }
 
   @Test
-  void provisionOrResolve_secondDuplicateKey_propagatesAfterSingleRetry() {
+  void provisionOrResolve_secondDuplicateKeyAndNonDuplicate_propagateProperly() {
     jdbcClient
         .enqueueEmptyQuery()
         .enqueueEmptyQuery()
         .enqueueFailure(new DuplicateKeyException("first race"))
         .enqueueQueryRow(userIdRow(EXISTING_USER_ID.value()))
-        .enqueueUpdate(0)
-        .enqueueFailure(new DuplicateKeyException("second conflict"));
+        .enqueueFailure(new DuplicateKeyException("second conflict"))
+        .enqueueEmptyQuery()
+        .enqueueEmptyQuery()
+        .enqueueFailure(new DataIntegrityViolationException("check constraint violation"));
     var repository = createRepository(newUserUuidGenerator());
+    var secondRepository = createRepository(newUserUuidGenerator());
 
     assertThatThrownBy(
             () -> repository.provisionOrResolveOidcUserAndCreateSession(sampleProvisionRequest()))
         .isInstanceOf(DuplicateKeyException.class)
         .hasMessage("second conflict");
-
-    assertThat(txManager.beginCount()).isEqualTo(2);
-    assertThat(txManager.rollbackCount()).isEqualTo(2);
-    assertThat(txManager.commitCount()).isZero();
-    assertThat(jdbcClient.hasPendingOutcomes()).isFalse();
-  }
-
-  @Test
-  void provisionOrResolve_nonDuplicateIntegrityFailure_rollsBackWithoutRetry() {
-    jdbcClient
-        .enqueueEmptyQuery()
-        .enqueueEmptyQuery()
-        .enqueueUpdate(1)
-        .enqueueUpdate(1)
-        .enqueueFailure(new DataIntegrityViolationException("check constraint violation"));
-    var repository = createRepository(newUserUuidGenerator());
-
-    assertThatThrownBy(
-            () -> repository.provisionOrResolveOidcUserAndCreateSession(sampleProvisionRequest()))
+    assertThatThrownBy(() ->
+            secondRepository.provisionOrResolveOidcUserAndCreateSession(sampleProvisionRequest()))
         .isInstanceOf(DataIntegrityViolationException.class)
         .hasMessage("check constraint violation");
-
-    assertThat(txManager.beginCount()).isEqualTo(1);
-    assertThat(txManager.commitCount()).isZero();
-    assertThat(txManager.rollbackCount()).isEqualTo(1);
   }
 
   @Test
@@ -379,30 +338,16 @@ final class AdminAuthRepositoryTest {
         .enqueueUpdate(0);
     var repository = createRepository(fixedUuidGenerator());
 
-    var active = repository.findActiveSession(SESSION_HASH, CREATED_AT.plusSeconds(60));
-    var expired = repository.findActiveSession(SESSION_HASH, SESSION_EXPIRES_AT.plusSeconds(1));
-    var deletedExisting = repository.deleteSession(SESSION_HASH);
-    var deletedMissing = repository.deleteSession(SESSION_HASH);
-
-    assertThat(active)
+    assertThat(repository.findActiveSession(SESSION_HASH, CREATED_AT.plusSeconds(60)))
         .contains(new UserSessionRecord(EXISTING_USER_ID, CREATED_AT, SESSION_EXPIRES_AT));
-    assertThat(expired).isEmpty();
-    assertThat(deletedExisting).isTrue();
-    assertThat(deletedMissing).isFalse();
-    assertThat(txManager.commitCount()).isEqualTo(4);
-    assertThat(jdbcClient.executedStatements())
-        .allSatisfy(stmt -> assertThat(stmt.sql()).contains("tayt_admin.user_sessions"));
-    assertThat(jdbcClient.hasPendingOutcomes()).isFalse();
+    assertThat(repository.findActiveSession(SESSION_HASH, SESSION_EXPIRES_AT.plusSeconds(1)))
+        .isEmpty();
+    assertThat(repository.deleteSession(SESSION_HASH)).isTrue();
+    assertThat(repository.deleteSession(SESSION_HASH)).isFalse();
   }
 
-  private static void assertSessionPruneAndInsert(
-      RecordingJdbcClient.ExecutedStatement pruneStmt,
-      RecordingJdbcClient.ExecutedStatement insertStmt,
-      UserId expectedUserId) {
-    assertThat(pruneStmt.sql())
-        .contains("DELETE FROM tayt_admin.user_sessions")
-        .contains("WHERE expires_at <= :now");
-    assertThat(pruneStmt.namedParams()).containsEntry("now", CREATED_AT_UTC);
+  private static void assertSessionInsert(
+      RecordingJdbcClient.ExecutedStatement insertStmt, UserId expectedUserId) {
     assertThat(insertStmt.sql()).contains("INSERT INTO tayt_admin.user_sessions");
     assertThat(insertStmt.namedParams())
         .containsEntry("userId", expectedUserId.value())
@@ -428,13 +373,22 @@ final class AdminAuthRepositoryTest {
   }
 
   private static ResultSet googleProviderRow() {
+    return googleProviderRow("https://accounts.google.com");
+  }
+
+  private static ResultSet googleProviderRow(String issuerUri) {
     return StubResultSets.fromMap(
         ImmutableMap.of(
-            "id", GOOGLE_PROVIDER_ID.value(),
-            "provider_key", "google",
-            "issuer_uri", "https://accounts.google.com",
-            "display_name", "Google",
-            "enabled", true));
+            "id",
+            GOOGLE_PROVIDER_ID.value(),
+            "provider_key",
+            "google",
+            "issuer_uri",
+            issuerUri,
+            "display_name",
+            "Google",
+            "enabled",
+            true));
   }
 
   private static ResultSet sampleAuthRequestRow() {

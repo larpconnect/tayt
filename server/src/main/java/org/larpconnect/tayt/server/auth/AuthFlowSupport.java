@@ -3,6 +3,8 @@ package org.larpconnect.tayt.server.auth;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.Optional;
+import java.util.concurrent.ExecutionException;
+import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -10,14 +12,22 @@ import org.jspecify.annotations.Nullable;
 import org.larpconnect.tayt.api.auth.AuthController;
 import org.larpconnect.tayt.api.auth.AuthenticatedUserResponse;
 import org.larpconnect.tayt.api.auth.SessionLookupResult;
+import org.larpconnect.tayt.database.auth.OauthProviderRecord;
+import org.larpconnect.tayt.database.auth.OauthProviderResolution;
+import org.larpconnect.tayt.database.auth.OidcProvisionOutcome;
 import org.larpconnect.tayt.database.user.UserAccountSnapshot;
 import org.springframework.web.util.UriComponentsBuilder;
 
 /**
  * Pure logic operations supporting {@link DefaultAuthService} routing, callback parameter
- * validation, OIDC URI construction, and sealed result mapping without I/O side effects.
+ * validation, maxLength enforcement, OIDC URI construction, and sealed result mapping without I/O.
  */
 final class AuthFlowSupport {
+  static final int MAX_CODE_LENGTH = 2048;
+  static final int MAX_STATE_LENGTH = 512;
+  static final int MAX_ERROR_LENGTH = 128;
+  static final int MAX_ERROR_DESCRIPTION_LENGTH = 1024;
+
   private static final String OIDC_SCOPE = "openid email profile";
   private static final String RESPONSE_TYPE_CODE = "code";
   private static final String PKCE_METHOD_S256 = "S256";
@@ -58,6 +68,44 @@ final class AuthFlowSupport {
     return configured ? onConfigured.get() : onAbsent.get();
   }
 
+  /** Routes an {@link OauthProviderResolution} to resolved, issuer mismatch, or unavailable. */
+  static <R> R routeProviderResolution(
+      OauthProviderResolution resolution,
+      Function<OauthProviderRecord, R> onResolved,
+      Supplier<R> onIssuerMismatch,
+      Supplier<R> onUnavailable) {
+    return switch (resolution) {
+      case OauthProviderResolution.Resolved(var provider) -> onResolved.apply(provider);
+      case OauthProviderResolution.IssuerMismatch ignored -> onIssuerMismatch.get();
+      case OauthProviderResolution.Unavailable ignored -> onUnavailable.get();
+    };
+  }
+
+  /** Extracts a cacheable provider or throws an uncacheable failure for {@code AsyncCache}. */
+  static OauthProviderRecord requireResolvedProvider(OauthProviderResolution resolution) {
+    return switch (resolution) {
+      case OauthProviderResolution.Resolved(var provider) -> provider;
+      case OauthProviderResolution.IssuerMismatch(var persisted, var configured) ->
+          throw ProviderResolutionException.issuerMismatch(persisted, configured);
+      case OauthProviderResolution.Unavailable ignored ->
+          throw ProviderResolutionException.unavailable();
+    };
+  }
+
+  /**
+   * Unwraps a failed provider {@code AsyncCache} computation into a sealed resolution or throws.
+   */
+  static OauthProviderResolution mapProviderCacheFailure(ExecutionException ex) {
+    var cause = ex.getCause();
+    if (cause instanceof ProviderResolutionException failed) {
+      return failed.toResolution();
+    }
+    if (cause instanceof RuntimeException runtime) {
+      throw runtime;
+    }
+    throw new IllegalStateException("Unexpected error resolving OAuth provider", cause);
+  }
+
   /** Routes an {@link OidcDiscoveryResult} to success or failure continuations. */
   static <R> R routeDiscovery(
       OidcDiscoveryResult result,
@@ -95,9 +143,25 @@ final class AuthFlowSupport {
     };
   }
 
+  /** Routes an {@link OidcProvisionOutcome} to provisioned or email-conflict continuations. */
+  static <R> R routeProvisionOutcome(
+      OidcProvisionOutcome outcome, Supplier<R> onProvisioned, Supplier<R> onEmailConflict) {
+    return switch (outcome) {
+      case OidcProvisionOutcome.Provisioned ignored -> onProvisioned.get();
+      case OidcProvisionOutcome.EmailAlreadyRegistered ignored -> onEmailConflict.get();
+    };
+  }
+
+  /** Invokes {@code action} iff {@code condition} is {@code true}. */
+  static void ifTrue(boolean condition, Runnable action) {
+    if (condition) {
+      action.run();
+    }
+  }
+
   /**
-   * Validates raw OAuth 2.0 callback query parameters and browser correlation cookie token, routing
-   * to valid, bad-request, or unauthorized flows before touching persistence.
+   * Validates raw OAuth 2.0 callback query parameters (including OpenAPI {@code maxLength} bounds)
+   * and browser correlation cookie token before touching persistence.
    */
   static <R> R routeCallbackParameters(
       @Nullable String code,
@@ -106,16 +170,34 @@ final class AuthFlowSupport {
       @Nullable String error,
       @Nullable String errorDescription,
       ValidCallbackHandler<R> onValid,
+      BiFunction<String, String, R> onUpstreamErrorWithHandshake,
       Function<String, R> onBadRequest,
       Function<String, R> onUnauthorized) {
+    if (exceedsBounds(code, state, error, errorDescription)) {
+      return onBadRequest.apply("Invalid OAuth callback parameters");
+    }
     if (isNonBlank(error) || isNonBlank(errorDescription)) {
-      return onBadRequest.apply("Google authentication was cancelled or failed");
+      return routeUpstreamError(state, rawBindingToken, onUpstreamErrorWithHandshake, onBadRequest);
     }
     if (code == null || code.isBlank() || state == null || state.isBlank()) {
       return onBadRequest.apply("Missing required OAuth callback parameters");
     }
     return routeBindingToken(
         rawBindingToken, token -> onValid.handle(code, state, token), onUnauthorized);
+  }
+
+  private static <R> R routeUpstreamError(
+      @Nullable String state,
+      @Nullable String rawBindingToken,
+      BiFunction<String, String, R> onUpstreamErrorWithHandshake,
+      Function<String, R> onBadRequest) {
+    if (state != null
+        && !state.isBlank()
+        && rawBindingToken != null
+        && !rawBindingToken.isBlank()) {
+      return onUpstreamErrorWithHandshake.apply(state, rawBindingToken);
+    }
+    return onBadRequest.apply("Google authentication was cancelled or failed");
   }
 
   /** Invokes {@code consumer} iff {@code value} is non-null and non-blank. */
@@ -169,6 +251,21 @@ final class AuthFlowSupport {
         .toUri();
   }
 
+  private static boolean exceedsBounds(
+      @Nullable String code,
+      @Nullable String state,
+      @Nullable String error,
+      @Nullable String errorDescription) {
+    return exceedsLength(code, MAX_CODE_LENGTH)
+        || exceedsLength(state, MAX_STATE_LENGTH)
+        || exceedsLength(error, MAX_ERROR_LENGTH)
+        || exceedsLength(errorDescription, MAX_ERROR_DESCRIPTION_LENGTH);
+  }
+
+  private static boolean exceedsLength(@Nullable String value, int maxLength) {
+    return value != null && value.length() > maxLength;
+  }
+
   private static <R> R routeBindingToken(
       @Nullable String rawBindingToken,
       Function<String, R> onPresent,
@@ -189,5 +286,35 @@ final class AuthFlowSupport {
       end--;
     }
     return value.substring(0, end);
+  }
+
+  private static final class ProviderResolutionException extends RuntimeException {
+    private static final long serialVersionUID = 1L;
+    private final boolean issuerMismatch;
+    private final String persistedIssuerUri;
+    private final String configuredIssuerUri;
+
+    private ProviderResolutionException(
+        boolean issuerMismatch, String persistedIssuerUri, String configuredIssuerUri) {
+      super(issuerMismatch ? "OAuth provider issuer mismatch" : "OAuth provider unavailable");
+      this.issuerMismatch = issuerMismatch;
+      this.persistedIssuerUri = persistedIssuerUri;
+      this.configuredIssuerUri = configuredIssuerUri;
+    }
+
+    private static ProviderResolutionException issuerMismatch(
+        String persistedIssuerUri, String configuredIssuerUri) {
+      return new ProviderResolutionException(true, persistedIssuerUri, configuredIssuerUri);
+    }
+
+    private static ProviderResolutionException unavailable() {
+      return new ProviderResolutionException(false, "", "");
+    }
+
+    private OauthProviderResolution toResolution() {
+      return issuerMismatch
+          ? new OauthProviderResolution.IssuerMismatch(persistedIssuerUri, configuredIssuerUri)
+          : new OauthProviderResolution.Unavailable();
+    }
   }
 }

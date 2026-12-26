@@ -36,6 +36,11 @@ When Google OIDC credentials are configured, `GET /api/auth/login/google` SHALL 
 - **WHEN** `:server` finishes startup and a client requests `GET /healthz`, `GET /api/auth/session`, and `GET /api/auth/login/google`
 - **THEN** `GET /healthz` returns HTTP `200` `{"status": "UP"}`, `GET /api/auth/session` returns HTTP `200` reporting `"authenticated": false` and `"googleLoginEnabled": false`, and `GET /api/auth/login/google` fails closed with HTTP `503` and an OpenAPI-valid `application/problem+json` response
 
+#### Scenario: Configured issuer mismatch fails closed when identities or handshakes exist
+- **GIVEN** `tayt_admin.oauth_providers` has an enabled `google` row whose `issuer_uri` differs from the configured `TAYT_AUTH_GOOGLE_ISSUER_URI` and at least one row exists in `tayt_admin.oauth_identities` or `tayt_admin.oauth_authorization_requests` referencing that `provider_id`
+- **WHEN** a client requests `GET /api/auth/login/google`
+- **THEN** `:server` treats `oauth_providers.issuer_uri` as immutable, refuses to update the row in place, logs an error, and fails closed with HTTP `503` `application/problem+json` without issuing an authorization redirect
+
 ### Requirement: Bounded OIDC discovery and JWKS caching with HTTPS endpoint enforcement
 The `:server` OIDC adapter SHALL cache OIDC discovery metadata and `NimbusJwtDecoder` instances using bounded `Caffeine` caches and SHALL require `https://` for discovered `authorization_endpoint`, `token_endpoint`, and `jwks_uri` whenever the configured issuer URI uses `https://`.
 
@@ -45,7 +50,7 @@ The `:server` OIDC adapter SHALL cache OIDC discovery metadata and `NimbusJwtDec
 - **THEN** `:server` rejects the discovery document without calling the non-HTTPS endpoint and fails closed with HTTP `503` `application/problem+json`
 
 ### Requirement: Single-use OIDC callback verification, Login CSRF defense, and atomic User provisioning
-`GET /api/auth/callback/google` SHALL consume the unexpired `oauth_authorization_requests` row matching `state_hash` and `tayt_oauth_state` `browser_binding_hash` before outbound HTTP, verify the ID Token (`RS256`, `iss`, `aud`, multi-audience `azp`, `exp`, `nonce`, `email_verified = true`), map upstream outages to `503`, discard upstream tokens, provision/resolve the **User**, set `tayt_session`, expire `tayt_oauth_state`, and redirect to `/`.
+`GET /api/auth/callback/google` SHALL consume the unexpired `oauth_authorization_requests` row matching `state_hash` and `tayt_oauth_state` `browser_binding_hash` before outbound HTTP, verify the ID Token (`RS256`, `iss`, `aud`, multi-audience `azp`, `exp`, `nonce`, `email_verified = true`), map upstream outages to `503`, discard upstream tokens, resolve returning **Users** exclusively by `(provider_id, subject)` (rejecting unseen subjects whose email is already registered with HTTP `409`), set `tayt_session`, expire `tayt_oauth_state` only when the failure or success belongs to a consumed initiating handshake, and redirect to `/`.
 
 #### Scenario: First-time Google visitor completes OIDC callback and registers a normalized User account
 - **GIVEN** an unexpired `oauth_authorization_requests` row exists for `state` with matching `browser_binding_hash` for the browser's `tayt_oauth_state` cookie, and the OIDC provider returns an authorization `code` whose token exchange yields a valid JWKS-signed ID Token with matching `nonce`, valid `aud`/`azp`, `email_verified = true`, a previously unseen `(provider_id, subject)`, and a previously unseen email address
@@ -57,10 +62,15 @@ The `:server` OIDC adapter SHALL cache OIDC discovery metadata and `NimbusJwtDec
 - **WHEN** that **User** completes a new `GET /api/auth/callback/google` flow with a matching `tayt_oauth_state` cookie and a valid ID Token for the same `(provider_id, subject)`
 - **THEN** `:server` resolves the existing `user_id`, creates a fresh session row in `tayt_admin.user_sessions` without creating duplicate `users` or `oauth_identities` rows, sets the `HttpOnly; SameSite=Lax; Path=/` session cookie, expires `tayt_oauth_state` (`Max-Age=0`), and responds with HTTP `302` redirecting to `/`
 
+#### Scenario: Unseen OIDC subject with already-registered email is rejected with 409 Conflict
+- **GIVEN** an existing **User** already owns an email address in `tayt_user.user_emails`
+- **WHEN** a browser completes `GET /api/auth/callback/google` with a valid, unexpired handshake and a verified ID Token for a distinct `(provider_id, subject)` presenting that same email address
+- **THEN** `:server` MUST NOT link the new `(provider_id, subject)` to the existing **User**, creates zero new `users`, `oauth_identities`, or `user_sessions` rows, sets no session cookie, expires `tayt_oauth_state` (`Max-Age=0`), and responds with an OpenAPI-valid HTTP `409` `application/problem+json` conflict error
+
 #### Scenario: Replayed, expired, tampered, cross-browser Login CSRF, or unverified-email OIDC callbacks are rejected
 - **GIVEN** a callback request arrives at `GET /api/auth/callback/google` with a missing, unknown, already-consumed, or expired `state`, a missing or mismatched `tayt_oauth_state` browser correlation cookie (`browser_binding_hash` mismatch), a mismatched ID Token `nonce`/`iss`/`aud`/`azp`/signature, an upstream OAuth error parameter, or `email_verified` not equal to `true`
 - **WHEN** `:server` processes the callback
-- **THEN** `:server` creates zero `users`, `oauth_identities`, or `user_sessions` rows, sets no authenticated session cookie, expires any `tayt_oauth_state` cookie (`Max-Age=0`), and responds with an OpenAPI-valid HTTP `400` or `401` `application/problem+json` error
+- **THEN** `:server` creates zero `users`, `oauth_identities`, or `user_sessions` rows, sets no authenticated session cookie, expires `tayt_oauth_state` (`Max-Age=0`) only when the failure belongs to a consumed initiating handshake (leaving any unrelated active login correlation cookie untouched), and responds with an OpenAPI-valid HTTP `400` or `401` `application/problem+json` error
 
 #### Scenario: Upstream OIDC discovery, token, or JWKS outage returns 503 ProblemDetail
 - **GIVEN** an unexpired `oauth_authorization_requests` row and matching `tayt_oauth_state` cookie exist, and the upstream OIDC discovery, token, or JWKS endpoint is unreachable or returns a 5xx server failure

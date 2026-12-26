@@ -38,7 +38,7 @@ Running `./gradlew check` enforces:
 - **Spotless**: Google Java Format (100-character line wrapping) for `.java` files, Biome formatting for `:frontend` (`.ts`, `.tsx`, `.mjs`, `.css`, `.json`, `.webmanifest`), HTML whitespace normalization, and consistent formatting for `*.gradle.kts` scripts.
 - **Checkstyle**: Google Java Style rules plus repository metric limits (`100` char lines, `500` file SLOC, `50` method SLOC, `10` cyclomatic complexity, `200` NPath complexity) with zero warnings allowed (`maxWarnings = 0`).
 - **ErrorProne + NullAway**: Compile-time static bug detection and JSpecify **Null-Marked** enforcement across both main and test sources under `org.larpconnect.tayt`.
-- **SpotBugs**: Bytecode static analysis at `Effort.MAX` with XML and HTML reports.
+- **SpotBugs + FindSecBugs**: Bytecode and security static analysis at `Effort.MAX` with XML and HTML reports.
 - **JUnit 6 + JaCoCo**: Unit tests on JUnit Platform with XML/HTML coverage reports and minimum thresholds of **85% line coverage** and **90% branch coverage**.
 - **Frontend Verification (`:frontend`)**: OpenAPI TypeScript contract drift verification (`verifyOpenApiTypes` against `api/src/main/resources/openapi/openapi.json`), strict TypeScript typechecking (`tsc --noEmit`), Biome static lint (`biome lint`), and Vitest unit/DOM tests enforcing minimum **85% line coverage** and **90% branch coverage** (`frontend/build/reports/vitest-coverage`).
 - **OpenAPI Drift Guards (`:api` & `:integration`)**: Spring MVC route-parity verification (`/healthz` and `/api/auth/*`) and JSON Schema 2020-12 wire validation against `openapi.json`.

@@ -27,6 +27,7 @@ import org.larpconnect.tayt.common.crypto.OpaqueTokenGenerator;
 import org.larpconnect.tayt.database.AdminDatabase;
 import org.larpconnect.tayt.database.health.DatabaseHealthIndicator;
 import org.larpconnect.tayt.database.health.DatabaseProbe;
+import org.larpconnect.tayt.server.auth.AuthExpiredRecordCleanupJob;
 import org.larpconnect.tayt.server.auth.GoogleOidcClient;
 import org.larpconnect.tayt.server.auth.GoogleOidcSettings;
 import org.larpconnect.tayt.server.auth.OidcDiscoveryClient;
@@ -54,11 +55,12 @@ import org.springframework.jdbc.datasource.LazyConnectionDataSourceProxy;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.client.EntityExchangeResult;
 import org.springframework.test.web.servlet.client.RestTestClient;
 
 @SpringBootTest(
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-    properties = "management.server.port=0")
+    properties = {"management.server.port=0", "tayt.database.health-probe.cache-ttl=PT0S"})
 @MockitoBean(
     name = "userJdbcClient",
     types = JdbcClient.class,
@@ -158,6 +160,13 @@ final class ServerApplicationTest {
     assertThat(environment.getProperty("tayt.auth.google.client-secret")).isEmpty();
     assertThat(environment.getProperty("tayt.auth.google.issuer-uri"))
         .isEqualTo("https://accounts.google.com");
+    assertThat(environment.getProperty("server.error.include-stacktrace")).isEqualTo("never");
+    assertThat(environment.getProperty("server.error.include-message")).isEqualTo("never");
+    assertThat(environment.getProperty("server.error.include-exception")).isEqualTo("false");
+    assertThat(environment.getProperty("server.error.whitelabel.enabled")).isEqualTo("false");
+    assertThat(environment.getProperty("tayt.auth.login.max-concurrency")).isEqualTo("3");
+    assertThat(environment.getProperty("tayt.auth.cleanup.interval")).isEqualTo("PT5M");
+    assertThat(environment.getProperty("tayt.auth.cleanup.initial-delay")).isEqualTo("PT1M");
   }
 
   @Test
@@ -325,41 +334,24 @@ final class ServerApplicationTest {
   void authEndpoints_withoutGoogleCredentials_bootCleanlyAndFailClosedOnLoginAndCallback() {
     var sessionRes =
         publicClient.get().uri("/api/auth/session").exchange().expectBody().returnResult();
-    var sessionBody = new String(sessionRes.getResponseBodyContent(), StandardCharsets.UTF_8);
     assertThat(sessionRes.getStatus().value()).isEqualTo(200);
-    assertThat(sessionBody).isEqualTo("{\"authenticated\":false,\"googleLoginEnabled\":false}");
-    contractValidator.assertValidResponse(
-        "GET",
-        "/api/auth/session",
-        200,
-        formatContentType(sessionRes.getResponseHeaders().getContentType()),
-        sessionBody);
+    assertThat(assertOpenApiResponse(sessionRes, "GET", "/api/auth/session", 200))
+        .isEqualTo("{\"authenticated\":false,\"googleLoginEnabled\":false}");
 
     var loginRes =
         publicClient.get().uri("/api/auth/login/google").exchange().expectBody().returnResult();
-    var loginBody = new String(loginRes.getResponseBodyContent(), StandardCharsets.UTF_8);
     assertThat(loginRes.getStatus().value()).isEqualTo(503);
-    contractValidator.assertValidResponse(
-        "GET",
-        "/api/auth/login/google",
-        503,
-        formatContentType(loginRes.getResponseHeaders().getContentType()),
-        loginBody);
+    assertOpenApiResponse(loginRes, "GET", "/api/auth/login/google", 503);
 
     var callbackRes =
         publicClient.get().uri("/api/auth/callback/google").exchange().expectBody().returnResult();
-    var callbackBody = new String(callbackRes.getResponseBodyContent(), StandardCharsets.UTF_8);
     assertThat(callbackRes.getStatus().value()).isEqualTo(503);
-    contractValidator.assertValidResponse(
-        "GET",
-        "/api/auth/callback/google",
-        503,
-        formatContentType(callbackRes.getResponseHeaders().getContentType()),
-        callbackBody);
+    assertOpenApiResponse(callbackRes, "GET", "/api/auth/callback/google", 503);
 
     var logoutRes =
         publicClient.post().uri("/api/auth/logout").exchange().expectBody().returnResult();
     assertThat(logoutRes.getStatus().value()).isEqualTo(204);
+    assertOpenApiResponse(logoutRes, "POST", "/api/auth/logout", 204);
   }
 
   private static void assertRequiredNonWebBeans(ConfigurableApplicationContext context) {
@@ -373,6 +365,7 @@ final class ServerApplicationTest {
     assertThat(context.getBean(OidcDiscoveryClient.class)).isNotNull();
     assertThat(context.getBean(GoogleOidcClient.class)).isNotNull();
     assertThat(context.getBean(OidcIdTokenVerifier.class)).isNotNull();
+    assertThat(context.getBean(AuthExpiredRecordCleanupJob.class)).isNotNull();
     assertThat(context.getBean(DrainFileHealthIndicator.class)).isNotNull();
     assertThat(context.getBean(DatabaseProbe.class)).isNotNull();
     assertThat(context.getBean(DatabaseHealthIndicator.class)).isNotNull();
@@ -407,30 +400,29 @@ final class ServerApplicationTest {
 
   private void assertHealthzUp() {
     var result = publicClient.get().uri("/healthz").exchange().expectBody().returnResult();
-    var body = new String(result.getResponseBodyContent(), StandardCharsets.UTF_8);
-
     assertThat(result.getStatus().value()).isEqualTo(200);
-    assertThat(body).isEqualTo("{\"status\":\"UP\"}");
-    contractValidator.assertValidResponse(
-        "GET",
-        "/healthz",
-        200,
-        formatContentType(result.getResponseHeaders().getContentType()),
-        body);
+    assertThat(assertOpenApiResponse(result, "GET", "/healthz", 200))
+        .isEqualTo("{\"status\":\"UP\"}");
   }
 
   private String assertHealthzDown() {
     var result = publicClient.get().uri("/healthz").exchange().expectBody().returnResult();
-    var body = new String(result.getResponseBodyContent(), StandardCharsets.UTF_8);
-
     assertThat(result.getStatus().value()).isEqualTo(500);
+    var body = assertOpenApiResponse(result, "GET", "/healthz", 500);
     assertThat(body).isEqualTo("{\"status\":\"DOWN\"}");
+    return body;
+  }
+
+  private String assertOpenApiResponse(
+      EntityExchangeResult<byte[]> result, String method, String path, int status) {
+    var body = new String(result.getResponseBodyContent(), StandardCharsets.UTF_8);
     contractValidator.assertValidResponse(
-        "GET",
-        "/healthz",
-        500,
+        method,
+        path,
+        status,
         formatContentType(result.getResponseHeaders().getContentType()),
-        body);
+        body,
+        OpenApiContractValidator.headerMap(result.getResponseHeaders().headerSet()));
     return body;
   }
 

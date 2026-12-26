@@ -46,6 +46,8 @@ import org.larpconnect.tayt.common.id.UuidGenerator;
 import org.larpconnect.tayt.database.auth.AdminAuthRepository;
 import org.larpconnect.tayt.database.auth.OauthAuthorizationRequestRecord;
 import org.larpconnect.tayt.database.auth.OauthProviderRecord;
+import org.larpconnect.tayt.database.auth.OauthProviderResolution;
+import org.larpconnect.tayt.database.auth.OidcProvisionOutcome;
 import org.larpconnect.tayt.database.auth.OidcProvisionRequest;
 import org.larpconnect.tayt.database.auth.UserSessionRecord;
 import org.larpconnect.tayt.database.user.UserAccountRepository;
@@ -110,7 +112,7 @@ final class ServerAuthFlowTest {
   }
 
   @Test
-  void googleCallback_missingOauthStateCookie_returns401AndExpiresBindingCookie() {
+  void googleCallback_missingOauthStateCookie_returns401WithoutClearingBindingCookie() {
     var callbackResult =
         publicClient
             .get()
@@ -121,18 +123,14 @@ final class ServerAuthFlowTest {
     var body = new String(callbackResult.getResponseBodyContent(), StandardCharsets.UTF_8);
 
     assertThat(callbackResult.getStatus().value()).isEqualTo(401);
-    assertThat(callbackResult.getResponseHeaders().get(HttpHeaders.SET_COOKIE))
-        .anySatisfy(cookie ->
-            assertThat(cookie)
-                .contains("tayt_oauth_state=")
-                .contains("Max-Age=0")
-                .contains("Path=/api/auth/callback/google"));
+    assertThat(callbackResult.getResponseHeaders().get(HttpHeaders.SET_COOKIE)).isNullOrEmpty();
     contractValidator.assertValidResponse(
         "GET",
         "/api/auth/callback/google",
         401,
         formatContentType(callbackResult.getResponseHeaders().getContentType()),
-        body);
+        body,
+        OpenApiContractValidator.headerMap(callbackResult.getResponseHeaders().headerSet()));
   }
 
   private HandshakeCookies initiateLoginAndCaptureHandshake() {
@@ -152,6 +150,13 @@ final class ServerAuthFlowTest {
         .contains("Path=/api/auth/callback/google")
         .contains("HttpOnly")
         .contains("SameSite=Lax");
+    contractValidator.assertValidResponse(
+        "GET",
+        "/api/auth/login/google",
+        302,
+        formatContentType(loginResult.getResponseHeaders().getContentType()),
+        new String(loginResult.getResponseBodyContent(), StandardCharsets.UTF_8),
+        OpenApiContractValidator.headerMap(loginResult.getResponseHeaders().headerSet()));
     return new HandshakeCookies(
         requireNonNull(params.getFirst("state")), setCookie.split(";", 2)[0]);
   }
@@ -175,6 +180,13 @@ final class ServerAuthFlowTest {
                 .contains("tayt_oauth_state=")
                 .contains("Max-Age=0")
                 .contains("Path=/api/auth/callback/google"));
+    contractValidator.assertValidResponse(
+        "GET",
+        "/api/auth/callback/google",
+        302,
+        formatContentType(callbackResult.getResponseHeaders().getContentType()),
+        new String(callbackResult.getResponseBodyContent(), StandardCharsets.UTF_8),
+        OpenApiContractValidator.headerMap(callbackResult.getResponseHeaders().headerSet()));
     var sessionCookie =
         setCookies.stream()
             .filter(cookie -> cookie.startsWith("tayt_session="))
@@ -205,7 +217,8 @@ final class ServerAuthFlowTest {
         "/api/auth/session",
         200,
         formatContentType(sessionResult.getResponseHeaders().getContentType()),
-        sessionBody);
+        sessionBody,
+        OpenApiContractValidator.headerMap(sessionResult.getResponseHeaders().headerSet()));
   }
 
   private void logoutAndAssertSignedOut(String cookiePair) {
@@ -219,6 +232,13 @@ final class ServerAuthFlowTest {
             .expectBody()
             .returnResult();
     assertThat(logoutResult.getStatus().value()).isEqualTo(204);
+    contractValidator.assertValidResponse(
+        "POST",
+        "/api/auth/logout",
+        204,
+        formatContentType(logoutResult.getResponseHeaders().getContentType()),
+        new String(logoutResult.getResponseBodyContent(), StandardCharsets.UTF_8),
+        OpenApiContractValidator.headerMap(logoutResult.getResponseHeaders().headerSet()));
 
     var afterLogout =
         publicClient
@@ -246,9 +266,10 @@ final class ServerAuthFlowTest {
   private void stubHandshakeRepositories(
       EntityId providerId, Map<String, OauthAuthorizationRequestRecord> handshakes) {
     var issuer = oidcStub.issuerUri().toString();
-    when(adminAuthRepository.syncProviderIssuerUri("google", issuer))
+    when(adminAuthRepository.resolveEnabledProviderForIssuer("google", issuer))
         .thenReturn(
-            Optional.of(new OauthProviderRecord(providerId, "google", issuer, "Google", true)));
+            new OauthProviderResolution.Resolved(
+                new OauthProviderRecord(providerId, "google", issuer, "Google", true)));
     doAnswer(
             invocation -> {
               var key =
@@ -284,7 +305,7 @@ final class ServerAuthFlowTest {
           sessions.put(
               req.sessionTokenHashBase64Url(),
               new UserSessionRecord(userId, req.createdAt(), req.sessionExpiresAt()));
-          return userId;
+          return new OidcProvisionOutcome.Provisioned(userId);
         });
     when(adminAuthRepository.findActiveSession(any(), any()))
         .thenAnswer(invocation -> {

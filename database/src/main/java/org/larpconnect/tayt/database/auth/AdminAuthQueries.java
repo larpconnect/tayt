@@ -24,16 +24,30 @@ final class AdminAuthQueries {
       FROM tayt_admin.oauth_providers
       WHERE provider_key = :providerKey AND enabled = TRUE
       """;
-  static final String UPDATE_PROVIDER_ISSUER_URI_SQL =
+  static final String UPDATE_UNBOUND_PROVIDER_ISSUER_URI_SQL =
       """
-      UPDATE tayt_admin.oauth_providers
+      UPDATE tayt_admin.oauth_providers p
       SET issuer_uri = :issuerUri
-      WHERE id = :id AND enabled = TRUE
+      WHERE p.id = :id
+        AND p.enabled = TRUE
+        AND NOT EXISTS (
+            SELECT 1 FROM tayt_admin.oauth_identities i WHERE i.provider_id = p.id
+        )
+        AND NOT EXISTS (
+            SELECT 1 FROM tayt_admin.oauth_authorization_requests r WHERE r.provider_id = p.id
+        )
       """;
   static final String PRUNE_EXPIRED_AUTH_REQUESTS_SQL =
       """
       DELETE FROM tayt_admin.oauth_authorization_requests
-      WHERE expires_at <= :cutoff
+      WHERE state_hash IN (
+          SELECT state_hash
+          FROM tayt_admin.oauth_authorization_requests
+          WHERE expires_at <= :cutoff
+          ORDER BY expires_at
+          LIMIT :batchSize
+          FOR UPDATE SKIP LOCKED
+      )
       """;
   static final String INSERT_AUTH_REQUEST_SQL =
       """
@@ -71,12 +85,12 @@ final class AdminAuthQueries {
       FROM tayt_admin.oauth_identities
       WHERE provider_id = :providerId AND subject = :subject
       """;
-  static final String FIND_VERIFIED_EMAIL_USER_ID_SQL =
+  static final String EXISTS_USER_EMAIL_SQL =
       """
-      SELECT e.user_id
-      FROM tayt_user.user_emails e
-      JOIN tayt_user.user_email_verifications v ON v.user_email_id = e.id
-      WHERE e.email = :email
+      SELECT 1
+      FROM tayt_user.user_emails
+      WHERE email = :email
+      LIMIT 1
       """;
   static final String INSERT_USER_SQL =
       """
@@ -111,7 +125,14 @@ final class AdminAuthQueries {
   static final String PRUNE_EXPIRED_SESSIONS_SQL =
       """
       DELETE FROM tayt_admin.user_sessions
-      WHERE expires_at <= :now
+      WHERE token_hash IN (
+          SELECT token_hash
+          FROM tayt_admin.user_sessions
+          WHERE expires_at <= :now
+          ORDER BY expires_at
+          LIMIT :batchSize
+          FOR UPDATE SKIP LOCKED
+      )
       """;
   static final String INSERT_USER_SESSION_SQL =
       """
@@ -148,18 +169,19 @@ final class AdminAuthQueries {
         .optional();
   }
 
-  int updateProviderIssuerUri(EntityId providerId, String issuerUri) {
+  int updateUnboundProviderIssuerUri(EntityId providerId, String issuerUri) {
     return adminJdbcClient
-        .sql(UPDATE_PROVIDER_ISSUER_URI_SQL)
+        .sql(UPDATE_UNBOUND_PROVIDER_ISSUER_URI_SQL)
         .param("id", providerId.value())
         .param("issuerUri", issuerUri)
         .update();
   }
 
-  int pruneExpiredAuthorizationRequests(Instant cutoff) {
+  int pruneExpiredAuthorizationRequests(Instant cutoff, int batchSize) {
     return adminJdbcClient
         .sql(PRUNE_EXPIRED_AUTH_REQUESTS_SQL)
         .param("cutoff", AuthDatabaseSupport.toUtcOffsetDateTime(cutoff))
+        .param("batchSize", batchSize)
         .update();
   }
 
@@ -205,12 +227,13 @@ final class AdminAuthQueries {
         .optional();
   }
 
-  Optional<UserId> findVerifiedEmailUserId(String normalizedEmail) {
+  boolean existsUserEmail(String normalizedEmail) {
     return adminJdbcClient
-        .sql(FIND_VERIFIED_EMAIL_USER_ID_SQL)
+        .sql(EXISTS_USER_EMAIL_SQL)
         .param("email", normalizedEmail)
-        .query(AdminAuthQueries::mapUserIdRow)
-        .optional();
+        .query(Integer.class)
+        .optional()
+        .isPresent();
   }
 
   void insertUser(UserId userId, PublicUserId publicUserId, Instant createdAt) {
@@ -269,10 +292,11 @@ final class AdminAuthQueries {
         .update();
   }
 
-  int pruneExpiredSessions(Instant now) {
+  int pruneExpiredSessions(Instant now, int batchSize) {
     return adminJdbcClient
         .sql(PRUNE_EXPIRED_SESSIONS_SQL)
         .param("now", AuthDatabaseSupport.toUtcOffsetDateTime(now))
+        .param("batchSize", batchSize)
         .update();
   }
 

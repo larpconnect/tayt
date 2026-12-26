@@ -1,9 +1,9 @@
 package org.larpconnect.tayt.test.openapi;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
+import static com.google.common.collect.ImmutableMap.toImmutableMap;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.google.common.base.Splitter;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
@@ -15,10 +15,15 @@ import com.networknt.schema.SchemaRegistry;
 import com.networknt.schema.dialect.Dialects;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.Collection;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.StreamSupport;
 import org.jspecify.annotations.Nullable;
+import org.larpconnect.tayt.test.openapi.OpenApiHeaderValidator.HeaderRule;
+import org.larpconnect.tayt.test.openapi.OpenApiHeaderValidator.ResolvedNode;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.StreamReadFeature;
 import tools.jackson.databind.JsonNode;
@@ -36,15 +41,15 @@ public final class OpenApiContractValidator {
 
   private final ImmutableSet<OpenApiRoute> declaredRoutes;
   private final ImmutableMap<OpenApiRoute, ImmutableSet<String>> declaredStatusCodes;
-  private final ImmutableMap<ResponseKey, ImmutableMap<String, Schema>> responseSchemas;
+  private final ImmutableMap<ResponseKey, ResponseSpec> responseSpecs;
 
   private OpenApiContractValidator(
       ImmutableSet<OpenApiRoute> declaredRoutes,
       ImmutableMap<OpenApiRoute, ImmutableSet<String>> declaredStatusCodes,
-      ImmutableMap<ResponseKey, ImmutableMap<String, Schema>> responseSchemas) {
+      ImmutableMap<ResponseKey, ResponseSpec> responseSpecs) {
     this.declaredRoutes = declaredRoutes;
     this.declaredStatusCodes = declaredStatusCodes;
-    this.responseSchemas = responseSchemas;
+    this.responseSpecs = responseSpecs;
   }
 
   /** Loads the validator using {@link #DEFAULT_SPEC_RESOURCE} from the classpath. */
@@ -72,42 +77,59 @@ public final class OpenApiContractValidator {
   }
 
   /**
-   * Validates an HTTP response against the loaded specification and returns any violation messages.
+   * Validates an HTTP response status, media type, and body against the loaded specification and
+   * returns any violation messages.
    */
   public ImmutableList<String> validateResponse(
       String method, String path, int statusCode, @Nullable String contentType, String body) {
-    var route = new OpenApiRoute(method.toUpperCase(Locale.ROOT), stripQuery(path));
-    var statusCodes = declaredStatusCodes.get(route);
-    if (statusCodes == null) {
-      return ImmutableList.of("Undocumented route: " + route.format());
-    }
-    var statusKey = String.valueOf(statusCode);
-    if (!statusCodes.contains(statusKey)) {
-      return ImmutableList.of(
-          "Undeclared status "
-              + statusKey
-              + " for "
-              + route.format()
-              + "; expected "
-              + statusCodes);
-    }
-    var mediaSchemas = responseSchemas.get(new ResponseKey(route, statusKey));
-    if (mediaSchemas == null || mediaSchemas.isEmpty()) {
-      return ImmutableList.of(
-          "No response content schemas declared for " + route.format() + " " + statusKey);
-    }
-    return validateMediaTypeAndBody(route, statusKey, mediaSchemas, contentType, body);
+    return validateResponseInternal(method, path, statusCode, contentType, body, null);
+  }
+
+  /**
+   * Validates an HTTP response status, media type, body, and declared response headers against the
+   * loaded specification and returns any violation messages.
+   */
+  public ImmutableList<String> validateResponse(
+      String method,
+      String path,
+      int statusCode,
+      @Nullable String contentType,
+      String body,
+      Map<String, ? extends Collection<String>> responseHeaders) {
+    return validateResponseInternal(method, path, statusCode, contentType, body, responseHeaders);
   }
 
   /** Asserts that an HTTP response conforms strictly to the loaded OpenAPI 3.1 specification. */
   public void assertValidResponse(
       String method, String path, int statusCode, @Nullable String contentType, String body) {
     var violations = validateResponse(method, path, statusCode, contentType, body);
-    assertThat(violations)
-        .withFailMessage(
-            "OpenAPI contract violation(s) for %s %s (%d): %s",
-            method, path, statusCode, violations)
-        .isEmpty();
+    assertNoViolations(method, path, statusCode, violations);
+  }
+
+  /**
+   * Asserts that an HTTP response body and declared response headers conform strictly to the loaded
+   * OpenAPI 3.1 specification.
+   */
+  public void assertValidResponse(
+      String method,
+      String path,
+      int statusCode,
+      @Nullable String contentType,
+      String body,
+      Map<String, ? extends Collection<String>> responseHeaders) {
+    var violations = validateResponse(method, path, statusCode, contentType, body, responseHeaders);
+    assertNoViolations(method, path, statusCode, violations);
+  }
+
+  /**
+   * Copies an iterable of HTTP header entries (such as Spring's {@code HttpHeaders.headerSet()})
+   * into an immutable map of header names to immutable value lists.
+   */
+  public static ImmutableMap<String, ImmutableList<String>> headerMap(
+      Iterable<Map.Entry<String, List<String>>> entries) {
+    return StreamSupport.stream(entries.spliterator(), false)
+        .collect(
+            toImmutableMap(Map.Entry::getKey, entry -> ImmutableList.copyOf(entry.getValue())));
   }
 
   /**
@@ -169,9 +191,78 @@ public final class OpenApiContractValidator {
     assertThat(fieldNode.asString()).isEqualTo(expectedValue);
   }
 
+  private ImmutableList<String> validateResponseInternal(
+      String method,
+      String path,
+      int statusCode,
+      @Nullable String contentType,
+      String body,
+      @Nullable Map<String, ? extends Collection<String>> responseHeaders) {
+    var route = new OpenApiRoute(method.toUpperCase(Locale.ROOT), stripQuery(path));
+    var statusCodes = declaredStatusCodes.get(route);
+    if (statusCodes == null) {
+      return ImmutableList.of("Undocumented route: " + route.format());
+    }
+    var statusKey = String.valueOf(statusCode);
+    if (!statusCodes.contains(statusKey)) {
+      return ImmutableList.of(
+          "Undeclared status "
+              + statusKey
+              + " for "
+              + route.format()
+              + "; expected "
+              + statusCodes);
+    }
+    var spec = responseSpecs.get(new ResponseKey(route, statusKey));
+    if (spec == null) {
+      return ImmutableList.of(
+          "No response definition declared for " + route.format() + " " + statusKey);
+    }
+    var violations = ImmutableList.<String>builder();
+    violations.addAll(validateResponsePayload(route, statusKey, spec, contentType, body));
+    if (responseHeaders != null) {
+      violations.addAll(
+          OpenApiHeaderValidator.validateHeaders(
+              route, statusKey, spec.headerRules(), responseHeaders, JSON_MAPPER));
+    }
+    return violations.build();
+  }
+
+  private ImmutableList<String> validateResponsePayload(
+      OpenApiRoute route,
+      String statusKey,
+      ResponseSpec spec,
+      @Nullable String contentType,
+      String body) {
+    if (!spec.declaresContent()) {
+      return body.isEmpty()
+          ? ImmutableList.of()
+          : ImmutableList.of(
+              "Header-only response "
+                  + route.format()
+                  + " "
+                  + statusKey
+                  + " must have an empty body");
+    }
+    if (spec.mediaSchemas().isEmpty()) {
+      return ImmutableList.of(
+          "No response content schemas declared for " + route.format() + " " + statusKey);
+    }
+    return validateMediaTypeAndBody(route, statusKey, spec.mediaSchemas(), contentType, body);
+  }
+
+  private static void assertNoViolations(
+      String method, String path, int statusCode, ImmutableList<String> violations) {
+    assertThat(violations)
+        .withFailMessage(
+            "OpenAPI contract violation(s) for %s %s (%d): %s",
+            method, path, statusCode, violations)
+        .isEmpty();
+  }
+
   private static OpenApiContractValidator create(ParsedSpec parsedSpec) {
     return new OpenApiContractValidator(
-        parsedSpec.routes(), parsedSpec.statusCodes(), parsedSpec.responseSchemas());
+        parsedSpec.routes(), parsedSpec.statusCodes(), parsedSpec.responseSpecs());
   }
 
   private static JsonMapper createJsonMapper() {
@@ -262,16 +353,15 @@ public final class OpenApiContractValidator {
   private static ParsedSpec parseSpec(JsonNode root, SchemaRegistry schemaRegistry) {
     var routesBuilder = ImmutableSet.<OpenApiRoute>builder();
     var statusCodesBuilder = ImmutableMap.<OpenApiRoute, ImmutableSet<String>>builder();
-    var schemasBuilder = ImmutableMap.<ResponseKey, ImmutableMap<String, Schema>>builder();
+    var specsBuilder = ImmutableMap.<ResponseKey, ResponseSpec>builder();
     for (var pathEntry : root.path("paths").properties()) {
       for (var operation : parsePathItem(pathEntry, root, schemaRegistry)) {
         routesBuilder.add(operation.route());
         statusCodesBuilder.put(operation.route(), operation.statusCodes());
-        schemasBuilder.putAll(operation.responseSchemas());
+        specsBuilder.putAll(operation.responseSpecs());
       }
     }
-    return new ParsedSpec(
-        routesBuilder.build(), statusCodesBuilder.build(), schemasBuilder.build());
+    return new ParsedSpec(routesBuilder.build(), statusCodesBuilder.build(), specsBuilder.build());
   }
 
   private static ImmutableList<ParsedOperation> parsePathItem(
@@ -297,7 +387,7 @@ public final class OpenApiContractValidator {
       SchemaRegistry schemaRegistry) {
     var route = new OpenApiRoute(methodLower.toUpperCase(Locale.ROOT), path);
     var statusCodes = ImmutableSet.<String>builder();
-    var schemas = ImmutableMap.<ResponseKey, ImmutableMap<String, Schema>>builder();
+    var specs = ImmutableMap.<ResponseKey, ResponseSpec>builder();
     for (var responseEntry : responsesNode.properties()) {
       var statusCode = responseEntry.getKey();
       statusCodes.add(statusCode);
@@ -308,35 +398,25 @@ public final class OpenApiContractValidator {
               .append(methodLower)
               .append("responses")
               .append(statusCode);
-      var resolved = resolveResponseRef(responseEntry.getValue(), baseLocation, root);
-      schemas.put(
-          new ResponseKey(route, statusCode), compileMediaSchemas(resolved, schemaRegistry));
+      var resolved =
+          OpenApiHeaderValidator.resolveLocalRef(
+              responseEntry.getValue(), baseLocation, root, SPEC_BASE_IRI, "response");
+      var declaresContent = resolved.node().has("content");
+      var mediaSchemas =
+          declaresContent
+              ? compileMediaSchemas(resolved, schemaRegistry)
+              : ImmutableMap.<String, Schema>of();
+      var headerRules =
+          OpenApiHeaderValidator.compileHeaderRules(resolved, root, SPEC_BASE_IRI, schemaRegistry);
+      specs.put(
+          new ResponseKey(route, statusCode),
+          new ResponseSpec(declaresContent, mediaSchemas, headerRules));
     }
-    return new ParsedOperation(route, statusCodes.build(), schemas.build());
-  }
-
-  private static ResolvedResponse resolveResponseRef(
-      JsonNode responseNode, SchemaLocation defaultLocation, JsonNode root) {
-    if (!responseNode.has("$ref")) {
-      return new ResolvedResponse(responseNode, defaultLocation);
-    }
-    var refPointer = responseNode.path("$ref").asString();
-    if (!refPointer.startsWith("#/")) {
-      throw new IllegalStateException("Unsupported non-local response $ref: " + refPointer);
-    }
-    var current = root;
-    for (var rawSegment : Splitter.on('/').split(refPointer.substring(2))) {
-      var decoded = rawSegment.replace("~1", "/").replace("~0", "~");
-      current = current.path(decoded);
-      if (current.isMissingNode()) {
-        throw new IllegalStateException("Broken local response $ref pointer: " + refPointer);
-      }
-    }
-    return new ResolvedResponse(current, SchemaLocation.of(SPEC_BASE_IRI + refPointer));
+    return new ParsedOperation(route, statusCodes.build(), specs.build());
   }
 
   private static ImmutableMap<String, Schema> compileMediaSchemas(
-      ResolvedResponse resolved, SchemaRegistry schemaRegistry) {
+      ResolvedNode resolved, SchemaRegistry schemaRegistry) {
     var builder = ImmutableMap.<String, Schema>builder();
     for (var mediaEntry : resolved.node().path("content").properties()) {
       if (mediaEntry.getValue().path("schema").isMissingNode()) {
@@ -352,15 +432,18 @@ public final class OpenApiContractValidator {
 
   private record ResponseKey(OpenApiRoute route, String statusCode) {}
 
-  private record ResolvedResponse(JsonNode node, SchemaLocation location) {}
+  private record ResponseSpec(
+      boolean declaresContent,
+      ImmutableMap<String, Schema> mediaSchemas,
+      ImmutableList<HeaderRule> headerRules) {}
 
   private record ParsedOperation(
       OpenApiRoute route,
       ImmutableSet<String> statusCodes,
-      ImmutableMap<ResponseKey, ImmutableMap<String, Schema>> responseSchemas) {}
+      ImmutableMap<ResponseKey, ResponseSpec> responseSpecs) {}
 
   private record ParsedSpec(
       ImmutableSet<OpenApiRoute> routes,
       ImmutableMap<OpenApiRoute, ImmutableSet<String>> statusCodes,
-      ImmutableMap<ResponseKey, ImmutableMap<String, Schema>> responseSchemas) {}
+      ImmutableMap<ResponseKey, ResponseSpec> responseSpecs) {}
 }

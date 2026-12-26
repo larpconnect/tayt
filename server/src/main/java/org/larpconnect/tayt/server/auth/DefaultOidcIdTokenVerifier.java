@@ -3,7 +3,7 @@ package org.larpconnect.tayt.server.auth;
 import static java.util.Objects.requireNonNull;
 
 import com.github.benmanes.caffeine.cache.Cache;
-import com.github.benmanes.caffeine.cache.Caffeine;
+import com.github.benmanes.caffeine.cache.Ticker;
 import com.nimbusds.jose.RemoteKeySourceException;
 import com.nimbusds.jose.jwk.source.JWKSource;
 import com.nimbusds.jose.jwk.source.JWKSourceBuilder;
@@ -13,6 +13,7 @@ import java.io.IOException;
 import java.net.MalformedURLException;
 import java.net.URI;
 import java.time.Clock;
+import java.time.Duration;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -35,10 +36,13 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
 /**
- * Default {@link OidcIdTokenVerifier} lazily constructing cached {@link NimbusJwtDecoder} instances
- * per {@code jwks_uri} using {@code RS256} and a timeout-bounded {@link RestClient} JWKS fetcher.
+ * Default {@link OidcIdTokenVerifier} lazily constructing TTL-bounded cached {@link
+ * NimbusJwtDecoder} instances per {@code jwks_uri} using {@code RS256} and a hardened {@link
+ * RestClient} JWKS fetcher.
  */
 final class DefaultOidcIdTokenVerifier implements OidcIdTokenVerifier {
+  static final Duration DECODER_CACHE_TTL = Duration.ofHours(1);
+
   private static final long MAX_DECODER_CACHE_ENTRIES = 16L;
   private static final String AZP_CLAIM = "azp";
   private static final OAuth2Error INVALID_AZP_ERROR =
@@ -65,9 +69,12 @@ final class DefaultOidcIdTokenVerifier implements OidcIdTokenVerifier {
   }
 
   static DefaultOidcIdTokenVerifier create(
-      GoogleOidcSettings settings, RestClient restClient, Clock clock) {
+      GoogleOidcSettings settings, RestClient restClient, Clock clock, Ticker ticker) {
     var retriever = OidcHttpClientFactory.createResourceRetriever(restClient);
-    return createWithCache(settings, retriever, clock, createDecoderCache());
+    var cache =
+        OidcCacheTickers.<URI, JwtDecoder>createCache(
+            DECODER_CACHE_TTL, MAX_DECODER_CACHE_ENTRIES, ticker);
+    return createWithCache(settings, retriever, clock, cache);
   }
 
   private static DefaultOidcIdTokenVerifier createWithCache(
@@ -78,10 +85,6 @@ final class DefaultOidcIdTokenVerifier implements OidcIdTokenVerifier {
     return new DefaultOidcIdTokenVerifier(settings, resourceRetriever, clock, decoders);
   }
 
-  private static Cache<URI, JwtDecoder> createDecoderCache() {
-    return Caffeine.newBuilder().maximumSize(MAX_DECODER_CACHE_ENTRIES).build();
-  }
-
   @Override
   public IdTokenVerificationResult verify(String idToken, URI jwksUri, String expectedNonce) {
     try {
@@ -90,11 +93,11 @@ final class DefaultOidcIdTokenVerifier implements OidcIdTokenVerifier {
       return OidcClaimsValidator.validateAndExtract(jwt, expectedNonce);
     } catch (JwtException | IllegalArgumentException ex) {
       if (isRemoteJwksFailure(ex)) {
-        logger.warn("OIDC JWKS retrieval failed: {}", ex.getMessage());
+        logger.warn("event=auth.oidc.jwks_failed exception={}", ex.getClass().getSimpleName());
         return new IdTokenVerificationResult.Unavailable(
             "OIDC identity verification keys are currently unavailable");
       }
-      logger.warn("OIDC ID token verification failed: {}", ex.getMessage());
+      logger.warn("event=auth.oidc.id_token_rejected exception={}", ex.getClass().getSimpleName());
       return new IdTokenVerificationResult.Rejected("Invalid or unverified OIDC ID token");
     }
   }
@@ -113,10 +116,17 @@ final class DefaultOidcIdTokenVerifier implements OidcIdTokenVerifier {
 
   private JWKSource<SecurityContext> buildJwkSource(URI jwksUri) {
     GoogleOidcSettings.validateAbsoluteHttpUri("jwksUri", jwksUri);
+    if (jwksUri.getRawUserInfo() != null || jwksUri.getRawFragment() != null) {
+      throw new IllegalArgumentException("jwksUri must not contain userInfo or fragment");
+    }
+    if ("https".equalsIgnoreCase(settings.issuerUri().getScheme())
+        && !"https".equalsIgnoreCase(jwksUri.getScheme())) {
+      throw new IllegalArgumentException("jwksUri must use https when issuerUri uses https");
+    }
     try {
       return JWKSourceBuilder.create(jwksUri.toURL(), resourceRetriever).build();
     } catch (MalformedURLException ex) {
-      throw new IllegalArgumentException("Invalid JWKS URI: " + jwksUri, ex);
+      throw new IllegalArgumentException("Invalid JWKS URI", ex);
     }
   }
 

@@ -27,9 +27,7 @@ final class SessionCookieSupportTest {
   void extractSessionToken_missingCookieHeader_returnsNull() {
     var headers = new HttpHeaders();
 
-    var token = httpCookies.extractSessionToken(headers);
-
-    assertThat(token).isNull();
+    assertThat(httpCookies.extractSessionToken(headers)).isNull();
   }
 
   @Test
@@ -37,9 +35,7 @@ final class SessionCookieSupportTest {
     var headers = new HttpHeaders();
     headers.add(HttpHeaders.COOKIE, "other=value; malformed; =emptyname");
 
-    var token = httpCookies.extractSessionToken(headers);
-
-    assertThat(token).isNull();
+    assertThat(httpCookies.extractSessionToken(headers)).isNull();
   }
 
   @Test
@@ -47,20 +43,28 @@ final class SessionCookieSupportTest {
     var headers = new HttpHeaders();
     headers.add(HttpHeaders.COOKIE, "theme=dark; tayt_session=abc123_XYZ; lang=en");
 
-    var token = httpCookies.extractSessionToken(headers);
-
-    assertThat(token).isEqualTo("abc123_XYZ");
+    assertThat(httpCookies.extractSessionToken(headers)).isEqualTo("abc123_XYZ");
   }
 
   @Test
-  void extractSessionToken_multipleCookieHeadersWithQuotedValue_unquotesMatchingValue() {
+  void extractSessionToken_duplicateSameNameInSingleOrMultipleHeaders_returnsNull() {
+    var singleHeader = new HttpHeaders();
+    singleHeader.add(HttpHeaders.COOKIE, "tayt_session=attacker; tayt_session=victim");
+    var multiHeader = new HttpHeaders();
+    multiHeader.add(HttpHeaders.COOKIE, "tayt_session=first");
+    multiHeader.add(HttpHeaders.COOKIE, "tayt_session=second");
+
+    assertThat(httpCookies.extractSessionToken(singleHeader)).isNull();
+    assertThat(httpCookies.extractSessionToken(multiHeader)).isNull();
+  }
+
+  @Test
+  void extractSessionToken_httpsWithQuotedPrefixedCookie_unquotesMatchingValue() {
     var headers = new HttpHeaders();
     headers.add(HttpHeaders.COOKIE, "theme=dark");
-    headers.add(HttpHeaders.COOKIE, "custom_sid=\"quoted-token\"");
+    headers.add(HttpHeaders.COOKIE, "__Host-custom_sid=\"quoted-token\"");
 
-    var token = httpsCookies.extractSessionToken(headers);
-
-    assertThat(token).isEqualTo("quoted-token");
+    assertThat(httpsCookies.extractSessionToken(headers)).isEqualTo("quoted-token");
   }
 
   @Test
@@ -68,9 +72,7 @@ final class SessionCookieSupportTest {
     var headers = new HttpHeaders();
     headers.add(HttpHeaders.COOKIE, "tayt_session=");
 
-    var token = httpCookies.extractSessionToken(headers);
-
-    assertThat(token).isEmpty();
+    assertThat(httpCookies.extractSessionToken(headers)).isEmpty();
   }
 
   @Test
@@ -78,28 +80,20 @@ final class SessionCookieSupportTest {
     var headers = new HttpHeaders();
     headers.add(HttpHeaders.COOKIE, "tayt_session=\"unclosed");
 
-    var token = httpCookies.extractSessionToken(headers);
-
-    assertThat(token).isEqualTo("\"unclosed");
+    assertThat(httpCookies.extractSessionToken(headers)).isEqualTo("\"unclosed");
   }
 
   @Test
   void extractOauthStateToken_missingCookieHeader_returnsNull() {
-    var headers = new HttpHeaders();
-
-    var token = httpCookies.extractOauthStateToken(headers);
-
-    assertThat(token).isNull();
+    assertThat(httpCookies.extractOauthStateToken(new HttpHeaders())).isNull();
   }
 
   @Test
-  void extractOauthStateToken_matchingCookie_extractsConfiguredNameValue() {
+  void extractOauthStateToken_matchingPrefixedCookie_extractsConfiguredNameValue() {
     var headers = new HttpHeaders();
-    headers.add(HttpHeaders.COOKIE, "tayt_session=sid; custom_oauth_state=bind-xyz");
+    headers.add(HttpHeaders.COOKIE, "tayt_session=sid; __Secure-custom_oauth_state=bind-xyz");
 
-    var token = httpsCookies.extractOauthStateToken(headers);
-
-    assertThat(token).isEqualTo("bind-xyz");
+    assertThat(httpsCookies.extractOauthStateToken(headers)).isEqualTo("bind-xyz");
   }
 
   @Test
@@ -112,15 +106,16 @@ final class SessionCookieSupportTest {
         .contains("Max-Age=86400")
         .contains("HttpOnly")
         .contains("SameSite=Lax")
-        .doesNotContain("Secure");
+        .doesNotContain("Secure")
+        .doesNotContain("__Host-");
   }
 
   @Test
-  void formatSessionCookie_https_setsHttpOnlySameSiteLaxAndSecure() {
+  void formatSessionCookie_https_setsHostPrefixAndSecure() {
     var cookie = httpsCookies.formatSessionCookie("raw-token-2", Duration.ofMinutes(30));
 
     assertThat(cookie)
-        .contains("custom_sid=raw-token-2")
+        .contains("__Host-custom_sid=raw-token-2")
         .contains("Path=/")
         .contains("Max-Age=1800")
         .contains("HttpOnly")
@@ -129,80 +124,52 @@ final class SessionCookieSupportTest {
   }
 
   @Test
-  void formatClearSessionCookie_http_expiresCookieImmediatelyWithoutSecure() {
-    var cookie = httpCookies.formatClearSessionCookie();
-
-    assertThat(cookie)
-        .contains("tayt_session=")
-        .contains("Path=/")
-        .contains("Max-Age=0")
-        .contains("HttpOnly")
-        .contains("SameSite=Lax")
+  void formatClearSessionCookie_httpAndHttps_expireWithExpectedPrefixes() {
+    assertThat(httpCookies.formatClearSessionCookie())
+        .contains("tayt_session=", "Path=/", "Max-Age=0", "HttpOnly", "SameSite=Lax")
         .doesNotContain("Secure");
+    assertThat(httpsCookies.formatClearSessionCookie())
+        .contains(
+            "__Host-custom_sid=", "Path=/", "Max-Age=0", "HttpOnly", "SameSite=Lax", "Secure");
   }
 
   @Test
-  void formatClearSessionCookie_https_expiresCookieImmediatelyWithSecure() {
-    var cookie = httpsCookies.formatClearSessionCookie();
-
-    assertThat(cookie)
-        .contains("custom_sid=")
-        .contains("Path=/")
-        .contains("Max-Age=0")
-        .contains("HttpOnly")
-        .contains("SameSite=Lax")
-        .contains("Secure");
-  }
-
-  @Test
-  void formatOauthStateCookie_http_scopesToCallbackPathWithoutSecure() {
-    var cookie = httpCookies.formatOauthStateCookie("binding-1", Duration.ofMinutes(10));
-
-    assertThat(cookie)
-        .contains("tayt_oauth_state=binding-1")
-        .contains("Path=/api/auth/callback/google")
-        .contains("Max-Age=600")
-        .contains("HttpOnly")
-        .contains("SameSite=Lax")
+  void formatOauthStateCookie_httpAndHttps_scopeToCallbackPathWithExpectedPrefixes() {
+    assertThat(httpCookies.formatOauthStateCookie("binding-1", Duration.ofMinutes(10)))
+        .contains(
+            "tayt_oauth_state=binding-1",
+            "Path=/api/auth/callback/google",
+            "Max-Age=600",
+            "HttpOnly",
+            "SameSite=Lax")
         .doesNotContain("Secure");
+    assertThat(httpsCookies.formatOauthStateCookie("binding-2", Duration.ofMinutes(5)))
+        .contains(
+            "__Secure-custom_oauth_state=binding-2",
+            "Path=/api/auth/callback/google",
+            "Max-Age=300",
+            "HttpOnly",
+            "SameSite=Lax",
+            "Secure");
   }
 
   @Test
-  void formatOauthStateCookie_https_scopesToCallbackPathWithSecure() {
-    var cookie = httpsCookies.formatOauthStateCookie("binding-2", Duration.ofMinutes(5));
-
-    assertThat(cookie)
-        .contains("custom_oauth_state=binding-2")
-        .contains("Path=/api/auth/callback/google")
-        .contains("Max-Age=300")
-        .contains("HttpOnly")
-        .contains("SameSite=Lax")
-        .contains("Secure");
-  }
-
-  @Test
-  void formatClearOauthStateCookie_http_expiresCallbackScopedCookieWithoutSecure() {
-    var cookie = httpCookies.formatClearOauthStateCookie();
-
-    assertThat(cookie)
-        .contains("tayt_oauth_state=")
-        .contains("Path=/api/auth/callback/google")
-        .contains("Max-Age=0")
-        .contains("HttpOnly")
-        .contains("SameSite=Lax")
+  void formatClearOauthStateCookie_httpAndHttps_expireWithExpectedPrefixes() {
+    assertThat(httpCookies.formatClearOauthStateCookie())
+        .contains(
+            "tayt_oauth_state=",
+            "Path=/api/auth/callback/google",
+            "Max-Age=0",
+            "HttpOnly",
+            "SameSite=Lax")
         .doesNotContain("Secure");
-  }
-
-  @Test
-  void formatClearOauthStateCookie_https_expiresCallbackScopedCookieWithSecure() {
-    var cookie = httpsCookies.formatClearOauthStateCookie();
-
-    assertThat(cookie)
-        .contains("custom_oauth_state=")
-        .contains("Path=/api/auth/callback/google")
-        .contains("Max-Age=0")
-        .contains("HttpOnly")
-        .contains("SameSite=Lax")
-        .contains("Secure");
+    assertThat(httpsCookies.formatClearOauthStateCookie())
+        .contains(
+            "__Secure-custom_oauth_state=",
+            "Path=/api/auth/callback/google",
+            "Max-Age=0",
+            "HttpOnly",
+            "SameSite=Lax",
+            "Secure");
   }
 }

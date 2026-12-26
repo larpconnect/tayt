@@ -5,6 +5,8 @@ plugins {
 dependencies {
   implementation(platform(project(":parent")))
   api(project(":common"))
+  compileOnly(libs.errorprone.annotations)
+  implementation(libs.caffeine)
   implementation(libs.hikari)
   api(libs.spring.boot.jdbc)
   api(libs.spring.boot.health)

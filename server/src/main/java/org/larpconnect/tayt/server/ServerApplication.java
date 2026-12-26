@@ -1,5 +1,6 @@
 package org.larpconnect.tayt.server;
 
+import com.google.common.net.InetAddresses;
 import java.nio.file.Path;
 import java.time.Clock;
 import org.larpconnect.tayt.api.ApiModuleConfiguration;
@@ -9,6 +10,7 @@ import org.larpconnect.tayt.common.crypto.OpaqueTokenGenerator;
 import org.larpconnect.tayt.database.DatabaseModuleConfiguration;
 import org.larpconnect.tayt.database.auth.AdminAuthRepository;
 import org.larpconnect.tayt.database.user.UserAccountRepository;
+import org.larpconnect.tayt.server.auth.AuthExpiredRecordCleanupJob;
 import org.larpconnect.tayt.server.auth.DefaultAuthService;
 import org.larpconnect.tayt.server.auth.GoogleOidcClient;
 import org.larpconnect.tayt.server.auth.GoogleOidcSettings;
@@ -22,9 +24,13 @@ import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.resilience.annotation.EnableResilientMethods;
+import org.springframework.scheduling.annotation.EnableScheduling;
 
 /** Spring Boot module composition root and application entry point for the Tayt server. */
 @SpringBootApplication(proxyBeanMethods = false)
+@EnableResilientMethods(proxyTargetClass = false)
+@EnableScheduling
 @Import({ApiModuleConfiguration.class, DatabaseModuleConfiguration.class})
 public final class ServerApplication {
   private final Logger logger = LoggerFactory.getLogger(ServerApplication.class);
@@ -133,12 +139,11 @@ public final class ServerApplication {
    * Registers the lazy {@link OidcDiscoveryClient}.
    *
    * @param settings immutable Google OIDC settings
-   * @param clock UTC clock
    * @return configured {@link OidcDiscoveryClient}
    */
   @Bean
-  public OidcDiscoveryClient oidcDiscoveryClient(GoogleOidcSettings settings, Clock clock) {
-    return OidcDiscoveryClient.create(settings, clock);
+  public OidcDiscoveryClient oidcDiscoveryClient(GoogleOidcSettings settings) {
+    return OidcDiscoveryClient.create(settings);
   }
 
   /**
@@ -190,6 +195,7 @@ public final class ServerApplication {
       UserAccountRepository userAccountRepository,
       OpaqueTokenGenerator opaqueTokenGenerator,
       Clock clock) {
+    logAuthHttpConfigurationWarnings(authHttpSettings);
     return DefaultAuthService.create(
         settings,
         authHttpSettings,
@@ -200,5 +206,36 @@ public final class ServerApplication {
         userAccountRepository,
         opaqueTokenGenerator,
         clock);
+  }
+
+  /**
+   * Registers the bounded background {@link AuthExpiredRecordCleanupJob} pruning expired OAuth
+   * handshake rows and sessions outside request paths.
+   *
+   * @param adminAuthRepository {@code tayt_admin} auth repository
+   * @param clock UTC clock
+   * @return configured {@link AuthExpiredRecordCleanupJob}
+   */
+  @Bean
+  public AuthExpiredRecordCleanupJob authExpiredRecordCleanupJob(
+      AdminAuthRepository adminAuthRepository, Clock clock) {
+    return AuthExpiredRecordCleanupJob.create(adminAuthRepository, clock);
+  }
+
+  void logAuthHttpConfigurationWarnings(AuthHttpSettings authHttpSettings) {
+    var baseUrl = authHttpSettings.publicBaseUrl();
+    if ("http".equalsIgnoreCase(baseUrl.getScheme()) && !isLoopbackHost(baseUrl.getHost())) {
+      logger.warn("event=auth.config.insecure_public_base_url host={}", baseUrl.getHost());
+    }
+  }
+
+  private static boolean isLoopbackHost(String host) {
+    var normalized =
+        host.startsWith("[") && host.endsWith("]") ? host.substring(1, host.length() - 1) : host;
+    if ("localhost".equalsIgnoreCase(normalized)) {
+      return true;
+    }
+    return InetAddresses.isInetAddress(normalized)
+        && InetAddresses.forString(normalized).isLoopbackAddress();
   }
 }

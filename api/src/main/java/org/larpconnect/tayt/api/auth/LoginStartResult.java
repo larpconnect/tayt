@@ -45,8 +45,16 @@ public sealed interface LoginStartResult
 
     @Override
     public String toString() {
+      var redactedUri =
+          authorizationUri.getRawQuery() == null
+              ? authorizationUri.toString()
+              : authorizationUri.getScheme()
+                  + "://"
+                  + authorizationUri.getRawAuthority()
+                  + authorizationUri.getRawPath()
+                  + "?[REDACTED]";
       return "Redirect[authorizationUri="
-          + authorizationUri
+          + redactedUri
           + ", browserBindingToken=[REDACTED], browserBindingTtl="
           + browserBindingTtl
           + "]";

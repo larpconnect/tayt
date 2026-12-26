@@ -3,6 +3,7 @@ package org.larpconnect.tayt.api.auth;
 import com.fasterxml.jackson.annotation.JsonPropertyOrder;
 import com.google.errorprone.annotations.Immutable;
 import java.net.URI;
+import org.larpconnect.tayt.common.text.ControlCharacters;
 
 /**
  * Immutable RFC 9457 {@code application/problem+json} payload matching the closed {@code
@@ -18,22 +19,28 @@ import java.net.URI;
 @Immutable
 @JsonPropertyOrder({"type", "title", "status", "detail", "instance"})
 public record AuthProblemResponse(URI type, String title, int status, String detail, URI instance) {
-  /** Validates RFC 9457 status range and required non-blank OpenAPI fields. */
+  static final int MAX_DETAIL_LENGTH = 1024;
+  private static final int MAX_TYPE_LENGTH = 256;
+  private static final int MAX_TITLE_LENGTH = 128;
+  private static final int MAX_INSTANCE_LENGTH = 256;
+
+  /** Validates RFC 9457 status range, max lengths, and control-character hygiene. */
   public AuthProblemResponse {
     if (status < 400 || status > 599) {
       throw new IllegalArgumentException("Problem status must be between 400 and 599: " + status);
     }
-    if (type.toString().isBlank()) {
-      throw new IllegalArgumentException("Problem type must not be blank");
-    }
-    if (title.isBlank()) {
-      throw new IllegalArgumentException("Problem title must not be blank");
-    }
-    if (detail.isBlank()) {
-      throw new IllegalArgumentException("Problem detail must not be blank");
-    }
-    if (instance.toString().isBlank()) {
-      throw new IllegalArgumentException("Problem instance must not be blank");
+    requireSafeText("Problem type", type.toString(), MAX_TYPE_LENGTH);
+    requireSafeText("Problem title", title, MAX_TITLE_LENGTH);
+    requireSafeText("Problem detail", detail, MAX_DETAIL_LENGTH);
+    requireSafeText("Problem instance", instance.toString(), MAX_INSTANCE_LENGTH);
+  }
+
+  private static void requireSafeText(String label, String value, int maxLength) {
+    if (value.isBlank()
+        || value.length() > maxLength
+        || ControlCharacters.containsControlChar(value)) {
+      throw new IllegalArgumentException(
+          label + " must be non-blank, at most " + maxLength + " chars, without control chars");
     }
   }
 }

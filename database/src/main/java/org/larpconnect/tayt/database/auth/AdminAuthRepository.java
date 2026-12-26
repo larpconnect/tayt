@@ -3,7 +3,6 @@ package org.larpconnect.tayt.database.auth;
 import java.time.Instant;
 import java.util.Optional;
 import org.larpconnect.tayt.common.id.EntityId;
-import org.larpconnect.tayt.common.id.UserId;
 import org.larpconnect.tayt.common.id.UuidGenerator;
 import org.larpconnect.tayt.database.tx.AdminTransactionRunner;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -32,27 +31,21 @@ public interface AdminAuthRepository {
   }
 
   /**
-   * Finds an enabled OIDC provider row by normalized lowercase {@code providerKey}.
+   * Resolves an enabled OIDC provider against {@code expectedIssuerUri}, performing a one-time
+   * guarded update only when zero identities and zero authorization requests exist for that
+   * provider.
    *
    * @param providerKey provider lookup key (for example, {@code google})
-   * @return matching enabled {@link OauthProviderRecord}, or empty when absent or disabled
+   * @param expectedIssuerUri configured OIDC issuer URI
+   * @return {@link OauthProviderResolution.Resolved}, {@link OauthProviderResolution.Unavailable},
+   *     or {@link OauthProviderResolution.IssuerMismatch}
    */
-  Optional<OauthProviderRecord> findEnabledProviderByKey(String providerKey);
-
-  /**
-   * Synchronizes {@code issuer_uri} for an enabled provider if it differs from {@code issuerUri}
-   * and returns the resulting enabled {@link OauthProviderRecord}.
-   *
-   * @param providerKey provider lookup key (for example, {@code google})
-   * @param issuerUri target OIDC issuer URI
-   * @return synchronized enabled {@link OauthProviderRecord}, or empty when absent or disabled
-   */
-  Optional<OauthProviderRecord> syncProviderIssuerUri(String providerKey, String issuerUri);
+  OauthProviderResolution resolveEnabledProviderForIssuer(
+      String providerKey, String expectedIssuerUri);
 
   /**
    * Persists a single-use OIDC authorization request keyed by its 32-byte SHA-256 {@code stateHash}
-   * and bound to a 32-byte SHA-256 {@code browserBindingHash}, opportunistically pruning expired
-   * handshake rows.
+   * and bound to a 32-byte SHA-256 {@code browserBindingHash}.
    *
    * @param stateHash 32-byte SHA-256 digest of the opaque {@code state} parameter
    * @param browserBindingHash 32-byte SHA-256 digest of the opaque browser-binding cookie token
@@ -88,15 +81,35 @@ public interface AdminAuthRepository {
       byte[] stateHash, byte[] browserBindingHash, Instant now);
 
   /**
-   * Resolves an existing OIDC identity, links an existing verified email account, or provisions a
-   * brand-new 3NF-5NF User across {@code tayt_user.*} and {@code tayt_admin.*}, opportunistically
-   * prunes expired sessions, and creates the hashed browser session in a single atomic transaction
-   * (TX 2), retrying once in a fresh transaction on a concurrent first-login duplicate-key race.
+   * Resolves an existing OIDC identity strictly by {@code (provider_id, subject)} or provisions a
+   * brand-new 3NF-5NF User across {@code tayt_user.*} and {@code tayt_admin.*} and creates the
+   * hashed browser session in a single atomic transaction (TX 2), rejecting unseen subjects whose
+   * email is already registered without linking accounts.
    *
    * @param request verified OIDC claims and session metadata
-   * @return internal UUIDv7 {@link UserId} of the resolved or newly provisioned User
+   * @return {@link OidcProvisionOutcome.Provisioned} or {@link
+   *     OidcProvisionOutcome.EmailAlreadyRegistered}
    */
-  UserId provisionOrResolveOidcUserAndCreateSession(OidcProvisionRequest request);
+  OidcProvisionOutcome provisionOrResolveOidcUserAndCreateSession(OidcProvisionRequest request);
+
+  /**
+   * Deletes up to {@code batchSize} expired OIDC authorization request rows whose {@code expires_at
+   * <= cutoff}.
+   *
+   * @param cutoff expiry cutoff timestamp
+   * @param batchSize strictly positive maximum rows to delete in one batch
+   * @return number of deleted rows
+   */
+  int pruneExpiredAuthorizationRequests(Instant cutoff, int batchSize);
+
+  /**
+   * Deletes up to {@code batchSize} expired user session rows whose {@code expires_at <= now}.
+   *
+   * @param now expiry cutoff timestamp
+   * @param batchSize strictly positive maximum rows to delete in one batch
+   * @return number of deleted rows
+   */
+  int pruneExpiredSessions(Instant now, int batchSize);
 
   /**
    * Finds a non-expired session by its 32-byte SHA-256 {@code tokenHash}.

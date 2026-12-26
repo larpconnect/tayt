@@ -1,5 +1,6 @@
 package org.larpconnect.tayt.server.auth;
 
+import com.github.benmanes.caffeine.cache.Ticker;
 import com.google.common.base.Splitter;
 import com.nimbusds.jose.JOSEException;
 import com.nimbusds.jose.JWSAlgorithm;
@@ -25,9 +26,17 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
+import org.springframework.web.client.RestClient;
 
 final class OidcTestServerSupport {
   private OidcTestServerSupport() {}
+
+  static RestClient createLoopbackRestClient(Duration connectTimeout, Duration readTimeout) {
+    return OidcHttpClientFactory.createRestClient(
+        connectTimeout, readTimeout, false, OidcHttpClientFactory.DEFAULT_MAX_RESPONSE_BYTES);
+  }
 
   static RSAKey generateRsaKey(String keyId) throws NoSuchAlgorithmException {
     var generator = KeyPairGenerator.getInstance("RSA");
@@ -81,15 +90,25 @@ final class OidcTestServerSupport {
     return result;
   }
 
-  static final class MutableClock extends Clock {
-    private Instant current;
+  static final class MutableClock extends Clock implements Ticker {
+    private final AtomicReference<Instant> current;
+    private final AtomicLong elapsedNanos = new AtomicLong();
 
     MutableClock(Instant initial) {
-      this.current = initial;
+      this.current = new AtomicReference<>(initial);
     }
 
     void advance(Duration delta) {
-      current = current.plus(delta);
+      if (delta.isNegative()) {
+        throw new IllegalArgumentException("delta must not be negative: " + delta);
+      }
+      current.updateAndGet(instant -> instant.plus(delta));
+      elapsedNanos.addAndGet(delta.toNanos());
+    }
+
+    @Override
+    public long read() {
+      return elapsedNanos.get();
     }
 
     @Override
@@ -104,7 +123,7 @@ final class OidcTestServerSupport {
 
     @Override
     public Instant instant() {
-      return current;
+      return current.get();
     }
   }
 }

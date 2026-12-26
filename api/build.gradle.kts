@@ -9,6 +9,7 @@ dependencies {
   api(libs.spring.boot.health)
   implementation(libs.jackson.databind)
   api(libs.jspecify)
+  compileOnlyApi(libs.jakarta.servlet.api)
   testImplementation(project(":test"))
   testImplementation(libs.spring.boot.starter.webmvc.test)
   testImplementation(libs.spring.boot.resttestclient)

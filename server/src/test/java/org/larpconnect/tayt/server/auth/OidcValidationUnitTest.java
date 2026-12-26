@@ -89,6 +89,27 @@ final class OidcValidationUnitTest {
   }
 
   @Test
+  void discoveryValidateDocument_endpointWithUserInfoOrFragment_fails() {
+    var userInfoDoc =
+        new DefaultOidcDiscoveryClient.OidcDiscoveryDocument(
+            "https://accounts.google.com",
+            "https://user@accounts.google.com/o/oauth2/v2/auth",
+            "https://oauth2.googleapis.com/token",
+            "https://www.googleapis.com/oauth2/v3/certs");
+    var fragmentDoc =
+        new DefaultOidcDiscoveryClient.OidcDiscoveryDocument(
+            "https://accounts.google.com",
+            "https://accounts.google.com/o/oauth2/v2/auth#frag",
+            "https://oauth2.googleapis.com/token",
+            "https://www.googleapis.com/oauth2/v3/certs");
+
+    assertThat(DefaultOidcDiscoveryClient.validateDocument(HTTPS_ISSUER, userInfoDoc))
+        .isInstanceOf(OidcDiscoveryResult.Failed.class);
+    assertThat(DefaultOidcDiscoveryClient.validateDocument(HTTPS_ISSUER, fragmentDoc))
+        .isInstanceOf(OidcDiscoveryResult.Failed.class);
+  }
+
+  @Test
   void isRemoteJwksFailure_identifiesRemoteKeySourceAndNetworkErrorsOnly() {
     assertThat(
             DefaultOidcIdTokenVerifier.isRemoteJwksFailure(

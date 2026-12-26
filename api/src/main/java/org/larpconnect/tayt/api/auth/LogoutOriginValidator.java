@@ -7,6 +7,8 @@ import java.util.Optional;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Pure origin-protection evaluator for {@code POST /api/auth/logout}.
@@ -29,6 +31,7 @@ final class LogoutOriginValidator {
   private static final String ORIGIN_MISMATCH_DETAIL =
       "Logout request Origin header does not match the configured public origin.";
 
+  private final Logger logger = LoggerFactory.getLogger(LogoutOriginValidator.class);
   private final String expectedOrigin;
 
   private LogoutOriginValidator(String expectedOrigin) {
@@ -49,9 +52,11 @@ final class LogoutOriginValidator {
       Supplier<T> onAllowed,
       Function<String, T> onRejected) {
     if (isDisallowedFetchSite(secFetchSiteHeader)) {
+      logger.warn("event=auth.logout.rejected reason=disallowed_fetch_site");
       return onRejected.apply(DISALLOWED_FETCH_SITE_DETAIL);
     }
     if (originHeader != null && !matchesExpectedOrigin(originHeader)) {
+      logger.warn("event=auth.logout.rejected reason=origin_mismatch");
       return onRejected.apply(ORIGIN_MISMATCH_DETAIL);
     }
     return onAllowed.get();

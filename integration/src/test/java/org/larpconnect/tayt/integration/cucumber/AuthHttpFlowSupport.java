@@ -9,6 +9,7 @@ import com.google.errorprone.annotations.Immutable;
 import java.net.URI;
 import java.util.Locale;
 import org.jspecify.annotations.Nullable;
+import org.larpconnect.tayt.test.openapi.OpenApiContractValidator;
 
 final class AuthHttpFlowSupport {
 
@@ -17,6 +18,8 @@ final class AuthHttpFlowSupport {
   static final String OAUTH_STATE_COOKIE_NAME = "tayt_oauth_state";
   static final String SESSION_COOKIE_NAME = ComposeAuthBrowserSupport.SESSION_COOKIE_NAME;
 
+  private static final OpenApiContractValidator CONTRACT_VALIDATOR =
+      OpenApiContractValidator.fromDefaultClasspath();
   private static final Splitter COOKIE_ATTR_SPLITTER =
       Splitter.on(';').trimResults().omitEmptyStrings();
 
@@ -25,10 +28,13 @@ final class AuthHttpFlowSupport {
   static InitiatedOidcCallback initiateLoginAndAuthorize(ServingStackFixture fixture) {
     var loginResponse = fixture.sendRequest("GET", LOGIN_PATH);
     assertThat(loginResponse.statusCode()).as("GET %s status", LOGIN_PATH).isEqualTo(302);
-    assertThat(loginResponse.header("cache-control"))
-        .as("login redirect Cache-Control")
-        .isNotNull()
-        .contains("no-store");
+    CONTRACT_VALIDATOR.assertValidResponse(
+        loginResponse.method(),
+        loginResponse.path(),
+        loginResponse.statusCode(),
+        loginResponse.contentType(),
+        loginResponse.body(),
+        loginResponse.headers());
     var authorizeLocation = requireNonNullHeader(loginResponse, "location");
     assertThat(authorizeLocation)
         .as("login redirect Location targeting oidc-stub /authorize")
@@ -63,11 +69,13 @@ final class AuthHttpFlowSupport {
 
   static String assertSuccessfulCallbackAndExtractSessionToken(HttpProbeResponse callbackResponse) {
     assertThat(callbackResponse.statusCode()).as("callback success HTTP status").isEqualTo(302);
-    assertThat(callbackResponse.header("location")).as("callback success Location").isEqualTo("/");
-    assertThat(callbackResponse.header("cache-control"))
-        .as("callback success Cache-Control")
-        .isNotNull()
-        .contains("no-store");
+    CONTRACT_VALIDATOR.assertValidResponse(
+        callbackResponse.method(),
+        callbackResponse.path(),
+        callbackResponse.statusCode(),
+        callbackResponse.contentType(),
+        callbackResponse.body(),
+        callbackResponse.headers());
     var setCookies = callbackResponse.headerValues("set-cookie");
     var oauthStateClearHeader = requireSetCookieHeader(setCookies, OAUTH_STATE_COOKIE_NAME);
     assertOauthStateCookieExpired(oauthStateClearHeader);
@@ -75,13 +83,19 @@ final class AuthHttpFlowSupport {
     return assertSessionCookieIssued(sessionCookieHeader);
   }
 
-  static void assertFailedCallbackCookies(HttpProbeResponse callbackResponse) {
+  static void assertConsumedCallbackFailureCookies(HttpProbeResponse callbackResponse) {
     var setCookies = callbackResponse.headerValues("set-cookie");
     assertThat(findSetCookieHeader(setCookies, SESSION_COOKIE_NAME))
         .as("no tayt_session cookie may be issued on callback failure")
         .isNull();
     var oauthStateClearHeader = requireSetCookieHeader(setCookies, OAUTH_STATE_COOKIE_NAME);
     assertOauthStateCookieExpired(oauthStateClearHeader);
+  }
+
+  static void assertUncorrelatedCallbackFailureCookies(HttpProbeResponse callbackResponse) {
+    assertThat(callbackResponse.headerValues("set-cookie"))
+        .as("uncorrelated or forged callback failure must not emit Set-Cookie headers")
+        .isEmpty();
   }
 
   private static String assertOauthStateCookieIssued(String setCookieHeader) {
