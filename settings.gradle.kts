@@ -2,6 +2,7 @@ pluginManagement {
   includeBuild("build-logic")
   repositories {
     gradlePluginPortal()
+    google()
     mavenCentral()
   }
 }
@@ -13,6 +14,7 @@ plugins {
 dependencyResolutionManagement {
   repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
   repositories {
+    google()
     mavenCentral()
     ivy("https://nodejs.org/dist") {
       name = "Node.js"
