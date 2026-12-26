@@ -11,6 +11,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.SQLTransientConnectionException;
+import java.time.Clock;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.sql.DataSource;
@@ -19,10 +20,17 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.larpconnect.tayt.api.auth.AuthController;
+import org.larpconnect.tayt.api.auth.AuthService;
 import org.larpconnect.tayt.api.health.HealthzController;
+import org.larpconnect.tayt.common.crypto.OpaqueTokenGenerator;
 import org.larpconnect.tayt.database.AdminDatabase;
 import org.larpconnect.tayt.database.health.DatabaseHealthIndicator;
 import org.larpconnect.tayt.database.health.DatabaseProbe;
+import org.larpconnect.tayt.server.auth.GoogleOidcClient;
+import org.larpconnect.tayt.server.auth.GoogleOidcSettings;
+import org.larpconnect.tayt.server.auth.OidcDiscoveryClient;
+import org.larpconnect.tayt.server.auth.OidcIdTokenVerifier;
 import org.larpconnect.tayt.server.health.DrainFileHealthIndicator;
 import org.larpconnect.tayt.test.openapi.OpenApiContractValidator;
 import org.mockito.Answers;
@@ -144,6 +152,12 @@ final class ServerApplicationTest {
     assertThat(environment.getProperty("tayt.database.user.max-pool-size")).isEqualTo("10");
     assertThat(environment.getProperty("tayt.database.admin.max-pool-size")).isEqualTo("5");
     assertThat(environment.getProperty("management.health.db.enabled")).isEqualTo("false");
+    assertThat(environment.getProperty("tayt.auth.public-base-url"))
+        .isEqualTo("http://localhost:8080");
+    assertThat(environment.getProperty("tayt.auth.google.client-id")).isEmpty();
+    assertThat(environment.getProperty("tayt.auth.google.client-secret")).isEmpty();
+    assertThat(environment.getProperty("tayt.auth.google.issuer-uri"))
+        .isEqualTo("https://accounts.google.com");
   }
 
   @Test
@@ -307,9 +321,58 @@ final class ServerApplicationTest {
     assertThat(secondaryHikari.isClosed()).isTrue();
   }
 
+  @Test
+  void authEndpoints_withoutGoogleCredentials_bootCleanlyAndFailClosedOnLoginAndCallback() {
+    var sessionRes =
+        publicClient.get().uri("/api/auth/session").exchange().expectBody().returnResult();
+    var sessionBody = new String(sessionRes.getResponseBodyContent(), StandardCharsets.UTF_8);
+    assertThat(sessionRes.getStatus().value()).isEqualTo(200);
+    assertThat(sessionBody).isEqualTo("{\"authenticated\":false,\"googleLoginEnabled\":false}");
+    contractValidator.assertValidResponse(
+        "GET",
+        "/api/auth/session",
+        200,
+        formatContentType(sessionRes.getResponseHeaders().getContentType()),
+        sessionBody);
+
+    var loginRes =
+        publicClient.get().uri("/api/auth/login/google").exchange().expectBody().returnResult();
+    var loginBody = new String(loginRes.getResponseBodyContent(), StandardCharsets.UTF_8);
+    assertThat(loginRes.getStatus().value()).isEqualTo(503);
+    contractValidator.assertValidResponse(
+        "GET",
+        "/api/auth/login/google",
+        503,
+        formatContentType(loginRes.getResponseHeaders().getContentType()),
+        loginBody);
+
+    var callbackRes =
+        publicClient.get().uri("/api/auth/callback/google").exchange().expectBody().returnResult();
+    var callbackBody = new String(callbackRes.getResponseBodyContent(), StandardCharsets.UTF_8);
+    assertThat(callbackRes.getStatus().value()).isEqualTo(503);
+    contractValidator.assertValidResponse(
+        "GET",
+        "/api/auth/callback/google",
+        503,
+        formatContentType(callbackRes.getResponseHeaders().getContentType()),
+        callbackBody);
+
+    var logoutRes =
+        publicClient.post().uri("/api/auth/logout").exchange().expectBody().returnResult();
+    assertThat(logoutRes.getStatus().value()).isEqualTo(204);
+  }
+
   private static void assertRequiredNonWebBeans(ConfigurableApplicationContext context) {
     assertThat(context.isActive()).isTrue();
     assertThat(context.getBean(HealthzController.class)).isNotNull();
+    assertThat(context.getBean(AuthController.class)).isNotNull();
+    assertThat(context.getBean(AuthService.class)).isNotNull();
+    assertThat(context.getBean(Clock.class)).isNotNull();
+    assertThat(context.getBean(OpaqueTokenGenerator.class)).isNotNull();
+    assertThat(context.getBean(GoogleOidcSettings.class)).isNotNull();
+    assertThat(context.getBean(OidcDiscoveryClient.class)).isNotNull();
+    assertThat(context.getBean(GoogleOidcClient.class)).isNotNull();
+    assertThat(context.getBean(OidcIdTokenVerifier.class)).isNotNull();
     assertThat(context.getBean(DrainFileHealthIndicator.class)).isNotNull();
     assertThat(context.getBean(DatabaseProbe.class)).isNotNull();
     assertThat(context.getBean(DatabaseHealthIndicator.class)).isNotNull();

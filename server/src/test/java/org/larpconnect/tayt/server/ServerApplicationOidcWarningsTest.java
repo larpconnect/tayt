@@ -1,0 +1,106 @@
+package org.larpconnect.tayt.server;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import java.util.List;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.slf4j.LoggerFactory;
+
+final class ServerApplicationOidcWarningsTest {
+  private final ServerApplication application = new ServerApplication();
+  private Logger serverLogger;
+  private ListAppender<ILoggingEvent> appender;
+
+  @BeforeEach
+  void setUp() {
+    serverLogger = (Logger) LoggerFactory.getLogger(ServerApplication.class);
+    appender = new ListAppender<>();
+    appender.start();
+    serverLogger.addAppender(appender);
+  }
+
+  @AfterEach
+  void tearDown() {
+    serverLogger.detachAppender(appender);
+    appender.stop();
+  }
+
+  @Test
+  void googleOidcSettings_bothEmptyAndDefaultIssuer_logsNoWarnings() {
+    application.googleOidcSettings("", "", "https://accounts.google.com", "PT10M", "PT5S", "PT5S");
+
+    assertThat(warnMessages()).isEmpty();
+  }
+
+  @Test
+  void googleOidcSettings_bothConfiguredAndDefaultIssuer_logsNoWarnings() {
+    application.googleOidcSettings(
+        "client-id", "super-secret", "https://accounts.google.com", "PT10M", "PT5S", "PT5S");
+
+    assertThat(warnMessages()).isEmpty();
+  }
+
+  @Test
+  void googleOidcSettings_onlyClientIdConfigured_logsPartialCredentialsWarning() {
+    application.googleOidcSettings(
+        "only-client-id", "", "https://accounts.google.com", "PT10M", "PT5S", "PT5S");
+
+    assertThat(warnMessages())
+        .singleElement()
+        .asString()
+        .contains("client-id")
+        .contains("disabled");
+  }
+
+  @Test
+  void googleOidcSettings_onlyClientSecretConfigured_logsWarningWithoutExposingSecret() {
+    var secret = "never-log-this-secret-value";
+
+    application.googleOidcSettings(
+        "", secret, "https://accounts.google.com", "PT10M", "PT5S", "PT5S");
+
+    assertThat(warnMessages())
+        .singleElement()
+        .asString()
+        .contains("client-secret")
+        .contains("disabled")
+        .doesNotContain(secret);
+  }
+
+  @Test
+  void googleOidcSettings_httpsIssuerOverride_logsIssuerOverrideWarning() {
+    application.googleOidcSettings(
+        "client-id", "client-secret", "https://oidc.example.org", "PT10M", "PT5S", "PT5S");
+
+    assertThat(warnMessages())
+        .singleElement()
+        .asString()
+        .contains("https://oidc.example.org")
+        .doesNotContain("non-HTTPS");
+  }
+
+  @Test
+  void googleOidcSettings_httpIssuerOverride_logsNonHttpsIssuerOverrideWarning() {
+    application.googleOidcSettings(
+        "client-id", "client-secret", "http://oidc-stub:9000", "PT10M", "PT5S", "PT5S");
+
+    assertThat(warnMessages())
+        .singleElement()
+        .asString()
+        .contains("non-HTTPS")
+        .contains("http://oidc-stub:9000");
+  }
+
+  private List<String> warnMessages() {
+    return appender.list.stream()
+        .filter(event -> event.getLevel() == Level.WARN)
+        .map(ILoggingEvent::getFormattedMessage)
+        .toList();
+  }
+}

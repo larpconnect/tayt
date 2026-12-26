@@ -50,6 +50,321 @@
           }
         }
       }
+    },
+    "/api/auth/session": {
+      "get": {
+        "operationId": "getAuthSession",
+        "summary": "Inspect the current browser authentication session.",
+        "responses": {
+          "200": {
+            "description": "Current authentication session state for signed-out or signed-in visitors.",
+            "headers": {
+              "Set-Cookie": {
+                "description": "Optional expired session cookie header emitted when clearing a stale or revoked cookie.",
+                "required": false,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthSessionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/login/google": {
+      "get": {
+        "operationId": "initiateGoogleLogin",
+        "summary": "Initiate Google OIDC login with PKCE S256 and cryptographic state/nonce.",
+        "responses": {
+          "302": {
+            "description": "Redirect browser to the configured Google OIDC authorization endpoint.",
+            "headers": {
+              "Location": {
+                "description": "Google OIDC authorization URL containing client_id, redirect_uri, state, nonce, code_challenge, and code_challenge_method=S256.",
+                "required": true,
+                "schema": {
+                  "type": "string",
+                  "format": "uri"
+                }
+              },
+              "Set-Cookie": {
+                "description": "HttpOnly SameSite=Lax login correlation cookie (tayt_oauth_state; Path=/api/auth/callback/google) binding the authorization request to the initiating browser.",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Google OIDC login is not configured or unavailable.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/callback/google": {
+      "get": {
+        "operationId": "handleGoogleCallback",
+        "summary": "Complete Google OIDC authorization code callback and establish a browser session.",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "query",
+            "required": false,
+            "description": "OIDC authorization code returned by Google.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "description": "Cryptographic anti-CSRF state token issued during login initiation.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "error",
+            "in": "query",
+            "required": false,
+            "description": "Optional OAuth 2.0 error code returned by the identity provider.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "error_description",
+            "in": "query",
+            "required": false,
+            "description": "Optional human-readable error description returned by the identity provider.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "302": {
+            "description": "Authentication succeeded; sets an HttpOnly SameSite=Lax session cookie, expires tayt_oauth_state, and redirects to /.",
+            "headers": {
+              "Location": {
+                "description": "Application root redirect target (/).",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Set-Cookie": {
+                "description": "HttpOnly SameSite=Lax session cookie (tayt_session) containing the opaque session token and expired login correlation cookie (tayt_oauth_state; Max-Age=0).",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Callback parameters are missing, malformed, or indicate an upstream OAuth error.",
+            "headers": {
+              "Set-Cookie": {
+                "description": "Optional expired HttpOnly SameSite=Lax login correlation cookie (tayt_oauth_state; Path=/api/auth/callback/google; Max-Age=0).",
+                "required": false,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "OIDC state, browser correlation cookie, nonce, ID token signature/claims, or verified email validation failed.",
+            "headers": {
+              "Set-Cookie": {
+                "description": "Optional expired HttpOnly SameSite=Lax login correlation cookie (tayt_oauth_state; Path=/api/auth/callback/google; Max-Age=0).",
+                "required": false,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Google OIDC login is not configured or the upstream provider is unavailable.",
+            "headers": {
+              "Set-Cookie": {
+                "description": "Optional expired HttpOnly SameSite=Lax login correlation cookie (tayt_oauth_state; Path=/api/auth/callback/google; Max-Age=0).",
+                "required": false,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/logout": {
+      "post": {
+        "operationId": "logoutSession",
+        "summary": "Revoke the active browser session and expire the session cookie.",
+        "responses": {
+          "204": {
+            "description": "Session revoked (idempotent) and browser session cookie expired.",
+            "headers": {
+              "Set-Cookie": {
+                "description": "Expired HttpOnly SameSite=Lax session cookie (Max-Age=0).",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Cross-site request rejected by Origin or Sec-Fetch-Site protection.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AuthSessionResponse": {
+        "description": "Discriminated authentication session payload returned by GET /api/auth/session.",
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/UnauthenticatedSessionResponse"
+          },
+          {
+            "$ref": "#/components/schemas/AuthenticatedSessionResponse"
+          }
+        ]
+      },
+      "UnauthenticatedSessionResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["authenticated", "googleLoginEnabled"],
+        "properties": {
+          "authenticated": {
+            "type": "boolean",
+            "const": false
+          },
+          "googleLoginEnabled": {
+            "type": "boolean"
+          }
+        }
+      },
+      "AuthenticatedSessionResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["authenticated", "googleLoginEnabled", "user"],
+        "properties": {
+          "authenticated": {
+            "type": "boolean",
+            "const": true
+          },
+          "googleLoginEnabled": {
+            "type": "boolean"
+          },
+          "user": {
+            "$ref": "#/components/schemas/AuthenticatedUser"
+          }
+        }
+      },
+      "AuthenticatedUser": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "displayName", "primaryEmail"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+            "description": "External RFC 9562 UUIDv4 public_id of the authenticated User."
+          },
+          "displayName": {
+            "type": "string",
+            "minLength": 1
+          },
+          "primaryEmail": {
+            "type": "string",
+            "format": "email",
+            "minLength": 3
+          }
+        }
+      },
+      "ProblemDetail": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["type", "title", "status", "detail", "instance"],
+        "properties": {
+          "type": {
+            "type": "string",
+            "format": "uri-reference",
+            "minLength": 1
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "status": {
+            "type": "integer",
+            "minimum": 400,
+            "maximum": 599
+          },
+          "detail": {
+            "type": "string",
+            "minLength": 1
+          },
+          "instance": {
+            "type": "string",
+            "format": "uri-reference",
+            "minLength": 1
+          }
+        }
+      }
     }
   }
 }

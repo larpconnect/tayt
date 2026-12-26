@@ -1,0 +1,14 @@
+services:
+  oidc-stub:
+    build:
+      context: ./integration/src/test/resources/oidc
+      dockerfile: Dockerfile
+    environment:
+      OIDC_STUB_PORT: "9000"
+      OIDC_STUB_ISSUER: "http://oidc-stub:9000"
+      OIDC_STUB_CLIENT_ID: "${TAYT_AUTH_GOOGLE_CLIENT_ID}"
+      OIDC_STUB_CLIENT_SECRET: "${TAYT_AUTH_GOOGLE_CLIENT_SECRET}"
+    ports:
+      - "0:9000"
+    networks:
+      - tayt-internal

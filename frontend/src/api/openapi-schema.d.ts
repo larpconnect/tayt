@@ -21,10 +21,113 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/auth/session": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Inspect the current browser authentication session. */
+    get: operations["getAuthSession"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/auth/login/google": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Initiate Google OIDC login with PKCE S256 and cryptographic state/nonce. */
+    get: operations["initiateGoogleLogin"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/auth/callback/google": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Complete Google OIDC authorization code callback and establish a browser session. */
+    get: operations["handleGoogleCallback"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/auth/logout": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Revoke the active browser session and expire the session cookie. */
+    post: operations["logoutSession"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
-  schemas: never;
+  schemas: {
+    /** @description Discriminated authentication session payload returned by GET /api/auth/session. */
+    AuthSessionResponse:
+      | components["schemas"]["UnauthenticatedSessionResponse"]
+      | components["schemas"]["AuthenticatedSessionResponse"];
+    UnauthenticatedSessionResponse: {
+      /** @constant */
+      authenticated: false;
+      googleLoginEnabled: boolean;
+    };
+    AuthenticatedSessionResponse: {
+      /** @constant */
+      authenticated: true;
+      googleLoginEnabled: boolean;
+      user: components["schemas"]["AuthenticatedUser"];
+    };
+    AuthenticatedUser: {
+      /**
+       * Format: uuid
+       * @description External RFC 9562 UUIDv4 public_id of the authenticated User.
+       */
+      id: string;
+      displayName: string;
+      /** Format: email */
+      primaryEmail: string;
+    };
+    ProblemDetail: {
+      /** Format: uri-reference */
+      type: string;
+      title: string;
+      status: number;
+      detail: string;
+      /** Format: uri-reference */
+      instance: string;
+    };
+  };
   responses: never;
   parameters: never;
   requestBodies: never;
@@ -64,6 +167,152 @@ export interface operations {
             /** @constant */
             status: "DOWN";
           };
+        };
+      };
+    };
+  };
+  getAuthSession: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Current authentication session state for signed-out or signed-in visitors. */
+      200: {
+        headers: {
+          /** @description Optional expired session cookie header emitted when clearing a stale or revoked cookie. */
+          "Set-Cookie"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AuthSessionResponse"];
+        };
+      };
+    };
+  };
+  initiateGoogleLogin: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Redirect browser to the configured Google OIDC authorization endpoint. */
+      302: {
+        headers: {
+          /** @description Google OIDC authorization URL containing client_id, redirect_uri, state, nonce, code_challenge, and code_challenge_method=S256. */
+          Location: string;
+          /** @description HttpOnly SameSite=Lax login correlation cookie (tayt_oauth_state; Path=/api/auth/callback/google) binding the authorization request to the initiating browser. */
+          "Set-Cookie": string;
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Google OIDC login is not configured or unavailable. */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+    };
+  };
+  handleGoogleCallback: {
+    parameters: {
+      query?: {
+        /** @description OIDC authorization code returned by Google. */
+        code?: string;
+        /** @description Cryptographic anti-CSRF state token issued during login initiation. */
+        state?: string;
+        /** @description Optional OAuth 2.0 error code returned by the identity provider. */
+        error?: string;
+        /** @description Optional human-readable error description returned by the identity provider. */
+        error_description?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Authentication succeeded; sets an HttpOnly SameSite=Lax session cookie, expires tayt_oauth_state, and redirects to /. */
+      302: {
+        headers: {
+          /** @description Application root redirect target (/). */
+          Location: string;
+          /** @description HttpOnly SameSite=Lax session cookie (tayt_session) containing the opaque session token and expired login correlation cookie (tayt_oauth_state; Max-Age=0). */
+          "Set-Cookie": string;
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Callback parameters are missing, malformed, or indicate an upstream OAuth error. */
+      400: {
+        headers: {
+          /** @description Optional expired HttpOnly SameSite=Lax login correlation cookie (tayt_oauth_state; Path=/api/auth/callback/google; Max-Age=0). */
+          "Set-Cookie"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+      /** @description OIDC state, browser correlation cookie, nonce, ID token signature/claims, or verified email validation failed. */
+      401: {
+        headers: {
+          /** @description Optional expired HttpOnly SameSite=Lax login correlation cookie (tayt_oauth_state; Path=/api/auth/callback/google; Max-Age=0). */
+          "Set-Cookie"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+      /** @description Google OIDC login is not configured or the upstream provider is unavailable. */
+      503: {
+        headers: {
+          /** @description Optional expired HttpOnly SameSite=Lax login correlation cookie (tayt_oauth_state; Path=/api/auth/callback/google; Max-Age=0). */
+          "Set-Cookie"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+    };
+  };
+  logoutSession: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Session revoked (idempotent) and browser session cookie expired. */
+      204: {
+        headers: {
+          /** @description Expired HttpOnly SameSite=Lax session cookie (Max-Age=0). */
+          "Set-Cookie": string;
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Cross-site request rejected by Origin or Sec-Fetch-Site protection. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
         };
       };
     };

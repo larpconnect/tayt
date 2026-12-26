@@ -1,7 +1,11 @@
 package org.larpconnect.tayt.api;
 
+import org.larpconnect.tayt.api.auth.AuthController;
+import org.larpconnect.tayt.api.auth.AuthHttpSettings;
+import org.larpconnect.tayt.api.auth.AuthService;
 import org.larpconnect.tayt.api.health.HealthStatusEvaluator;
 import org.larpconnect.tayt.api.health.HealthzController;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.availability.ApplicationAvailability;
 import org.springframework.boot.health.registry.HealthContributorRegistry;
 import org.springframework.context.annotation.Bean;
@@ -22,5 +26,27 @@ public final class ApiModuleConfiguration {
   @Bean
   public HealthzController healthzController(HealthStatusEvaluator healthStatusEvaluator) {
     return HealthzController.create(healthStatusEvaluator);
+  }
+
+  /** Binds immutable HTTP-layer authentication settings from {@code tayt.auth.*} properties. */
+  @Bean
+  public AuthHttpSettings authHttpSettings(
+      @Value("${tayt.auth.public-base-url:http://localhost:8080}") String publicBaseUrl,
+      @Value("${tayt.auth.session.cookie-name:tayt_session}") String sessionCookieName,
+      @Value("${tayt.auth.session.ttl:PT24H}") String sessionTtl,
+      @Value("${tayt.auth.oauth-state.cookie-name:tayt_oauth_state}") String oauthStateCookieName) {
+    var parsedBaseUrl = AuthHttpSettings.parsePublicBaseUrl(publicBaseUrl);
+    var resolvedCookieName = AuthHttpSettings.resolveCookieName(sessionCookieName);
+    var parsedSessionTtl = AuthHttpSettings.parseSessionTtl(sessionTtl);
+    var resolvedOauthStateCookieName =
+        AuthHttpSettings.resolveOauthStateCookieName(oauthStateCookieName);
+    return new AuthHttpSettings(
+        parsedBaseUrl, resolvedCookieName, parsedSessionTtl, resolvedOauthStateCookieName);
+  }
+
+  /** Registers the public {@link AuthController} exposing {@code /api/auth/*} endpoints. */
+  @Bean
+  public AuthController authController(AuthService authService, AuthHttpSettings authHttpSettings) {
+    return AuthController.create(authService, authHttpSettings);
   }
 }

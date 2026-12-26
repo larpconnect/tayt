@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.Sets;
 import org.junit.jupiter.api.Test;
+import org.larpconnect.tayt.api.auth.AuthService;
 import org.larpconnect.tayt.test.openapi.OpenApiContractValidator;
 import org.larpconnect.tayt.test.openapi.OpenApiRoute;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -40,7 +41,13 @@ final class OpenApiRouteParityTest {
     var openApiRoutes = contractValidator.declaredRoutes();
     var springRoutes = extractSpringRoutes(handlerMapping);
 
-    assertThat(openApiRoutes).containsExactly(new OpenApiRoute("GET", "/healthz"));
+    assertThat(openApiRoutes)
+        .containsExactlyInAnyOrder(
+            new OpenApiRoute("GET", "/healthz"),
+            new OpenApiRoute("GET", "/api/auth/session"),
+            new OpenApiRoute("GET", "/api/auth/login/google"),
+            new OpenApiRoute("GET", "/api/auth/callback/google"),
+            new OpenApiRoute("POST", "/api/auth/logout"));
     assertRouteParity(openApiRoutes, springRoutes);
   }
 
@@ -134,6 +141,11 @@ final class OpenApiRouteParityTest {
     @Bean
     ApplicationAvailabilityBean applicationAvailability() {
       return new ApplicationAvailabilityBean();
+    }
+
+    @Bean
+    AuthService authService() {
+      return new StubAuthService();
     }
   }
 

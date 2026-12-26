@@ -12,9 +12,14 @@ import java.util.Optional;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.larpconnect.tayt.common.id.UuidGenerator;
+import org.larpconnect.tayt.database.auth.AdminAuthRepository;
 import org.larpconnect.tayt.database.health.DatabaseHealthIndicator;
 import org.larpconnect.tayt.database.health.DatabaseProbe;
 import org.larpconnect.tayt.database.pool.DatabaseConnectionSettings;
+import org.larpconnect.tayt.database.tx.AdminTransactionRunner;
+import org.larpconnect.tayt.database.tx.UserRlsTransactionRunner;
+import org.larpconnect.tayt.database.user.UserAccountRepository;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.boot.health.contributor.Status;
@@ -24,6 +29,9 @@ import org.springframework.core.env.MapPropertySource;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.LazyConnectionDataSourceProxy;
+import org.springframework.jdbc.support.JdbcTransactionManager;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @ExtendWith(MockitoExtension.class)
 final class DatabaseModuleConfigurationTest {
@@ -148,6 +156,7 @@ final class DatabaseModuleConfigurationTest {
       assertThat(consumer.userJdbcClient()).isNotSameAs(consumer.adminJdbcClient());
       assertThat(context.getBean(DataSource.class)).isSameAs(consumer.userDataSource());
       assertThat(context.getBean(JdbcClient.class)).isSameAs(consumer.userJdbcClient());
+      assertTransactionAndRepositoryBeans(context, consumer);
       assertThat(context.getBean(DatabaseProbe.class)).isNotNull();
       assertThat(context.getBean("databaseHealthIndicator", DatabaseHealthIndicator.class))
           .isNotNull();
@@ -163,6 +172,27 @@ final class DatabaseModuleConfigurationTest {
 
     assertThat(userHikari.isClosed()).isTrue();
     assertThat(adminHikari.isClosed()).isTrue();
+  }
+
+  private static void assertTransactionAndRepositoryBeans(
+      AnnotationConfigApplicationContext context, DualDatabaseConsumer consumer) {
+    assertThat(context.getBean(PlatformTransactionManager.class))
+        .isSameAs(consumer.userTransactionManager());
+    assertThat(context.getBean(TransactionTemplate.class))
+        .isSameAs(consumer.userTransactionTemplate());
+    assertThat(consumer.userTransactionManager().getDataSource())
+        .isSameAs(consumer.userDataSource());
+    assertThat(consumer.adminTransactionManager().getDataSource())
+        .isSameAs(consumer.adminDataSource());
+    assertThat(consumer.userTransactionTemplate().getTransactionManager())
+        .isSameAs(consumer.userTransactionManager());
+    assertThat(consumer.adminTransactionTemplate().getTransactionManager())
+        .isSameAs(consumer.adminTransactionManager());
+    assertThat(consumer.userRlsTransactionRunner()).isNotNull();
+    assertThat(consumer.adminTransactionRunner()).isNotNull();
+    assertThat(consumer.uuidGenerator()).isNotNull();
+    assertThat(consumer.adminAuthRepository()).isNotNull();
+    assertThat(consumer.userAccountRepository()).isNotNull();
   }
 
   private static void assertPoolProperties(
@@ -237,5 +267,14 @@ final class DatabaseModuleConfigurationTest {
       DataSource userDataSource,
       @AdminDatabase DataSource adminDataSource,
       JdbcClient userJdbcClient,
-      @AdminDatabase JdbcClient adminJdbcClient) {}
+      @AdminDatabase JdbcClient adminJdbcClient,
+      JdbcTransactionManager userTransactionManager,
+      @AdminDatabase JdbcTransactionManager adminTransactionManager,
+      TransactionTemplate userTransactionTemplate,
+      @AdminDatabase TransactionTemplate adminTransactionTemplate,
+      UserRlsTransactionRunner userRlsTransactionRunner,
+      @AdminDatabase AdminTransactionRunner adminTransactionRunner,
+      UuidGenerator uuidGenerator,
+      AdminAuthRepository adminAuthRepository,
+      UserAccountRepository userAccountRepository) {}
 }

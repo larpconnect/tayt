@@ -4,6 +4,7 @@ import com.github.dockerjava.api.command.InspectContainerResponse;
 import com.github.dockerjava.api.exception.NotModifiedException;
 import com.github.dockerjava.api.model.Ports;
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
 import com.google.errorprone.annotations.concurrent.GuardedBy;
 import java.io.IOException;
@@ -22,17 +23,17 @@ import org.slf4j.LoggerFactory;
 import org.testcontainers.containers.ComposeContainer;
 import org.testcontainers.containers.Container;
 import org.testcontainers.containers.ContainerState;
-import org.testcontainers.containers.output.Slf4jLogConsumer;
-import org.testcontainers.containers.wait.strategy.Wait;
 
 final class ServingStackFixture implements AutoCloseable {
+
+  static final String DATABASE_NAME = "tayt";
+  static final String DATABASE_ADMIN = "tayt_admin";
+  static final String DATABASE_USER = "tayt_user";
 
   private static final String HAPROXY_SERVICE = "haproxy";
   private static final String FRONTEND_SERVICE = "frontend";
   private static final String SERVER_SERVICE = "server";
   private static final String DATABASE_SERVICE = "database";
-  private static final String DATABASE_NAME = "tayt";
-  private static final String DATABASE_USER = "tayt_user";
   private static final int HAPROXY_PORT = 8080;
   private static final String DRAIN_FILE_PATH = "/tmp/tayt-drain";
   private static final Duration STARTUP_TIMEOUT = Duration.ofMinutes(2);
@@ -54,22 +55,26 @@ final class ServingStackFixture implements AutoCloseable {
   private final Logger logger = LoggerFactory.getLogger(getClass());
   private final ComposeContainer composeContainer;
   private final ServingStackClient client;
+  private final ComposeOidcStubSupport.OidcStubClient oidcStubClient;
   private final ComposeDatabaseSupport.DatabaseCredentials databaseCredentials;
 
   private ServingStackFixture(
       ComposeContainer composeContainer,
       ServingStackClient client,
+      ComposeOidcStubSupport.OidcStubClient oidcStubClient,
       ComposeDatabaseSupport.DatabaseCredentials databaseCredentials) {
     this.composeContainer = composeContainer;
     this.client = client;
+    this.oidcStubClient = oidcStubClient;
     this.databaseCredentials = databaseCredentials;
   }
 
   private static ServingStackFixture create(
       ComposeContainer composeContainer,
       ServingStackClient client,
+      ComposeOidcStubSupport.OidcStubClient oidcStubClient,
       ComposeDatabaseSupport.DatabaseCredentials databaseCredentials) {
-    return new ServingStackFixture(composeContainer, client, databaseCredentials);
+    return new ServingStackFixture(composeContainer, client, oidcStubClient, databaseCredentials);
   }
 
   static ServingStackFixture acquire() {
@@ -112,8 +117,25 @@ final class ServingStackFixture implements AutoCloseable {
     return client.send(method, path);
   }
 
+  HttpProbeResponse sendRequestWithHeaders(
+      String method, String path, ImmutableMap<String, String> headers) {
+    return client.sendWithHeaders(method, path, headers);
+  }
+
   ImmutableList<HttpProbeResponse> sendConcurrentGets(String path, int requestCount) {
     return client.sendConcurrentGets(path, requestCount);
+  }
+
+  void selectOidcPersona(ComposeOidcStubSupport.OidcPersona persona) {
+    oidcStubClient.selectPersona(persona);
+  }
+
+  void resetOidcStub() {
+    oidcStubClient.reset();
+  }
+
+  ComposeOidcStubSupport.OidcStubClient oidcStubClient() {
+    return oidcStubClient;
   }
 
   void createDrainFile() {
@@ -165,6 +187,14 @@ final class ServingStackFixture implements AutoCloseable {
   ImmutableSet<String> readServerProcessEnvironmentNames() {
     return ComposeDatabaseSupport.readProcessEnvironmentNames(
         requireServiceContainer(SERVER_SERVICE));
+  }
+
+  ContainerState databaseContainer() {
+    return requireServiceContainer(DATABASE_SERVICE);
+  }
+
+  ComposeDatabaseSupport.DatabaseCredentials databaseCredentials() {
+    return databaseCredentials;
   }
 
   private void stopContainer(String serviceName) {
@@ -272,8 +302,9 @@ final class ServingStackFixture implements AutoCloseable {
 
   @Override
   public void close() {
-    try {
-      client.close();
+    try (client;
+        oidcStubClient) {
+      logger.info("Closing serving stack HTTP clients");
     } finally {
       logger.info("Stopping shared Compose serving stack");
       composeContainer.stop();
@@ -299,12 +330,7 @@ final class ServingStackFixture implements AutoCloseable {
       } catch (IllegalStateException ex) {
         lastError = ex;
       }
-      try {
-        Thread.sleep(POLL_INTERVAL);
-      } catch (InterruptedException ex) {
-        Thread.currentThread().interrupt();
-        throw new IllegalStateException("Interrupted while polling serving stack state", ex);
-      }
+      sleepPollingInterval();
     }
     var diagnostics =
         lastResponse != null
@@ -409,15 +435,25 @@ final class ServingStackFixture implements AutoCloseable {
   private static ServingStackFixture startNewFixture() {
     var composeFile = resolveComposeFile();
     var databaseCredentials = ComposeDatabaseSupport.generateCredentials();
+    var oidcCredentials = ComposeOidcStubSupport.generateCredentials();
     var startupLogger = LoggerFactory.getLogger(ServingStackFixture.class);
-    var container = createComposeContainer(composeFile, startupLogger, databaseCredentials);
+    var container =
+        ComposeOidcStubSupport.buildComposeContainer(
+            composeFile, startupLogger, databaseCredentials, oidcCredentials, STARTUP_TIMEOUT);
     try {
       container.start();
       var host = container.getServiceHost(HAPROXY_SERVICE, HAPROXY_PORT);
       var port = container.getServicePort(HAPROXY_SERVICE, HAPROXY_PORT);
       var stackClient = ServingStackClient.forEndpoint(host, port);
+      var oidcHost =
+          container.getServiceHost(
+              ComposeOidcStubSupport.OIDC_STUB_SERVICE, ComposeOidcStubSupport.OIDC_STUB_PORT);
+      var oidcPort =
+          container.getServicePort(
+              ComposeOidcStubSupport.OIDC_STUB_SERVICE, ComposeOidcStubSupport.OIDC_STUB_PORT);
+      var stubClient = ComposeOidcStubSupport.OidcStubClient.forEndpoint(oidcHost, oidcPort);
       pollForStatus("GET /", () -> stackClient.send("GET", "/"), 200, RECOVERY_TIMEOUT);
-      return create(container, stackClient, databaseCredentials);
+      return create(container, stackClient, stubClient, databaseCredentials);
     } catch (RuntimeException failure) {
       stopAfterStartupFailure(container, failure);
       throw failure;
@@ -431,45 +467,6 @@ final class ServingStackFixture implements AutoCloseable {
     } catch (RuntimeException stopFailure) {
       failure.addSuppressed(stopFailure);
     }
-  }
-
-  private static ComposeContainer createComposeContainer(
-      Path composeFile,
-      Logger startupLogger,
-      ComposeDatabaseSupport.DatabaseCredentials databaseCredentials) {
-    var container =
-        new ComposeContainer(composeFile.toFile())
-            .withBuild(true)
-            .withRemoveVolumes(true)
-            .withEnv("TAYT_HTTP_PORT", "0")
-            .withEnv(
-                ComposeDatabaseSupport.SUPERUSER_PASSWORD_ENV,
-                databaseCredentials.superuserPassword())
-            .withEnv(
-                ComposeDatabaseSupport.MIGRATION_PASSWORD_ENV,
-                databaseCredentials.migrationPassword())
-            .withEnv(ComposeDatabaseSupport.ADMIN_PASSWORD_ENV, databaseCredentials.adminPassword())
-            .withEnv(ComposeDatabaseSupport.USER_PASSWORD_ENV, databaseCredentials.userPassword())
-            .withLogConsumer(
-                HAPROXY_SERVICE, new Slf4jLogConsumer(startupLogger).withPrefix(HAPROXY_SERVICE))
-            .withLogConsumer(
-                FRONTEND_SERVICE, new Slf4jLogConsumer(startupLogger).withPrefix(FRONTEND_SERVICE))
-            .withLogConsumer(
-                SERVER_SERVICE, new Slf4jLogConsumer(startupLogger).withPrefix(SERVER_SERVICE))
-            .withLogConsumer(
-                DATABASE_SERVICE, new Slf4jLogConsumer(startupLogger).withPrefix(DATABASE_SERVICE))
-            .withExposedService(
-                HAPROXY_SERVICE,
-                HAPROXY_PORT,
-                Wait.forHttp("/healthz").forStatusCode(200).withStartupTimeout(STARTUP_TIMEOUT));
-    container = forwardEnvIfPresent(container, "EXTRA_CA_CERT_PEM");
-    return forwardEnvIfPresent(container, "MAVEN_CENTRAL_MIRROR_URL");
-  }
-
-  private static ComposeContainer forwardEnvIfPresent(
-      ComposeContainer container, String variableName) {
-    @Nullable String value = System.getenv(variableName);
-    return value != null && !value.isBlank() ? container.withEnv(variableName, value) : container;
   }
 
   static Path resolveComposeFile() {

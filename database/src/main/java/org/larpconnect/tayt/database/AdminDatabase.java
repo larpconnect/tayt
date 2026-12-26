@@ -9,7 +9,8 @@ import org.springframework.beans.factory.annotation.Qualifier;
 
 /**
  * Spring {@link Qualifier} identifying the {@code tayt_admin} administration {@link
- * javax.sql.DataSource} and {@link org.springframework.jdbc.core.simple.JdbcClient} beans.
+ * javax.sql.DataSource}, {@link org.springframework.jdbc.core.simple.JdbcClient}, transaction
+ * management, and {@link org.larpconnect.tayt.database.tx.AdminTransactionRunner} beans.
  */
 @Documented
 @Target({ElementType.FIELD, ElementType.PARAMETER, ElementType.METHOD})

@@ -10,6 +10,8 @@ dependencies {
   implementation(libs.spring.boot.starter.webmvc)
   implementation(libs.spring.boot.starter.actuator)
   implementation(libs.spring.boot.starter.jdbc)
+  implementation(libs.spring.security.oauth2.jose)
+  implementation(libs.caffeine)
   implementation(libs.jspecify)
   runtimeOnly(libs.postgresql)
   testImplementation(project(":test"))

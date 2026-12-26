@@ -1,0 +1,25 @@
+# ADR Review Manifest
+
+- Status: completed
+- Review date: 2026-12-25
+
+## Review Summary
+
+ADR review completed for `add-google-oidc-login`. All eight previously in-force repository-level ADRs (`ADR-0001` through `ADR-0008`, prior highest sequence number `0008`) were reviewed and remain in force without supersession. Specifically, `ADR-0006`'s revisit trigger regarding multi-tenant Row-Level Security policies on `tayt_user` and `tayt_admin` table access is satisfied cleanly without superseding `ADR-0006`, because `ADR-0006` intentionally provisioned all three application roles (`tayt`, `tayt_admin`, `tayt_user`) with `NOBYPASSRLS` and dual runtime pools to host future RLS-enforced tables. Three new durable architectural commitments introduced by this change were drafted in MADR full style (`ADR-0009`, `ADR-0010`, and `ADR-0011`), reviewed and confirmed by `dclements`, and marked `accepted`.
+
+## In-Force ADRs Reviewed
+
+- `adr/0001-centralize-build-and-quality-gates-in-convention-plugins.md` (`accepted`) - Shared build conventions and formatting, static-analysis, and JaCoCo coverage gates in `build-logic` (`tayt-common`, `tayt-library`, `tayt-application`, `tayt-platform`).
+- `adr/0002-centralize-versions-in-catalog-and-platforms.md` (`accepted`) - Centralized external versions in `gradle/libs.versions.toml` paired with `:parent` and `:bom` **Java Platforms**.
+- `adr/0003-explicit-spring-module-configuration.md` (`accepted`) - Explicit `@Configuration(proxyBeanMethods = false)` **Module Configuration** per library module assembled exclusively at `:server`'s **Module Composition Root** and enforced via ArchUnit.
+- `adr/0004-spec-first-openapi-with-dual-drift-guards.md` (`accepted`) - Canonical OpenAPI `3.1` JSON contracts (`openapi.json`) backed by native `@NullMarked` Java 25 `record` DTOs, Spring MVC route-parity verification, and JSON Schema 2020-12 wire validation.
+- `adr/0005-standalone-spring-free-flyway-migration-cli.md` (`accepted`) - Execute Flyway schema migrations via a standalone Spring-free `:migration` Java 25 CLI run in the container entrypoint prior to scrubbing `TAYT_DATABASE_MIGRATION_*` variables and `exec`-ing `:server` as PID 1.
+- `adr/0006-three-tier-postgresql-role-and-schema-isolation.md` (`accepted`) - Enforce three-tier PostgreSQL `NOSUPERUSER` role and schema isolation (`tayt` DDL/schema owner, `tayt_admin` administration role, and `tayt_user` userland role) with opt-in per-table cross-schema read access and dual lazy Hikari pools (`@Primary` `tayt_user` and `@AdminDatabase` `tayt_admin`) in `:database`.
+- `adr/0007-govern-frontend-module-via-tayt-frontend-convention-plugin.md` (`accepted`) - Govern the non-JVM `:frontend` module via a `tayt-frontend` **Convention Plugin** with auto-provisioned Node 26 LTS, Spotless Biome formatting, `openapi-typescript` contract drift verification against `:api`'s `openapi.json`, strict TypeScript + Biome lint checks, and Vitest `85%` line / `90%` branch coverage gates.
+- `adr/0008-serve-frontend-from-unprivileged-caddy-behind-haproxy-split-routing.md` (`accepted`) - Serve the compiled frontend bundle from a read-only, unprivileged Caddy **Static Web Tier** container (`frontend`) behind HAProxy **Front Door Proxy** split routing, verified end-to-end via Testcontainers headless Chromium in `:integration`.
+
+## New Durable ADRs Created
+
+- `adr/0009-partition-normalized-identity-and-oauth-tables-across-rls-userland-and-admin-schemas.md` (`accepted`) - Partition nine `NOT NULL` 3NF–5NF **User** identity, email, **Profile**, OIDC binding, handshake, and session tables across `tayt_user` (governed by `ENABLE` + `FORCE ROW LEVEL SECURITY` with `TO tayt, tayt_admin` permissive and `TO tayt_user` self-scoped via transaction-local `set_config('tayt.current_user_id', ..., true)`) and `tayt_admin` (schema-isolated authentication and session mechanics), backed by dedicated `@AdminDatabase` and `@Primary` `TransactionTemplate` runners.
+- `adr/0010-authenticate-browser-sessions-via-thin-spring-bff-oidc-and-hashed-database-cookies.md` (`accepted`) - Authenticate browser sessions via explicit OpenAPI-governed `/api/auth/*` BFF Spring MVC controllers in `:api`, `RestClient` + `spring-security-oauth2-jose` (`NimbusJwtDecoder`, confined to `:server`), split two-phase OIDC callback transactions around lock-free HTTP I/O, discarded upstream Google tokens, SHA-256-hashed `HttpOnly; SameSite=Lax` session cookies in `tayt_admin.user_sessions`, optional-at-boot Google credentials, and a hermetic RS256 OIDC stub container in `:integration`.
+- `adr/0011-use-uuidv7-by-default-with-uuidv4-public-ids-for-users-and-studios-and-forbid-sequential-ids.md` (`accepted`) - Forbid sequential entity identifiers repository-wide; standardize on RFC 9562 **UUIDv7** for all internal primary/foreign keys and non-privacy-sensitive external IDs, paired with dedicated **UUIDv4** `public_id` columns and distinct Java 25 `record` wrapper types for externally exposed **User** and **Studio** identifiers.

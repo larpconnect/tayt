@@ -31,7 +31,7 @@ final class ComposeBrowserSupport implements AutoCloseable {
               "selenium/standalone-chromium:156.0-chromedriver-156.0-grid-4.55.0-20261212")
           .asCompatibleSubstituteFor("selenium/standalone-chrome");
   private static final long SHARED_MEMORY_BYTES = 536_870_912L;
-  private static final String HAPROXY_INTERNAL_URL = "http://haproxy:8080/";
+  static final String HAPROXY_INTERNAL_URL = "http://haproxy:8080/";
   private static final String INTERNAL_NETWORK_NAME = "tayt-internal";
   private static final By HEALTH_STATUS_LOCATOR = By.cssSelector("[data-testid='health-status']");
   private static final By HEADER_LOCATOR = By.tagName("header");
@@ -97,9 +97,13 @@ final class ComposeBrowserSupport implements AutoCloseable {
   }
 
   BrowserHealthView loadHomeAndAwaitStatus(String expectedStatus, Duration timeout) {
-    var seleniumUrl = requireSeleniumAddress();
-    var driver = createDriver(seleniumUrl, createHeadlessChromeOptions());
+    var driver = openHeadlessDriver();
     return executeSessionAndQuit(driver, expectedStatus, timeout);
+  }
+
+  RemoteWebDriver openHeadlessDriver() {
+    var seleniumUrl = requireSeleniumAddress();
+    return createDriver(seleniumUrl, createHeadlessChromeOptions());
   }
 
   private static BrowserHealthView executeSessionAndQuit(
@@ -132,8 +136,8 @@ final class ComposeBrowserSupport implements AutoCloseable {
         title, hasHeader, headerText, hasMain, statusText, unexpectedErrors);
   }
 
-  private static ImmutableList<String> readUnexpectedConsoleErrors(
-      RemoteWebDriver driver, String expectedStatus) {
+  static ImmutableList<String> readUnexpectedConsoleErrors(
+      RemoteWebDriver driver, @Nullable String expectedStatus) {
     var entries = driver.manage().logs().get(LogType.BROWSER).getAll();
     var builder = ImmutableList.<String>builder();
     for (LogEntry entry : entries) {
@@ -145,7 +149,7 @@ final class ComposeBrowserSupport implements AutoCloseable {
     return builder.build();
   }
 
-  private static boolean isExpectedHealthDownLog(String message, String expectedStatus) {
+  private static boolean isExpectedHealthDownLog(String message, @Nullable String expectedStatus) {
     return "DOWN".equals(expectedStatus) && message.contains("/healthz") && message.contains("500");
   }
 
@@ -173,8 +177,8 @@ final class ComposeBrowserSupport implements AutoCloseable {
     return new BrowserWebDriverContainer(CHROMIUM_IMAGE)
         .withNetworkMode(networkName)
         .withSharedMemorySize(SHARED_MEMORY_BYTES)
-        .withEnv("no_proxy", "localhost,haproxy")
-        .withEnv("NO_PROXY", "localhost,haproxy");
+        .withEnv("no_proxy", "localhost,haproxy,oidc-stub")
+        .withEnv("NO_PROXY", "localhost,haproxy,oidc-stub");
   }
 
   private static ChromeOptions createHeadlessChromeOptions() {
@@ -191,7 +195,7 @@ final class ComposeBrowserSupport implements AutoCloseable {
     return new RemoteWebDriver(seleniumUrl, options);
   }
 
-  private static WebDriverWait createWait(RemoteWebDriver driver, Duration timeout) {
+  static WebDriverWait createWait(RemoteWebDriver driver, Duration timeout) {
     var wait = new WebDriverWait(driver, timeout);
     wait.ignoring(StaleElementReferenceException.class);
     return wait;

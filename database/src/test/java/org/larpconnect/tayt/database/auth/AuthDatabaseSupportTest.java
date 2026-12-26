@@ -1,0 +1,224 @@
+package org.larpconnect.tayt.database.auth;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.Test;
+import org.larpconnect.tayt.common.crypto.TokenDigests;
+import org.larpconnect.tayt.common.id.EntityId;
+import org.larpconnect.tayt.common.id.UserId;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.DuplicateKeyException;
+
+final class AuthDatabaseSupportTest {
+  private static final EntityId PROVIDER_ID =
+      EntityId.parse("01a2aa7f-5000-7000-8000-000000000001");
+  private static final UserId USER_ID = UserId.parse("01960b6a-7e20-7c10-8000-000000000001");
+  private static final Instant CREATED_AT = Instant.parse("2026-12-25T12:00:00Z");
+  private static final Instant EXPIRES_AT = Instant.parse("2026-12-25T13:00:00Z");
+
+  @Test
+  void normalizeLowercaseKey_trimsLowercasesAndRejectsBlank() {
+    assertThat(AuthDatabaseSupport.normalizeLowercaseKey("providerKey", "  GoOgLe  "))
+        .isEqualTo("google");
+    assertThatThrownBy(() -> AuthDatabaseSupport.normalizeLowercaseKey("providerKey", "   "))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("providerKey");
+  }
+
+  @Test
+  void requireNonBlankTrimmed_trimsAndRejectsBlank() {
+    assertThat(AuthDatabaseSupport.requireNonBlankTrimmed("displayName", "  Ada Lovelace "))
+        .isEqualTo("Ada Lovelace");
+    assertThatThrownBy(() -> AuthDatabaseSupport.requireNonBlankTrimmed("displayName", " \t "))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("displayName");
+  }
+
+  @Test
+  void requireSha256Hash_defensivelyCopiesAndValidatesLength() {
+    var input = TokenDigests.sha256("sample-state");
+    var copied = AuthDatabaseSupport.requireSha256Hash("stateHash", input);
+    input[0] ^= 0x55;
+
+    assertThat(copied).hasSize(32).isNotEqualTo(input);
+    assertThatThrownBy(() -> AuthDatabaseSupport.requireSha256Hash("stateHash", new byte[31]))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("32 bytes");
+    assertThatThrownBy(() -> AuthDatabaseSupport.requireSha256Hash("stateHash", new byte[33]))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("32 bytes");
+  }
+
+  @Test
+  void requireSha256Base64Url_validates32ByteDigestAndRejectsShortValues() {
+    var encoded = TokenDigests.sha256Base64Url("sample-session-token");
+
+    assertThat(AuthDatabaseSupport.requireSha256Base64Url("sessionTokenHash", " " + encoded + " "))
+        .isEqualTo(encoded);
+    assertThatThrownBy(() ->
+            AuthDatabaseSupport.requireSha256Base64Url(
+                "sessionTokenHash", TokenDigests.encodeBase64Url(new byte[16])))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("32 bytes");
+  }
+
+  @Test
+  void requireExpiryAfterCreated_rejectsEqualOrEarlierExpiry() {
+    AuthDatabaseSupport.requireExpiryAfterCreated(CREATED_AT, EXPIRES_AT);
+
+    assertThatThrownBy(() -> AuthDatabaseSupport.requireExpiryAfterCreated(CREATED_AT, CREATED_AT))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("strictly after");
+    assertThatThrownBy(() ->
+            AuthDatabaseSupport.requireExpiryAfterCreated(CREATED_AT, CREATED_AT.minusSeconds(1)))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("strictly after");
+  }
+
+  @Test
+  void toUtcOffsetDateTimeAndHasDeletedRows_coverConversionAndThreshold() {
+    assertThat(AuthDatabaseSupport.toUtcOffsetDateTime(CREATED_AT))
+        .isEqualTo(OffsetDateTime.ofInstant(CREATED_AT, ZoneOffset.UTC));
+    assertThat(AuthDatabaseSupport.hasDeletedRows(0)).isFalse();
+    assertThat(AuthDatabaseSupport.hasDeletedRows(1)).isTrue();
+  }
+
+  @Test
+  void routingHelpers_branchCleanlyAcrossPresentAndAbsentOptionals() {
+    assertThat(AuthDatabaseSupport.mapIfPresent(Optional.<String>empty(), value -> value + "!"))
+        .isEmpty();
+    assertThat(AuthDatabaseSupport.mapIfPresent(Optional.of("ok"), value -> value + "!"))
+        .contains("ok!");
+
+    var existing =
+        new OauthProviderRecord(
+            PROVIDER_ID, "Google", "https://accounts.google.com", "Google", true);
+    var updatedCapture = new AtomicReference<OauthProviderRecord>();
+    var unchanged =
+        AuthDatabaseSupport.syncIfIssuerChanged(
+            existing, "https://accounts.google.com", updatedCapture::set);
+    assertThat(unchanged).isSameAs(existing);
+    assertThat(updatedCapture.get()).isNull();
+
+    var changed =
+        AuthDatabaseSupport.syncIfIssuerChanged(
+            existing, "http://oidc-stub:8080", updatedCapture::set);
+    assertThat(changed.issuerUri()).isEqualTo("http://oidc-stub:8080");
+    assertThat(updatedCapture.get()).isEqualTo(changed);
+
+    assertThat(AuthDatabaseSupport.resolveOrFallback(Optional.of("present"), () -> "fallback"))
+        .isEqualTo("present");
+    assertThat(AuthDatabaseSupport.resolveOrFallback(Optional.empty(), () -> "fallback"))
+        .isEqualTo("fallback");
+
+    assertThat(
+            AuthDatabaseSupport.resolveOrTransform(
+                Optional.of("present"), value -> value + "-linked", () -> "created"))
+        .isEqualTo("present-linked");
+    assertThat(
+            AuthDatabaseSupport.resolveOrTransform(
+                Optional.<String>empty(), value -> value + "-linked", () -> "created"))
+        .isEqualTo("created");
+  }
+
+  @Test
+  void retryOnceOnDuplicateKey_retriesSingleConflictAndPropagatesOtherOrRepeatedFailures() {
+    var noConflictCallbacks = new AtomicInteger();
+    assertThat(
+            AuthDatabaseSupport.retryOnceOnDuplicateKey(
+                () -> "first-pass", conflict -> noConflictCallbacks.incrementAndGet()))
+        .isEqualTo("first-pass");
+    assertThat(noConflictCallbacks.get()).isZero();
+
+    var singleConflictAttempts = new AtomicInteger();
+    var capturedConflict = new AtomicReference<DuplicateKeyException>();
+    var recovered =
+        AuthDatabaseSupport.retryOnceOnDuplicateKey(
+            () -> {
+              if (singleConflictAttempts.incrementAndGet() == 1) {
+                throw new DuplicateKeyException("first race");
+              }
+              return "resolved";
+            },
+            capturedConflict::set);
+    assertThat(recovered).isEqualTo("resolved");
+    assertThat(singleConflictAttempts.get()).isEqualTo(2);
+    assertThat(capturedConflict.get()).hasMessage("first race");
+
+    var doubleConflictAttempts = new AtomicInteger();
+    assertThatThrownBy(() ->
+            AuthDatabaseSupport.retryOnceOnDuplicateKey(
+                () -> {
+                  throw new DuplicateKeyException(
+                      "conflict-" + doubleConflictAttempts.incrementAndGet());
+                },
+                conflict -> {}))
+        .isInstanceOf(DuplicateKeyException.class)
+        .hasMessage("conflict-2");
+    assertThat(doubleConflictAttempts.get()).isEqualTo(2);
+
+    var nonDuplicateAttempts = new AtomicInteger();
+    assertThatThrownBy(() ->
+            AuthDatabaseSupport.retryOnceOnDuplicateKey(
+                () -> {
+                  nonDuplicateAttempts.incrementAndGet();
+                  throw new DataIntegrityViolationException("fk violation");
+                },
+                conflict -> {}))
+        .isInstanceOf(DataIntegrityViolationException.class)
+        .hasMessage("fk violation");
+    assertThat(nonDuplicateAttempts.get()).isEqualTo(1);
+  }
+
+  @Test
+  void authRecords_normalizeValidateAndRedactSecretsInToString() {
+    var provider =
+        new OauthProviderRecord(
+            PROVIDER_ID, "  Google ", " https://accounts.google.com ", " Google ", true);
+    assertThat(provider.providerKey()).isEqualTo("google");
+    assertThat(provider.issuerUri()).isEqualTo("https://accounts.google.com");
+    assertThat(provider.displayName()).isEqualTo("Google");
+
+    var authRequest =
+        new OauthAuthorizationRequestRecord(
+            PROVIDER_ID,
+            "nonce-secret-123",
+            "pkce-verifier-secret-456",
+            "http://localhost:8080/api/auth/callback/google",
+            EXPIRES_AT);
+    assertThat(authRequest.toString())
+        .doesNotContain("nonce-secret-123")
+        .doesNotContain("pkce-verifier-secret-456")
+        .contains("[REDACTED]");
+
+    var session = new UserSessionRecord(USER_ID, CREATED_AT, EXPIRES_AT);
+    assertThat(session.userId()).isEqualTo(USER_ID);
+    assertThatThrownBy(() -> new UserSessionRecord(USER_ID, CREATED_AT, CREATED_AT))
+        .isInstanceOf(IllegalArgumentException.class);
+
+    var rawHash = TokenDigests.sha256("raw-cookie-token");
+    var provisionRequest =
+        OidcProvisionRequest.create(
+            PROVIDER_ID,
+            "  google-sub-42  ",
+            "  Ada@Example.COM  ",
+            "  Ada Lovelace  ",
+            rawHash,
+            CREATED_AT,
+            EXPIRES_AT);
+    assertThat(provisionRequest.subject()).isEqualTo("google-sub-42");
+    assertThat(provisionRequest.email()).isEqualTo("ada@example.com");
+    assertThat(provisionRequest.displayName()).isEqualTo("Ada Lovelace");
+    assertThat(provisionRequest.sessionTokenHashBytes()).isEqualTo(rawHash);
+    assertThat(provisionRequest.toString())
+        .doesNotContain(provisionRequest.sessionTokenHashBase64Url())
+        .contains("[REDACTED]");
+  }
+}
