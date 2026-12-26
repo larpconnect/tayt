@@ -2,67 +2,99 @@ package org.larpconnect.tayt.server.auth;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
-import com.github.benmanes.caffeine.cache.Cache;
-import com.github.benmanes.caffeine.cache.Caffeine;
+import com.github.benmanes.caffeine.cache.AsyncCache;
 import com.github.benmanes.caffeine.cache.Ticker;
 import java.net.URI;
-import java.time.Clock;
 import java.time.Duration;
+import java.util.concurrent.ExecutionException;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.boot.http.client.FilteredHostException;
 import org.springframework.http.MediaType;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 
 /**
- * Default {@link OidcDiscoveryClient} performing lazy {@code /.well-known/openid-configuration}
- * retrieval via {@link RestClient}, caching only validated responses in a bounded Caffeine cache.
+ * Default {@link OidcDiscoveryClient} performing single-flight lazy {@code
+ * /.well-known/openid-configuration} retrieval via {@link RestClient}, caching only validated
+ * responses in a bounded Caffeine {@link AsyncCache} so HTTP I/O runs outside map bin locks.
  */
 final class DefaultOidcDiscoveryClient implements OidcDiscoveryClient {
   private static final long MAX_CACHE_ENTRIES = 16L;
 
   private final Logger logger = LoggerFactory.getLogger(DefaultOidcDiscoveryClient.class);
   private final RestClient restClient;
-  private final Cache<URI, OidcProviderMetadata> metadataCache;
+  private final AsyncCache<URI, OidcProviderMetadata> metadataCache;
+  private final Runnable onLookup;
 
   private DefaultOidcDiscoveryClient(
-      RestClient restClient, Cache<URI, OidcProviderMetadata> metadataCache) {
+      RestClient restClient,
+      AsyncCache<URI, OidcProviderMetadata> metadataCache,
+      Runnable onLookup) {
     this.restClient = restClient;
     this.metadataCache = metadataCache;
+    this.onLookup = onLookup;
   }
 
-  static DefaultOidcDiscoveryClient create(RestClient restClient, Clock clock, Duration cacheTtl) {
+  static DefaultOidcDiscoveryClient create(
+      RestClient restClient, Ticker ticker, Duration cacheTtl) {
+    return create(restClient, ticker, cacheTtl, DefaultOidcDiscoveryClient::noOp);
+  }
+
+  static DefaultOidcDiscoveryClient create(
+      RestClient restClient, Ticker ticker, Duration cacheTtl, Runnable onLookup) {
     if (cacheTtl.isNegative() || cacheTtl.isZero()) {
       throw new IllegalArgumentException("cacheTtl must be positive: " + cacheTtl);
     }
-    return createWithCache(restClient, createCache(clock, cacheTtl));
+    var cache =
+        OidcCacheTickers.<URI, OidcProviderMetadata>createAsyncCache(
+            cacheTtl, MAX_CACHE_ENTRIES, ticker);
+    return createWithCache(restClient, cache, onLookup);
   }
+
+  private static void noOp() {}
 
   private static DefaultOidcDiscoveryClient createWithCache(
-      RestClient restClient, Cache<URI, OidcProviderMetadata> metadataCache) {
-    return new DefaultOidcDiscoveryClient(restClient, metadataCache);
-  }
-
-  private static Cache<URI, OidcProviderMetadata> createCache(Clock clock, Duration cacheTtl) {
-    var origin = clock.instant();
-    Ticker ticker = () -> Duration.between(origin, clock.instant()).toNanos();
-    return Caffeine.newBuilder()
-        .expireAfterWrite(cacheTtl)
-        .maximumSize(MAX_CACHE_ENTRIES)
-        .ticker(ticker)
-        .build();
+      RestClient restClient,
+      AsyncCache<URI, OidcProviderMetadata> metadataCache,
+      Runnable onLookup) {
+    return new DefaultOidcDiscoveryClient(restClient, metadataCache, onLookup);
   }
 
   @Override
   public OidcDiscoveryResult discover(URI issuerUri) {
     var normalizedIssuer = GoogleOidcSettings.normalizeIssuerUri(issuerUri);
-    var cached = metadataCache.getIfPresent(normalizedIssuer);
-    if (cached != null) {
-      return new OidcDiscoveryResult.Found(cached);
+    var future = metadataCache.get(normalizedIssuer, this::loadMetadata);
+    onLookup.run();
+    try {
+      return new OidcDiscoveryResult.Found(future.get());
+    } catch (ExecutionException ex) {
+      metadataCache.asMap().remove(normalizedIssuer, future);
+      return mapDiscoveryFailure(ex);
+    } catch (InterruptedException ex) {
+      Thread.currentThread().interrupt();
+      return new OidcDiscoveryResult.Failed("OIDC discovery request interrupted");
     }
-    return fetchAndValidate(normalizedIssuer);
+  }
+
+  private OidcProviderMetadata loadMetadata(URI normalizedIssuer) {
+    return switch (fetchAndValidate(normalizedIssuer)) {
+      case OidcDiscoveryResult.Found(var metadata) -> metadata;
+      case OidcDiscoveryResult.Failed(var reason) -> throw DiscoveryFailedException.create(reason);
+    };
+  }
+
+  private static OidcDiscoveryResult mapDiscoveryFailure(ExecutionException ex) {
+    var cause = ex.getCause();
+    if (cause instanceof DiscoveryFailedException failed) {
+      return new OidcDiscoveryResult.Failed(failed.reason());
+    }
+    if (cause instanceof RuntimeException runtime) {
+      throw runtime;
+    }
+    throw new IllegalStateException("Unexpected OIDC discovery error", cause);
   }
 
   private OidcDiscoveryResult fetchAndValidate(URI normalizedIssuer) {
@@ -74,26 +106,21 @@ final class DefaultOidcDiscoveryClient implements OidcDiscoveryClient {
               .uri(discoveryUri)
               .accept(MediaType.APPLICATION_JSON)
               .retrieve()
+              .onStatus(
+                  status -> !status.is2xxSuccessful(),
+                  (request, response) -> {
+                    throw OidcHttpClientFactory.unexpectedStatusException(
+                        "OIDC discovery", response);
+                  })
               .body(OidcDiscoveryDocument.class);
-      var result = validateDocument(normalizedIssuer, document);
-      cacheIfValid(normalizedIssuer, result);
-      return result;
+      return validateDocument(normalizedIssuer, document);
     } catch (RestClientResponseException ex) {
-      logger.warn(
-          "OIDC discovery request to {} failed with HTTP {}",
-          discoveryUri,
-          ex.getStatusCode().value());
+      logger.warn("event=auth.oidc.discovery_failed status={}", ex.getStatusCode().value());
       return new OidcDiscoveryResult.Failed(
           "OIDC discovery failed with HTTP " + ex.getStatusCode().value());
-    } catch (RestClientException ex) {
-      logger.warn("OIDC discovery request to {} failed: {}", discoveryUri, ex.getMessage());
+    } catch (RestClientException | FilteredHostException ex) {
+      logger.warn("event=auth.oidc.discovery_failed exception={}", ex.getClass().getSimpleName());
       return new OidcDiscoveryResult.Failed("OIDC discovery request failed");
-    }
-  }
-
-  private void cacheIfValid(URI normalizedIssuer, OidcDiscoveryResult result) {
-    if (result instanceof OidcDiscoveryResult.Found(var metadata)) {
-      metadataCache.put(normalizedIssuer, metadata);
     }
   }
 
@@ -132,6 +159,9 @@ final class DefaultOidcDiscoveryClient implements OidcDiscoveryClient {
     try {
       var uri = URI.create(rawUri.trim());
       GoogleOidcSettings.validateAbsoluteHttpUri("endpoint", uri);
+      if (uri.getRawUserInfo() != null || uri.getRawFragment() != null) {
+        return null;
+      }
       if (requireHttps && !"https".equalsIgnoreCase(uri.getScheme())) {
         return null;
       }
@@ -147,4 +177,22 @@ final class DefaultOidcDiscoveryClient implements OidcDiscoveryClient {
       @JsonProperty("authorization_endpoint") @Nullable String authorizationEndpoint,
       @JsonProperty("token_endpoint") @Nullable String tokenEndpoint,
       @JsonProperty("jwks_uri") @Nullable String jwksUri) {}
+
+  private static final class DiscoveryFailedException extends RuntimeException {
+    private static final long serialVersionUID = 1L;
+    private final String reason;
+
+    private DiscoveryFailedException(String reason) {
+      super(reason);
+      this.reason = reason;
+    }
+
+    private static DiscoveryFailedException create(String reason) {
+      return new DiscoveryFailedException(reason);
+    }
+
+    private String reason() {
+      return reason;
+    }
+  }
 }

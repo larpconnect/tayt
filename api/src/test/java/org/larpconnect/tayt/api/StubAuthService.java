@@ -26,7 +26,7 @@ final class StubAuthService implements AuthService {
       @Nullable String rawBindingToken,
       @Nullable String error,
       @Nullable String errorDescription) {
-    return new CallbackResult.Unavailable(UNCONFIGURED_DETAIL);
+    return new CallbackResult.Unavailable(UNCONFIGURED_DETAIL, false);
   }
 
   @Override

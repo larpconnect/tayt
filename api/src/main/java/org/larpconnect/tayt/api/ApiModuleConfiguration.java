@@ -5,6 +5,8 @@ import org.larpconnect.tayt.api.auth.AuthHttpSettings;
 import org.larpconnect.tayt.api.auth.AuthService;
 import org.larpconnect.tayt.api.health.HealthStatusEvaluator;
 import org.larpconnect.tayt.api.health.HealthzController;
+import org.larpconnect.tayt.api.web.ApiExceptionHandler;
+import org.larpconnect.tayt.api.web.ApiSecurityHeadersFilter;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.availability.ApplicationAvailability;
 import org.springframework.boot.health.registry.HealthContributorRegistry;
@@ -48,5 +50,17 @@ public final class ApiModuleConfiguration {
   @Bean
   public AuthController authController(AuthService authService, AuthHttpSettings authHttpSettings) {
     return AuthController.create(authService, authHttpSettings);
+  }
+
+  /** Registers the {@link ApiSecurityHeadersFilter} applying defense-in-depth HTTP headers. */
+  @Bean
+  public ApiSecurityHeadersFilter apiSecurityHeadersFilter() {
+    return ApiSecurityHeadersFilter.create();
+  }
+
+  /** Registers the fail-closed {@link ApiExceptionHandler} scoped to {@link AuthController}. */
+  @Bean
+  public ApiExceptionHandler apiExceptionHandler() {
+    return ApiExceptionHandler.create();
   }
 }

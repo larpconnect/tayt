@@ -3,19 +3,24 @@ package org.larpconnect.tayt.api.auth;
 import com.google.common.base.Splitter;
 import java.time.Duration;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseCookie;
 
 /**
  * Extracts and formats {@code HttpOnly; SameSite=Lax} browser session and OIDC login correlation
- * cookies.
+ * cookies, rejecting ambiguous duplicate cookies of the same name.
  */
 final class SessionCookieSupport {
   private static final String SESSION_COOKIE_PATH = "/";
   private static final String OAUTH_STATE_COOKIE_PATH = AuthController.GOOGLE_CALLBACK_PATH;
   private static final String SAME_SITE_LAX = "Lax";
+  private static final String SESSION_LABEL = "session";
+  private static final String OAUTH_STATE_LABEL = "oauth_state";
   private static final Splitter COOKIE_SPLITTER = Splitter.on(';').trimResults().omitEmptyStrings();
 
+  private final Logger logger = LoggerFactory.getLogger(SessionCookieSupport.class);
   private final AuthHttpSettings settings;
 
   private SessionCookieSupport(AuthHttpSettings settings) {
@@ -27,30 +32,31 @@ final class SessionCookieSupport {
   }
 
   @Nullable String extractSessionToken(HttpHeaders headers) {
-    return extractCookie(headers, settings.sessionCookieName());
+    return extractCookie(headers, settings.effectiveSessionCookieName(), SESSION_LABEL);
   }
 
   @Nullable String extractOauthStateToken(HttpHeaders headers) {
-    return extractCookie(headers, settings.oauthStateCookieName());
+    return extractCookie(headers, settings.effectiveOauthStateCookieName(), OAUTH_STATE_LABEL);
   }
 
   String formatSessionCookie(String rawSessionToken, Duration sessionTtl) {
     return formatCookie(
-        settings.sessionCookieName(), rawSessionToken, SESSION_COOKIE_PATH, sessionTtl);
+        settings.effectiveSessionCookieName(), rawSessionToken, SESSION_COOKIE_PATH, sessionTtl);
   }
 
   String formatClearSessionCookie() {
-    return formatCookie(settings.sessionCookieName(), "", SESSION_COOKIE_PATH, Duration.ZERO);
+    return formatCookie(
+        settings.effectiveSessionCookieName(), "", SESSION_COOKIE_PATH, Duration.ZERO);
   }
 
   String formatOauthStateCookie(String rawBindingToken, Duration ttl) {
     return formatCookie(
-        settings.oauthStateCookieName(), rawBindingToken, OAUTH_STATE_COOKIE_PATH, ttl);
+        settings.effectiveOauthStateCookieName(), rawBindingToken, OAUTH_STATE_COOKIE_PATH, ttl);
   }
 
   String formatClearOauthStateCookie() {
     return formatCookie(
-        settings.oauthStateCookieName(), "", OAUTH_STATE_COOKIE_PATH, Duration.ZERO);
+        settings.effectiveOauthStateCookieName(), "", OAUTH_STATE_COOKIE_PATH, Duration.ZERO);
   }
 
   private String formatCookie(String name, String value, String path, Duration maxAge) {
@@ -64,31 +70,40 @@ final class SessionCookieSupport {
         .toString();
   }
 
-  private static @Nullable String extractCookie(HttpHeaders headers, String cookieName) {
+  private @Nullable String extractCookie(
+      HttpHeaders headers, String cookieName, String cookieLabel) {
     var cookieHeaders = headers.get(HttpHeaders.COOKIE);
     if (cookieHeaders == null) {
       return null;
     }
+    @Nullable String foundValue = null;
+    var matchCount = 0;
     for (var header : cookieHeaders) {
-      var token = findCookieInHeader(header, cookieName);
-      if (token != null) {
-        return token;
-      }
-    }
-    return null;
-  }
-
-  private static @Nullable String findCookieInHeader(String header, String cookieName) {
-    for (var pair : COOKIE_SPLITTER.split(header)) {
-      var equalsIndex = pair.indexOf('=');
-      if (equalsIndex > 0) {
-        var name = pair.substring(0, equalsIndex).trim();
-        if (cookieName.equals(name)) {
-          return unquote(pair.substring(equalsIndex + 1).trim());
+      for (var pair : COOKIE_SPLITTER.split(header)) {
+        var value = extractMatchingPair(pair, cookieName);
+        if (value != null) {
+          foundValue = value;
+          matchCount++;
+          if (matchCount > 1) {
+            logger.warn("event=auth.cookie.duplicate_rejected cookie={}", cookieLabel);
+            return null;
+          }
         }
       }
     }
-    return null;
+    return foundValue;
+  }
+
+  private static @Nullable String extractMatchingPair(String pair, String cookieName) {
+    var equalsIndex = pair.indexOf('=');
+    if (equalsIndex <= 0) {
+      return null;
+    }
+    var name = pair.substring(0, equalsIndex).trim();
+    if (!cookieName.equals(name)) {
+      return null;
+    }
+    return unquote(pair.substring(equalsIndex + 1).trim());
   }
 
   private static String unquote(String value) {

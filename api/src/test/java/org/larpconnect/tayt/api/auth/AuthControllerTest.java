@@ -147,9 +147,9 @@ final class AuthControllerTest {
   }
 
   @Test
-  void handleGoogleCallback_badRequest_returns400ProblemAndClearsOauthStateCookie() {
+  void handleGoogleCallback_badRequestWithoutConsumedHandshake_doesNotClearOauthStateCookie() {
     var service = new RecordingAuthService();
-    service.callbackResult = new CallbackResult.BadRequest("Missing code parameter.");
+    service.callbackResult = new CallbackResult.BadRequest("Missing code parameter.", false);
     var controller = AuthController.create(service, HTTP_SETTINGS);
 
     var response =
@@ -160,36 +160,59 @@ final class AuthControllerTest {
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
     assertThat(response.getHeaders().getContentType())
         .isEqualTo(MediaType.APPLICATION_PROBLEM_JSON);
-    assertThat(response.getHeaders().get(HttpHeaders.SET_COOKIE))
-        .singleElement()
-        .asString()
-        .contains("tayt_oauth_state=")
-        .contains("Path=/api/auth/callback/google")
-        .contains("Max-Age=0");
+    assertThat(response.getHeaders().get(HttpHeaders.SET_COOKIE)).isNull();
   }
 
   @Test
-  void handleGoogleCallback_unauthorized_returns401ProblemAndClearsOauthStateCookie() {
+  void handleGoogleCallback_badRequestWithConsumedHandshake_clearsOauthStateCookie() {
     var service = new RecordingAuthService();
-    service.callbackResult = new CallbackResult.Unauthorized("Invalid or expired state.");
+    service.callbackResult = new CallbackResult.BadRequest("Upstream error.", true);
+    var controller = AuthController.create(service, HTTP_SETTINGS);
+
+    var response =
+        controller.handleGoogleCallback(
+            null, "state-1", "access_denied", "User cancelled", new HttpHeaders());
+
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+    assertThat(response.getHeaders().get(HttpHeaders.SET_COOKIE))
+        .singleElement()
+        .asString()
+        .contains("tayt_oauth_state=", "Path=/api/auth/callback/google", "Max-Age=0");
+  }
+
+  @Test
+  void handleGoogleCallback_unauthorized_respectsClearOauthStateCookieFlag() {
+    var service = new RecordingAuthService();
+    service.callbackResult = new CallbackResult.Unauthorized("Invalid or expired state.", false);
     var controller = AuthController.create(service, HTTP_SETTINGS);
 
     var response =
         controller.handleGoogleCallback("code-1", "bad-state", null, null, new HttpHeaders());
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+    assertThat(response.getHeaders().get(HttpHeaders.SET_COOKIE)).isNull();
+  }
+
+  @Test
+  void handleGoogleCallback_conflict_returns409ProblemAndClearsOauthStateCookie() {
+    var service = new RecordingAuthService();
+    service.callbackResult = new CallbackResult.Conflict("Account email already registered.", true);
+    var controller = AuthController.create(service, HTTP_SETTINGS);
+
+    var response =
+        controller.handleGoogleCallback("code-1", "state-1", null, null, new HttpHeaders());
+
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
     assertThat(response.getHeaders().get(HttpHeaders.SET_COOKIE))
         .singleElement()
         .asString()
-        .contains("tayt_oauth_state=")
-        .contains("Path=/api/auth/callback/google")
-        .contains("Max-Age=0");
+        .contains("tayt_oauth_state=", "Path=/api/auth/callback/google", "Max-Age=0");
   }
 
   @Test
   void handleGoogleCallback_unavailable_returns503ProblemAndClearsOauthStateCookie() {
     var service = new RecordingAuthService();
-    service.callbackResult = new CallbackResult.Unavailable("OIDC discovery unreachable.");
+    service.callbackResult = new CallbackResult.Unavailable("OIDC discovery unreachable.", true);
     var controller = AuthController.create(service, HTTP_SETTINGS);
 
     var response =
@@ -243,7 +266,7 @@ final class AuthControllerTest {
     private SessionLookupResult sessionResult =
         new SessionLookupResult.Unauthenticated(false, false);
     private LoginStartResult loginResult = new LoginStartResult.Unavailable("Unconfigured");
-    private CallbackResult callbackResult = new CallbackResult.Unavailable("Unconfigured");
+    private CallbackResult callbackResult = new CallbackResult.Unavailable("Unconfigured", false);
 
     @Override
     public SessionLookupResult inspectSession(@Nullable String rawSessionToken) {

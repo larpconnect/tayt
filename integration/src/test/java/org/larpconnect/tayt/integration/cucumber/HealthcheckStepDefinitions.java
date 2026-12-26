@@ -254,7 +254,8 @@ public final class HealthcheckStepDefinitions {
             response.path(),
             response.statusCode(),
             response.contentType(),
-            response.body());
+            response.body(),
+            response.headers());
   }
 
   /** Asserts the response JSON contains exclusively the expected status field with no extras. */
@@ -353,7 +354,8 @@ public final class HealthcheckStepDefinitions {
           response.path(),
           response.statusCode(),
           response.contentType(),
-          response.body());
+          response.body(),
+          response.headers());
     }
   }
 
@@ -418,7 +420,8 @@ public final class HealthcheckStepDefinitions {
             response.path(),
             response.statusCode(),
             response.contentType(),
-            response.body());
+            response.body(),
+            response.headers());
     OpenApiContractValidator.assertExclusiveStringField(
         response.body(), "status", expectedHealthStatus);
   }

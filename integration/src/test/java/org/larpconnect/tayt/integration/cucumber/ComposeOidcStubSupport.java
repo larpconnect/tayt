@@ -13,10 +13,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Map;
-import java.util.concurrent.TimeUnit;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.testcontainers.containers.ComposeContainer;
 import org.testcontainers.containers.output.Slf4jLogConsumer;
 import org.testcontainers.containers.wait.strategy.Wait;
@@ -40,7 +38,6 @@ final class ComposeOidcStubSupport {
           PUBLIC_BASE_URL_ENV);
   private static final String OIDC_OVERRIDE_RELATIVE_PATH =
       "integration/src/test/resources/oidc/compose.oidc-stub.yaml";
-  private static final long COMPOSE_CONFIG_TIMEOUT_SECONDS = 30;
   private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(5);
   private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(10);
 
@@ -111,39 +108,8 @@ final class ComposeOidcStubSupport {
 
   static ComposeDatabaseSupport.CommandOutcome runComposeConfigWithoutOidcCredentials(
       Path composeFile) {
-    @Nullable Path stderrFile = null;
-    try {
-      stderrFile = Files.createTempFile("tayt-compose-no-oidc-", ".err");
-      var builder =
-          new ProcessBuilder(
-              "docker",
-              "compose",
-              "-f",
-              composeFile.toString(),
-              "--env-file",
-              "/dev/null",
-              "config");
-      builder.redirectOutput(ProcessBuilder.Redirect.DISCARD);
-      builder.redirectError(stderrFile.toFile());
-      configureDatabaseOnlyEnvironment(builder.environment());
-      var process = builder.start();
-      if (!process.waitFor(COMPOSE_CONFIG_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
-        process.destroyForcibly();
-        throw new IllegalStateException(
-            "Timed out running docker compose config after "
-                + COMPOSE_CONFIG_TIMEOUT_SECONDS
-                + "s");
-      }
-      var stderr = Files.readString(stderrFile, StandardCharsets.UTF_8);
-      return new ComposeDatabaseSupport.CommandOutcome(process.exitValue(), stderr);
-    } catch (InterruptedException ex) {
-      Thread.currentThread().interrupt();
-      throw new IllegalStateException("Interrupted while running docker compose config", ex);
-    } catch (IOException ex) {
-      throw new IllegalStateException("Failed to execute docker compose config", ex);
-    } finally {
-      deleteTempFileQuietly(stderrFile);
-    }
+    return ComposeDatabaseSupport.runComposeConfig(
+        composeFile, ComposeOidcStubSupport::configureDatabaseOnlyEnvironment);
   }
 
   private static void configureDatabaseOnlyEnvironment(Map<String, String> environment) {
@@ -159,18 +125,6 @@ final class ComposeOidcStubSupport {
       ComposeContainer container, String variableName) {
     @Nullable String value = System.getenv(variableName);
     return value != null && !value.isBlank() ? container.withEnv(variableName, value) : container;
-  }
-
-  private static void deleteTempFileQuietly(@Nullable Path tempFile) {
-    if (tempFile == null) {
-      return;
-    }
-    try {
-      Files.deleteIfExists(tempFile);
-    } catch (IOException ex) {
-      LoggerFactory.getLogger(ComposeOidcStubSupport.class)
-          .warn("Failed to clean up temporary file {}", tempFile, ex);
-    }
   }
 
   static final class OidcStubClient implements AutoCloseable {

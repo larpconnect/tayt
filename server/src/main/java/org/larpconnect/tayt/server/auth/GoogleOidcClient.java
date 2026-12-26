@@ -15,9 +15,7 @@ public interface GoogleOidcClient {
    * @return configured {@link GoogleOidcClient}
    */
   static GoogleOidcClient create(GoogleOidcSettings settings) {
-    var restClient =
-        OidcHttpClientFactory.createRestClient(
-            settings.httpConnectTimeout(), settings.httpReadTimeout());
+    var restClient = OidcHttpClientFactory.createRestClient(settings);
     return create(settings, restClient);
   }
 

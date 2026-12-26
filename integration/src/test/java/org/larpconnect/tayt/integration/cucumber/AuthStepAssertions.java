@@ -70,7 +70,8 @@ final class AuthStepAssertions {
         response.path(),
         response.statusCode(),
         response.contentType(),
-        response.body());
+        response.body(),
+        response.headers());
   }
 
   static void assertUnauthenticatedSessionBody(String body, boolean expectedGoogleLoginEnabled) {
@@ -147,16 +148,6 @@ final class AuthStepAssertions {
     assertThat(json.path("status").asInt(-1))
         .as("ProblemDetail JSON status for %s", response.path())
         .isEqualTo(expectedStatus);
-  }
-
-  static void assertSessionMatchesPublicUserId(
-      String responseBody, UUID expectedPublicUserId, String expectedPrimaryEmail) {
-    var json = JSON_MAPPER.readTree(responseBody);
-    assertThat(json.path("authenticated").asBoolean(false)).isTrue();
-    assertThat(json.path("googleLoginEnabled").asBoolean(false)).isTrue();
-    var userNode = json.path("user");
-    assertThat(UUID.fromString(userNode.path("id").asString())).isEqualTo(expectedPublicUserId);
-    assertThat(userNode.path("primaryEmail").asString()).isEqualTo(expectedPrimaryEmail);
   }
 
   static void assertUserWritesDenied(

@@ -53,18 +53,19 @@ final class AuthHttpResponseFactory {
   }
 
   ResponseEntity<?> callbackResponse(CallbackResult result) {
-    var clearOauthStateCookie = cookieSupport.formatClearOauthStateCookie();
     return switch (result) {
       case CallbackResult.Authenticated(var rawSessionToken, var sessionTtl) ->
           callbackSuccessRedirect(
               cookieSupport.formatSessionCookie(rawSessionToken, sessionTtl),
-              clearOauthStateCookie);
-      case CallbackResult.BadRequest(var detail) ->
-          callbackProblem(HttpStatus.BAD_REQUEST, detail, clearOauthStateCookie);
-      case CallbackResult.Unauthorized(var detail) ->
-          callbackProblem(HttpStatus.UNAUTHORIZED, detail, clearOauthStateCookie);
-      case CallbackResult.Unavailable(var detail) ->
-          callbackProblem(HttpStatus.SERVICE_UNAVAILABLE, detail, clearOauthStateCookie);
+              cookieSupport.formatClearOauthStateCookie());
+      case CallbackResult.BadRequest(var detail, var clearCookie) ->
+          callbackProblem(HttpStatus.BAD_REQUEST, detail, clearCookie);
+      case CallbackResult.Unauthorized(var detail, var clearCookie) ->
+          callbackProblem(HttpStatus.UNAUTHORIZED, detail, clearCookie);
+      case CallbackResult.Conflict(var detail, var clearCookie) ->
+          callbackProblem(HttpStatus.CONFLICT, detail, clearCookie);
+      case CallbackResult.Unavailable(var detail, var clearCookie) ->
+          callbackProblem(HttpStatus.SERVICE_UNAVAILABLE, detail, clearCookie);
     };
   }
 
@@ -112,15 +113,18 @@ final class AuthHttpResponseFactory {
   }
 
   private ResponseEntity<AuthProblemResponse> callbackProblem(
-      HttpStatus status, String detail, String clearOauthStateCookieHeader) {
+      HttpStatus status, String detail, boolean clearOauthStateCookie) {
     var payload =
         new AuthProblemResponse(
             ABOUT_BLANK_TYPE, status.getReasonPhrase(), status.value(), detail, CALLBACK_INSTANCE);
-    return ResponseEntity.status(status)
-        .contentType(MediaType.APPLICATION_PROBLEM_JSON)
-        .header(HttpHeaders.SET_COOKIE, clearOauthStateCookieHeader)
-        .cacheControl(CacheControl.noStore())
-        .body(payload);
+    var builder =
+        ResponseEntity.status(status)
+            .contentType(MediaType.APPLICATION_PROBLEM_JSON)
+            .cacheControl(CacheControl.noStore());
+    if (clearOauthStateCookie) {
+      builder.header(HttpHeaders.SET_COOKIE, cookieSupport.formatClearOauthStateCookie());
+    }
+    return builder.body(payload);
   }
 
   private ResponseEntity<AuthProblemResponse> problem(

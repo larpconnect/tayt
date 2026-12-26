@@ -42,6 +42,7 @@ plugins.withType<JavaPlugin> {
   dependencies {
     "errorprone"(libs.findLibrary("errorprone-core").get())
     "errorprone"(libs.findLibrary("nullaway").get())
+    "spotbugsPlugins"(libs.findLibrary("findsecbugs-plugin").get())
   }
 
   tasks.withType<JavaCompile>().configureEach {

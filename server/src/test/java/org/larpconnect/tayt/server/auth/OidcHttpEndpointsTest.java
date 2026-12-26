@@ -2,6 +2,7 @@ package org.larpconnect.tayt.server.auth;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.larpconnect.tayt.server.auth.OidcTestServerSupport.createLoopbackRestClient;
 import static org.larpconnect.tayt.server.auth.OidcTestServerSupport.generateRsaKey;
 import static org.larpconnect.tayt.server.auth.OidcTestServerSupport.parseForm;
 import static org.larpconnect.tayt.server.auth.OidcTestServerSupport.sendJson;
@@ -92,7 +93,9 @@ final class OidcHttpEndpointsTest {
   @Test
   void discoveryClient_lazyDiscoveryCachesWithinTtlAndRefreshesAfterExpiry() {
     var clock = new MutableClock(BASE_TIME);
-    var client = OidcDiscoveryClient.create(settingsFor(baseUri), clock);
+    var restClient = OidcHttpClientFactory.createRestClient(settingsFor(baseUri));
+    var client =
+        DefaultOidcDiscoveryClient.create(restClient, clock, OidcDiscoveryClient.DEFAULT_CACHE_TTL);
     assertThat(discoveryCalls.get()).isZero();
 
     var first = client.discover(baseUri);
@@ -113,8 +116,7 @@ final class OidcHttpEndpointsTest {
 
   @Test
   void discoveryClient_invalidIssuerEndpointsOrHttpError_failsWithoutCaching() {
-    var client =
-        OidcDiscoveryClient.create(settingsFor(baseUri), Clock.fixed(BASE_TIME, ZoneOffset.UTC));
+    var client = OidcDiscoveryClient.create(settingsFor(baseUri));
 
     discoveryBody.set(validDiscoveryJson("https://wrong.issuer.example"));
     assertThat(client.discover(baseUri)).isInstanceOf(OidcDiscoveryResult.Failed.class);
@@ -140,12 +142,12 @@ final class OidcHttpEndpointsTest {
 
   @Test
   void discoveryClient_nonPositiveCacheTtl_throwsIllegalArgumentException() {
-    var restClient =
-        OidcHttpClientFactory.createRestClient(Duration.ofSeconds(1), Duration.ofSeconds(1));
-    var clock = Clock.fixed(BASE_TIME, ZoneOffset.UTC);
-    assertThatThrownBy(() -> OidcDiscoveryClient.create(restClient, clock, Duration.ZERO))
+    var restClient = createLoopbackRestClient(Duration.ofSeconds(1), Duration.ofSeconds(1));
+    var ticker = OidcCacheTickers.systemTicker();
+    assertThatThrownBy(() -> DefaultOidcDiscoveryClient.create(restClient, ticker, Duration.ZERO))
         .isInstanceOf(IllegalArgumentException.class);
-    assertThatThrownBy(() -> OidcDiscoveryClient.create(restClient, clock, Duration.ofSeconds(-5)))
+    assertThatThrownBy(
+            () -> DefaultOidcDiscoveryClient.create(restClient, ticker, Duration.ofSeconds(-5)))
         .isInstanceOf(IllegalArgumentException.class);
   }
 

@@ -76,5 +76,7 @@ final class ApiModuleConfigurationTest {
     var response = controller.initiateGoogleLogin();
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+    assertThat(configuration.apiSecurityHeadersFilter()).isNotNull();
+    assertThat(configuration.apiExceptionHandler()).isNotNull();
   }
 }

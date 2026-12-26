@@ -60,6 +60,8 @@ final class AuthHttpSettingsTest {
             "tayt_oauth_state");
 
     assertThat(localHttp.secureCookie()).isFalse();
+    assertThat(localHttp.effectiveSessionCookieName()).isEqualTo("tayt_session");
+    assertThat(localHttp.effectiveOauthStateCookieName()).isEqualTo("tayt_oauth_state");
     assertThat(localHttp.expectedOrigin()).isEqualTo("http://localhost:8080");
     assertThat(defaultHttpPort.secureCookie()).isFalse();
     assertThat(defaultHttpPort.expectedOrigin()).isEqualTo("http://example.com");
@@ -68,19 +70,19 @@ final class AuthHttpSettingsTest {
   }
 
   @Test
-  void secureCookieAndExpectedOrigin_httpsSchemesAndPorts_normalizeCorrectly() {
+  void secureCookieAndExpectedOrigin_httpsSchemesAndPrefixes_normalizeCorrectly() {
     var defaultHttpsPort =
         new AuthHttpSettings(
-            URI.create("HTTPS://Skein.Example:443/app"),
+            URI.create("HTTPS://Skein.Example:443/"),
             "tayt_session",
             Duration.ofHours(24),
             "tayt_oauth_state");
-    var customHttpsPort =
+    var alreadyPrefixed =
         new AuthHttpSettings(
             URI.create("https://skein.example:8443"),
-            "tayt_session",
+            "__Host-sid",
             Duration.ofHours(24),
-            "tayt_oauth_state");
+            "__Secure-state");
     var httpsOn80 =
         new AuthHttpSettings(
             URI.create("https://skein.example:80"),
@@ -89,14 +91,17 @@ final class AuthHttpSettingsTest {
             "tayt_oauth_state");
 
     assertThat(defaultHttpsPort.secureCookie()).isTrue();
+    assertThat(defaultHttpsPort.effectiveSessionCookieName()).isEqualTo("__Host-tayt_session");
+    assertThat(defaultHttpsPort.effectiveOauthStateCookieName())
+        .isEqualTo("__Secure-tayt_oauth_state");
     assertThat(defaultHttpsPort.expectedOrigin()).isEqualTo("https://skein.example");
-    assertThat(customHttpsPort.secureCookie()).isTrue();
-    assertThat(customHttpsPort.expectedOrigin()).isEqualTo("https://skein.example:8443");
+    assertThat(alreadyPrefixed.effectiveSessionCookieName()).isEqualTo("__Host-sid");
+    assertThat(alreadyPrefixed.effectiveOauthStateCookieName()).isEqualTo("__Secure-state");
     assertThat(httpsOn80.expectedOrigin()).isEqualTo("https://skein.example:80");
   }
 
   @Test
-  void constructor_invalidValues_throwsIllegalArgumentException() {
+  void constructor_invalidBaseUrls_throwsIllegalArgumentException() {
     assertThatThrownBy(() ->
             new AuthHttpSettings(
                 URI.create("/relative"), "tayt_session", Duration.ofHours(1), "tayt_oauth_state"))
@@ -117,32 +122,112 @@ final class AuthHttpSettingsTest {
         .isInstanceOf(IllegalArgumentException.class);
     assertThatThrownBy(() ->
             new AuthHttpSettings(
-                URI.create("http://localhost:8080"), " ", Duration.ofHours(1), "tayt_oauth_state"))
-        .isInstanceOf(IllegalArgumentException.class);
-    assertThatThrownBy(() ->
-            new AuthHttpSettings(
-                URI.create("http://localhost:8080"),
-                "tayt_session",
-                Duration.ZERO,
-                "tayt_oauth_state"))
-        .isInstanceOf(IllegalArgumentException.class);
-    assertThatThrownBy(() ->
-            new AuthHttpSettings(
-                URI.create("http://localhost:8080"),
-                "tayt_session",
-                Duration.ofSeconds(-5),
-                "tayt_oauth_state"))
-        .isInstanceOf(IllegalArgumentException.class);
-    assertThatThrownBy(() ->
-            new AuthHttpSettings(
-                URI.create("http://localhost:8080"), "tayt_session", Duration.ofHours(1), "  "))
-        .isInstanceOf(IllegalArgumentException.class);
-    assertThatThrownBy(() ->
-            new AuthHttpSettings(
-                URI.create("http://localhost:8080"),
+                URI.create("https://user@skein.example"),
                 "tayt_session",
                 Duration.ofHours(1),
-                "tayt_session"))
+                "tayt_oauth_state"))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() ->
+            new AuthHttpSettings(
+                URI.create("https://skein.example?a=1"),
+                "tayt_session",
+                Duration.ofHours(1),
+                "tayt_oauth_state"))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() ->
+            new AuthHttpSettings(
+                URI.create("https://skein.example#frag"),
+                "tayt_session",
+                Duration.ofHours(1),
+                "tayt_oauth_state"))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() ->
+            new AuthHttpSettings(
+                URI.create("https://skein.example/app"),
+                "tayt_session",
+                Duration.ofHours(1),
+                "tayt_oauth_state"))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void constructor_invalidCookieTokenSyntaxOrRawLength_throwsIllegalArgumentException() {
+    var http = URI.create("http://localhost:8080");
+    var maxName = "a".repeat(128);
+
+    assertThatThrownBy(() -> new AuthHttpSettings(http, " ", Duration.ofHours(1), "s"))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> new AuthHttpSettings(http, "bad;name", Duration.ofHours(1), "s"))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> new AuthHttpSettings(http, "bad name", Duration.ofHours(1), "s"))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> new AuthHttpSettings(http, maxName + "a", Duration.ofHours(1), "s"))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void constructor_cookiePrefixesOverHttp_throwsIllegalArgumentException() {
+    var http = URI.create("http://localhost:8080");
+
+    assertThatThrownBy(() -> new AuthHttpSettings(http, "__Host-sid", Duration.ofHours(1), "s"))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> new AuthHttpSettings(http, "__Secure-sid", Duration.ofHours(1), "s"))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> new AuthHttpSettings(http, "sid", Duration.ofHours(1), "__Host-s"))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> new AuthHttpSettings(http, "sid", Duration.ofHours(1), "__Secure-s"))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void constructor_mismatchedSessionCookiePrefixOverHttps_throwsIllegalArgumentException() {
+    var https = URI.create("https://skein.example");
+
+    assertThatThrownBy(
+            () -> new AuthHttpSettings(https, "__Secure-sid", Duration.ofHours(1), "oauth_state"))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("__Secure-");
+  }
+
+  @Test
+  void constructor_mismatchedOauthStateCookiePrefixOverHttps_throwsIllegalArgumentException() {
+    var https = URI.create("https://skein.example");
+
+    assertThatThrownBy(
+            () -> new AuthHttpSettings(https, "sid", Duration.ofHours(1), "__Host-oauth_state"))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("__Host-");
+  }
+
+  @Test
+  void constructor_effectivePrefixedCookieNameExceedsMaxLength_throwsIllegalArgumentException() {
+    var https = URI.create("https://skein.example");
+    var maxName = "a".repeat(128);
+
+    assertThatThrownBy(() -> new AuthHttpSettings(https, maxName, Duration.ofHours(1), "s"))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> new AuthHttpSettings(https, "sid", Duration.ofHours(1), maxName))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void constructor_outOfRangeSessionTtl_throwsIllegalArgumentException() {
+    var http = URI.create("http://localhost:8080");
+
+    assertThatThrownBy(() -> new AuthHttpSettings(http, "sid", Duration.ZERO, "s"))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> new AuthHttpSettings(http, "sid", Duration.ofMillis(999), "s"))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> new AuthHttpSettings(http, "sid", Duration.ofDays(31), "s"))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void constructor_duplicateEffectiveCookieNames_throwsIllegalArgumentException() {
+    var http = URI.create("http://localhost:8080");
+
+    assertThatThrownBy(
+            () -> new AuthHttpSettings(http, "tayt_session", Duration.ofHours(1), "tayt_session"))
         .isInstanceOf(IllegalArgumentException.class);
   }
 }

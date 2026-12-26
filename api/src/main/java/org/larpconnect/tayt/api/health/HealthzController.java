@@ -1,5 +1,6 @@
 package org.larpconnect.tayt.api.health;
 
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -31,6 +32,7 @@ public final class HealthzController {
     var httpStatus = status == HealthStatus.UP ? HttpStatus.OK : HttpStatus.INTERNAL_SERVER_ERROR;
     return ResponseEntity.status(httpStatus)
         .contentType(MediaType.APPLICATION_JSON)
+        .cacheControl(CacheControl.noStore())
         .body(new HealthResponse(status));
   }
 }

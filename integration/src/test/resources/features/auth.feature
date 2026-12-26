@@ -38,10 +38,10 @@ Feature: Google OIDC browser authentication, 3NF-5NF identity persistence, and R
       Then PostgreSQL retains exactly 1 user and 1 OAuth identity row while recording 2 active sessions for "alice.vane@example.org"
 
     @tier1
-    Scenario: Second Google OIDC subject with an already-verified email links to the existing user without duplicating accounts
+    Scenario: Second Google OIDC subject with an already-registered email is rejected with 409 Conflict without linking accounts
       Given authentication state is clean and "Alice Vane" has signed in via OIDC with email "Alice.Vane@Example.org" and subject "google-sub-alice-001"
-      When a second Google OIDC subject "google-sub-alice-002" signs in with verified email "ALICE.VANE@example.org" for "Alice Vane"
-      Then PostgreSQL links both OIDC subjects "google-sub-alice-001" and "google-sub-alice-002" to the existing user without duplicating users or user emails
+      When a second Google OIDC subject "google-sub-alice-002" attempts to sign in with verified email "ALICE.VANE@example.org" for "Alice Vane"
+      Then the callback fails with OpenAPI-valid status 409 problem details, clears tayt_oauth_state, and leaves exactly 1 user, 1 OAuth identity, and 1 session
 
   Rule: PostgreSQL schema ACLs and forced Row-Level Security strictly isolate user identity records
 
@@ -77,7 +77,7 @@ Feature: Google OIDC browser authentication, 3NF-5NF identity persistence, and R
       Given the serving stack is running and ready behind the Front Door Proxy
       And authentication state is clean
       When an external client sends an OIDC callback with an unknown state parameter
-      Then the callback fails with OpenAPI-valid status 401 problem details and persists zero users or sessions
+      Then the callback fails with OpenAPI-valid status 401 problem details without setting cookies and persists zero users or sessions
 
     @tier2
     Scenario: OIDC callback missing or mismatching the tayt_oauth_state cookie is rejected without invalidating the initiating browser
@@ -96,6 +96,14 @@ Feature: Google OIDC browser authentication, 3NF-5NF identity persistence, and R
       Then the Front Door Proxy preserves OpenAPI-valid status 503 problem details without persisting records and the OIDC stub resets cleanly
 
     @tier2
+    Scenario: Configured issuer mismatch fails closed with 503 when identities exist
+      Given the serving stack is running and ready behind the Front Door Proxy
+      And authentication state is clean and "Alice Vane" has signed in via OIDC with email "Alice.Vane@Example.org" and subject "google-sub-alice-001"
+      And the Google OAuth provider issuer URI in PostgreSQL is mismatched and the server restarts cold
+      When an external client initiates Google login through the Front Door Proxy
+      Then Google login fails closed with OpenAPI-valid status 503 problem details, creates zero authorization requests, and keeps the provider issuer URI immutable
+
+    @tier2
     Scenario: Replaying an already-consumed OIDC callback state returns OpenAPI-valid 401 problem details without creating a new session
       Given the serving stack is running and ready behind the Front Door Proxy
       And authentication state is clean and the Google OIDC identity is "Alice Vane" with email "Alice.Vane@Example.org" and subject "google-sub-alice-001"
@@ -107,14 +115,14 @@ Feature: Google OIDC browser authentication, 3NF-5NF identity persistence, and R
       Given the serving stack is running and ready behind the Front Door Proxy
       And authentication state is clean and the Google OIDC identity has an unverified email "unverified@example.org" and subject "google-sub-unverified-001"
       When an HTTP client completes a full OIDC login and callback through the Front Door Proxy
-      Then the callback fails with OpenAPI-valid status 401 problem details and persists zero users or sessions
+      Then the callback fails with OpenAPI-valid status 401 problem details, clears tayt_oauth_state, and persists zero users or sessions
 
     @tier2
     Scenario: OIDC callback with a tampered ID token nonce returns OpenAPI-valid 401 problem details and persists no records
       Given the serving stack is running and ready behind the Front Door Proxy
       And authentication state is clean and the Google OIDC identity returns a tampered nonce for email "tampered@example.org" and subject "google-sub-tampered-001"
       When an HTTP client completes a full OIDC login and callback through the Front Door Proxy
-      Then the callback fails with OpenAPI-valid status 401 problem details and persists zero users or sessions
+      Then the callback fails with OpenAPI-valid status 401 problem details, clears tayt_oauth_state, and persists zero users or sessions
 
     @tier2
     Scenario: Cross-site POST to logout is rejected with OpenAPI-valid 403 problem details without revoking the session

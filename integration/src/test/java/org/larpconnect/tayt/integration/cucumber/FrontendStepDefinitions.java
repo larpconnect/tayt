@@ -191,7 +191,8 @@ public final class FrontendStepDefinitions {
             response.path(),
             response.statusCode(),
             response.contentType(),
-            response.body());
+            response.body(),
+            response.headers());
     OpenApiContractValidator.assertExclusiveStringField(
         response.body(), "status", expectedHealthStatus);
   }

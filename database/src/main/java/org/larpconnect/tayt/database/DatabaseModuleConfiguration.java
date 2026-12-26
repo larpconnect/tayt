@@ -280,14 +280,19 @@ public final class DatabaseModuleConfiguration {
    *
    * @param userJdbcClient primary {@code tayt_user} {@link JdbcClient}
    * @param adminJdbcClient qualified {@code tayt_admin} {@link JdbcClient}
-   * @return dual-pool composite {@link DatabaseProbe}
+   * @param cacheTtl ISO-8601 TTL memoizing dual-pool probe outcomes (default {@code PT1S})
+   * @return cached dual-pool composite {@link DatabaseProbe}
    */
   @Bean
   public DatabaseProbe databaseProbe(
-      JdbcClient userJdbcClient, @AdminDatabase JdbcClient adminJdbcClient) {
-    return DatabaseProbe.createComposite(
-        DatabaseProbe.create(userJdbcClient, USER_POOL_LABEL),
-        DatabaseProbe.create(adminJdbcClient, ADMIN_POOL_LABEL));
+      JdbcClient userJdbcClient,
+      @AdminDatabase JdbcClient adminJdbcClient,
+      @Value("${tayt.database.health-probe.cache-ttl:PT1S}") String cacheTtl) {
+    var composite =
+        DatabaseProbe.createComposite(
+            DatabaseProbe.create(userJdbcClient, USER_POOL_LABEL),
+            DatabaseProbe.create(adminJdbcClient, ADMIN_POOL_LABEL));
+    return DatabaseProbe.createCaching(composite, DatabaseProbe.parseCacheTtl(cacheTtl));
   }
 
   /**

@@ -21,4 +21,9 @@ public record OauthProviderRecord(
     issuerUri = AuthDatabaseSupport.requireNonBlankTrimmed("issuerUri", issuerUri);
     displayName = AuthDatabaseSupport.requireNonBlankTrimmed("displayName", displayName);
   }
+
+  /** Returns a copy of this record with {@code issuerUri} replaced and validated. */
+  public OauthProviderRecord withIssuerUri(String newIssuerUri) {
+    return new OauthProviderRecord(id, providerKey, newIssuerUri, displayName, enabled);
+  }
 }

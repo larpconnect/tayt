@@ -78,7 +78,8 @@ final class HealthzWebMvcTest {
         "/healthz",
         200,
         formatContentType(result.getResponseHeaders().getContentType()),
-        body);
+        body,
+        OpenApiContractValidator.headerMap(result.getResponseHeaders().headerSet()));
   }
 
   @Test
@@ -98,7 +99,8 @@ final class HealthzWebMvcTest {
         "/healthz",
         500,
         formatContentType(result.getResponseHeaders().getContentType()),
-        body);
+        body,
+        OpenApiContractValidator.headerMap(result.getResponseHeaders().headerSet()));
   }
 
   @Test
@@ -119,7 +121,8 @@ final class HealthzWebMvcTest {
         "/healthz",
         500,
         formatContentType(result.getResponseHeaders().getContentType()),
-        body);
+        body,
+        OpenApiContractValidator.headerMap(result.getResponseHeaders().headerSet()));
   }
 
   @Test
@@ -138,7 +141,8 @@ final class HealthzWebMvcTest {
         "/healthz",
         500,
         formatContentType(result.getResponseHeaders().getContentType()),
-        body);
+        body,
+        OpenApiContractValidator.headerMap(result.getResponseHeaders().headerSet()));
   }
 
   @Test
@@ -159,7 +163,8 @@ final class HealthzWebMvcTest {
         "/healthz",
         500,
         formatContentType(result.getResponseHeaders().getContentType()),
-        body);
+        body,
+        OpenApiContractValidator.headerMap(result.getResponseHeaders().headerSet()));
   }
 
   @Test
@@ -180,7 +185,8 @@ final class HealthzWebMvcTest {
         "/healthz",
         500,
         formatContentType(result.getResponseHeaders().getContentType()),
-        body);
+        body,
+        OpenApiContractValidator.headerMap(result.getResponseHeaders().headerSet()));
   }
 
   @Test
@@ -201,7 +207,8 @@ final class HealthzWebMvcTest {
         "/healthz",
         500,
         formatContentType(result.getResponseHeaders().getContentType()),
-        body);
+        body,
+        OpenApiContractValidator.headerMap(result.getResponseHeaders().headerSet()));
   }
 
   private @Nullable String formatContentType(@Nullable MediaType mediaType) {

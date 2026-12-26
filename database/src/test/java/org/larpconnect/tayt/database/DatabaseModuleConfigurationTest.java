@@ -66,7 +66,7 @@ final class DatabaseModuleConfigurationTest {
     var configuration = new DatabaseModuleConfiguration();
     var indicator =
         configuration.databaseHealthIndicator(
-            configuration.databaseProbe(userJdbcClient, adminJdbcClient));
+            configuration.databaseProbe(userJdbcClient, adminJdbcClient, "PT1S"));
 
     var health = indicator.health();
 
@@ -82,7 +82,7 @@ final class DatabaseModuleConfigurationTest {
     var configuration = new DatabaseModuleConfiguration();
     var indicator =
         configuration.databaseHealthIndicator(
-            configuration.databaseProbe(userJdbcClient, adminJdbcClient));
+            configuration.databaseProbe(userJdbcClient, adminJdbcClient, "PT1S"));
 
     var health = indicator.health();
 
@@ -101,7 +101,7 @@ final class DatabaseModuleConfigurationTest {
     var configuration = new DatabaseModuleConfiguration();
     var indicator =
         configuration.databaseHealthIndicator(
-            configuration.databaseProbe(userJdbcClient, adminJdbcClient));
+            configuration.databaseProbe(userJdbcClient, adminJdbcClient, "PT1S"));
 
     var health = indicator.health();
 
@@ -118,7 +118,7 @@ final class DatabaseModuleConfigurationTest {
     var configuration = new DatabaseModuleConfiguration();
     var indicator =
         configuration.databaseHealthIndicator(
-            configuration.databaseProbe(userJdbcClient, adminJdbcClient));
+            configuration.databaseProbe(userJdbcClient, adminJdbcClient, "PT1S"));
 
     var health = indicator.health();
 

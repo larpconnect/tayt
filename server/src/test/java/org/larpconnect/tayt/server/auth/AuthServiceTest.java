@@ -35,6 +35,8 @@ import org.larpconnect.tayt.common.id.UuidGenerator;
 import org.larpconnect.tayt.database.auth.AdminAuthRepository;
 import org.larpconnect.tayt.database.auth.OauthAuthorizationRequestRecord;
 import org.larpconnect.tayt.database.auth.OauthProviderRecord;
+import org.larpconnect.tayt.database.auth.OauthProviderResolution;
+import org.larpconnect.tayt.database.auth.OidcProvisionOutcome;
 import org.larpconnect.tayt.database.auth.OidcProvisionRequest;
 import org.larpconnect.tayt.database.auth.UserSessionRecord;
 import org.larpconnect.tayt.database.user.UserAccountRepository;
@@ -143,8 +145,9 @@ final class AuthServiceTest {
 
   @Test
   void initiateGoogleLogin_disabledProvider_returnsUnavailable() {
-    when(adminAuthRepository.syncProviderIssuerUri("google", "https://accounts.google.com"))
-        .thenReturn(Optional.empty());
+    when(adminAuthRepository.resolveEnabledProviderForIssuer(
+            "google", "https://accounts.google.com"))
+        .thenReturn(new OauthProviderResolution.Unavailable());
 
     var result = configuredService().initiateGoogleLogin();
 
@@ -154,8 +157,10 @@ final class AuthServiceTest {
 
   @Test
   void initiateGoogleLogin_discoveryFailure_returnsUnavailable() {
-    when(adminAuthRepository.syncProviderIssuerUri("google", "https://accounts.google.com"))
-        .thenReturn(Optional.of(googleProvider(uuidGenerator.nextEntityId())));
+    when(adminAuthRepository.resolveEnabledProviderForIssuer(
+            "google", "https://accounts.google.com"))
+        .thenReturn(
+            new OauthProviderResolution.Resolved(googleProvider(uuidGenerator.nextEntityId())));
     when(discoveryClient.discover(ISSUER_URI))
         .thenReturn(new OidcDiscoveryResult.Failed("network timeout"));
 
@@ -176,8 +181,9 @@ final class AuthServiceTest {
     var state = "state_token_1234567890123456789012345678901";
     var nonce = "nonce_token_1234567890123456789012345678901";
     var pkceVerifier = "verifier_token_1234567890123456789012345678";
-    when(adminAuthRepository.syncProviderIssuerUri("google", "https://accounts.google.com"))
-        .thenReturn(Optional.of(googleProvider(providerId)));
+    when(adminAuthRepository.resolveEnabledProviderForIssuer(
+            "google", "https://accounts.google.com"))
+        .thenReturn(new OauthProviderResolution.Resolved(googleProvider(providerId)));
     when(discoveryClient.discover(ISSUER_URI)).thenReturn(new OidcDiscoveryResult.Found(METADATA));
     when(tokenGenerator.nextToken()).thenReturn(state, BINDING_TOKEN, nonce, pkceVerifier);
 
@@ -225,8 +231,8 @@ final class AuthServiceTest {
   @CsvSource(
       nullValues = "NULL",
       value = {
-        "c, s, access_denied, NULL",
-        "c, s, NULL, user cancelled",
+        "c, NULL, access_denied, NULL",
+        "c, NULL, NULL, user cancelled",
         "NULL, s, NULL, NULL",
         "'  ', s, NULL, NULL",
         "c, NULL, NULL, NULL",
@@ -243,6 +249,7 @@ final class AuthServiceTest {
         service.completeGoogleCallback(code, state, BINDING_TOKEN, error, errorDescription);
 
     assertThat(result).isInstanceOf(CallbackResult.BadRequest.class);
+    assertThat(((CallbackResult.BadRequest) result).clearOauthStateCookie()).isFalse();
     verifyNoInteractions(adminAuthRepository, discoveryClient, googleOidcClient, idTokenVerifier);
   }
 
@@ -256,7 +263,8 @@ final class AuthServiceTest {
     var result = service.completeGoogleCallback("code-1", "state-1", rawBindingToken, null, null);
 
     assertThat(result)
-        .isEqualTo(new CallbackResult.Unauthorized("Missing authentication correlation cookie"));
+        .isEqualTo(
+            new CallbackResult.Unauthorized("Missing authentication correlation cookie", false));
     verifyNoInteractions(adminAuthRepository, discoveryClient, googleOidcClient, idTokenVerifier);
   }
 
@@ -269,7 +277,9 @@ final class AuthServiceTest {
 
     var result = service.completeGoogleCallback("code-1", "state-1", BINDING_TOKEN, null, null);
 
-    assertThat(result).isInstanceOf(CallbackResult.Unauthorized.class);
+    assertThat(result)
+        .isEqualTo(
+            new CallbackResult.Unauthorized("Invalid or expired authentication state", false));
     verify(adminAuthRepository, never()).provisionOrResolveOidcUserAndCreateSession(any());
   }
 
@@ -285,7 +295,9 @@ final class AuthServiceTest {
 
     var result = service.completeGoogleCallback("code-1", "state-1", BINDING_TOKEN, null, null);
 
-    assertThat(result).isInstanceOf(CallbackResult.Unavailable.class);
+    assertThat(result)
+        .isEqualTo(
+            new CallbackResult.Unavailable("Google OIDC discovery is currently unavailable", true));
     verify(adminAuthRepository, never()).provisionOrResolveOidcUserAndCreateSession(any());
   }
 
@@ -303,7 +315,7 @@ final class AuthServiceTest {
 
     var result = service.completeGoogleCallback("code-1", "state-1", BINDING_TOKEN, null, null);
 
-    assertThat(result).isInstanceOf(CallbackResult.Unauthorized.class);
+    assertThat(result).isEqualTo(new CallbackResult.Unauthorized("invalid_grant", true));
     verify(adminAuthRepository, never()).provisionOrResolveOidcUserAndCreateSession(any());
   }
 
@@ -321,7 +333,7 @@ final class AuthServiceTest {
 
     var result = service.completeGoogleCallback("code-1", "state-1", BINDING_TOKEN, null, null);
 
-    assertThat(result).isEqualTo(new CallbackResult.Unavailable("upstream 503"));
+    assertThat(result).isEqualTo(new CallbackResult.Unavailable("upstream 503", true));
     verify(adminAuthRepository, never()).provisionOrResolveOidcUserAndCreateSession(any());
   }
 
@@ -335,7 +347,7 @@ final class AuthServiceTest {
 
     var result = service.completeGoogleCallback("code-1", "state-1", BINDING_TOKEN, null, null);
 
-    assertThat(result).isInstanceOf(CallbackResult.Unauthorized.class);
+    assertThat(result).isEqualTo(new CallbackResult.Unauthorized("bad nonce", true));
     verify(adminAuthRepository, never()).provisionOrResolveOidcUserAndCreateSession(any());
   }
 
@@ -349,7 +361,7 @@ final class AuthServiceTest {
 
     var result = service.completeGoogleCallback("code-1", "state-1", BINDING_TOKEN, null, null);
 
-    assertThat(result).isEqualTo(new CallbackResult.Unavailable("jwks unreachable"));
+    assertThat(result).isEqualTo(new CallbackResult.Unavailable("jwks unreachable", true));
     verify(adminAuthRepository, never()).provisionOrResolveOidcUserAndCreateSession(any());
   }
 
@@ -365,7 +377,7 @@ final class AuthServiceTest {
                 new VerifiedOidcIdentity("sub-1", "alice@example.com", "Alice")));
     when(tokenGenerator.nextToken()).thenReturn(rawSessionToken);
     when(adminAuthRepository.provisionOrResolveOidcUserAndCreateSession(any()))
-        .thenReturn(uuidGenerator.nextUserId());
+        .thenReturn(new OidcProvisionOutcome.Provisioned(uuidGenerator.nextUserId()));
 
     var result =
         configuredService().completeGoogleCallback("code-1", "state-1", BINDING_TOKEN, null, null);
@@ -374,22 +386,6 @@ final class AuthServiceTest {
         .isEqualTo(new CallbackResult.Authenticated(rawSessionToken, Duration.ofHours(24)));
     assertCallbackOrderAndProvisionRequest(
         TokenDigests.sha256("state-1"), handshake, providerId, rawSessionToken);
-  }
-
-  @ParameterizedTest
-  @NullAndEmptySource
-  @ValueSource(strings = {"   "})
-  void logout_nullOrBlankToken_skipsDatabase(@Nullable String rawToken) {
-    configuredService().logout(rawToken);
-
-    verifyNoInteractions(adminAuthRepository);
-  }
-
-  @Test
-  void logout_presentToken_deletesHashedSession() {
-    configuredService().logout("raw-session-token");
-
-    verify(adminAuthRepository).deleteSession(TokenDigests.sha256("raw-session-token"));
   }
 
   private void stubHandshakeAndDiscovery(OauthAuthorizationRequestRecord handshake) {

@@ -15,6 +15,7 @@ final class HealthzControllerTest {
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
     assertThat(response.getHeaders().getContentType()).isEqualTo(MediaType.APPLICATION_JSON);
+    assertThat(response.getHeaders().getCacheControl()).isEqualTo("no-store");
     assertThat(response.getBody()).isEqualTo(new HealthResponse(HealthStatus.UP));
   }
 
@@ -26,6 +27,7 @@ final class HealthzControllerTest {
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
     assertThat(response.getHeaders().getContentType()).isEqualTo(MediaType.APPLICATION_JSON);
+    assertThat(response.getHeaders().getCacheControl()).isEqualTo("no-store");
     assertThat(response.getBody()).isEqualTo(new HealthResponse(HealthStatus.DOWN));
   }
 

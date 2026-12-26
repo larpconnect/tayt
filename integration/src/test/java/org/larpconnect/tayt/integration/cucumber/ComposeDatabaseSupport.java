@@ -13,6 +13,7 @@ import java.security.SecureRandom;
 import java.util.Base64;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.LoggerFactory;
 import org.testcontainers.containers.ContainerState;
@@ -28,6 +29,8 @@ final class ComposeDatabaseSupport {
 
   private static final int PASSWORD_BYTES = 32;
   private static final long COMPOSE_CONFIG_TIMEOUT_SECONDS = 30;
+  private static final String COMPOSE_FILE_NAME = "compose.yaml";
+  private static final String COMPOSE_ERR_PREFIX = "tayt-compose-config-";
   private static final SecureRandom SECURE_RANDOM = new SecureRandom();
 
   private ComposeDatabaseSupport() {}
@@ -52,21 +55,19 @@ final class ComposeDatabaseSupport {
       throw new IllegalArgumentException(
           "Unknown Compose database password variable: " + targetVar);
     }
+    return runComposeConfig(
+        composeFile,
+        environment -> configurePasswordEnvironment(environment, targetVar, overrideValue));
+  }
+
+  static CommandOutcome runComposeConfig(
+      Path composeFile, Consumer<Map<String, String>> environmentConfigurer) {
+    var composeDirectory = requireComposeDirectory(composeFile);
     @Nullable Path stderrFile = null;
     try {
-      stderrFile = Files.createTempFile("tayt-compose-config-", ".err");
-      var builder =
-          new ProcessBuilder(
-              "docker",
-              "compose",
-              "-f",
-              composeFile.toString(),
-              "--env-file",
-              "/dev/null",
-              "config");
-      builder.redirectOutput(ProcessBuilder.Redirect.DISCARD);
-      builder.redirectError(stderrFile.toFile());
-      configurePasswordEnvironment(builder.environment(), targetVar, overrideValue);
+      stderrFile = Files.createTempFile(COMPOSE_ERR_PREFIX, ".err");
+      var builder = createComposeConfigProcessBuilder(composeDirectory, stderrFile);
+      environmentConfigurer.accept(builder.environment());
       var process = builder.start();
       if (!process.waitFor(COMPOSE_CONFIG_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
         process.destroyForcibly();
@@ -85,6 +86,31 @@ final class ComposeDatabaseSupport {
     } finally {
       deleteTempFileQuietly(stderrFile);
     }
+  }
+
+  private static ProcessBuilder createComposeConfigProcessBuilder(
+      Path composeDirectory, Path stderrFile) {
+    var builder =
+        new ProcessBuilder(
+            "docker", "compose", "-f", COMPOSE_FILE_NAME, "--env-file", "/dev/null", "config");
+    builder.directory(composeDirectory.toFile());
+    builder.redirectOutput(ProcessBuilder.Redirect.DISCARD);
+    builder.redirectError(stderrFile.toFile());
+    return builder;
+  }
+
+  private static Path requireComposeDirectory(Path composeFile) {
+    var normalized = composeFile.toAbsolutePath().normalize();
+    @Nullable Path fileName = normalized.getFileName();
+    @Nullable Path parent = normalized.getParent();
+    if (parent == null
+        || fileName == null
+        || !COMPOSE_FILE_NAME.equals(fileName.toString())
+        || !Files.isRegularFile(normalized)) {
+      throw new IllegalArgumentException(
+          "Expected regular " + COMPOSE_FILE_NAME + " file: " + composeFile);
+    }
+    return parent;
   }
 
   private static void configurePasswordEnvironment(

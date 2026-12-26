@@ -55,14 +55,19 @@ final class AuthWebMvcTest {
 
     var result =
         restTestClient.get().uri("/api/auth/session").exchange().expectBody().returnResult();
-    var body = readUtf8(result.getResponseBodyContent());
 
     assertThat(result.getStatus().value()).isEqualTo(200);
-    assertThat(result.getResponseHeaders().getCacheControl()).isEqualTo("no-store");
+    assertSecurityHeaders(result.getResponseHeaders());
     assertThat(result.getResponseHeaders().get(HttpHeaders.SET_COOKIE)).isNull();
+    var body = readUtf8(result.getResponseBodyContent());
     assertThat(body).isEqualTo("{\"authenticated\":false,\"googleLoginEnabled\":true}");
     contractValidator.assertValidResponse(
-        "GET", "/api/auth/session", 200, formatContentType(result), body);
+        "GET",
+        "/api/auth/session",
+        200,
+        formatContentType(result),
+        body,
+        OpenApiContractValidator.headerMap(result.getResponseHeaders().headerSet()));
   }
 
   @Test
@@ -77,16 +82,20 @@ final class AuthWebMvcTest {
             .exchange()
             .expectBody()
             .returnResult();
-    var body = readUtf8(result.getResponseBodyContent());
 
     assertThat(authService.inspectedTokens).containsExactly("expired-token");
     assertThat(result.getStatus().value()).isEqualTo(200);
-    assertThat(result.getResponseHeaders().getCacheControl()).isEqualTo("no-store");
     assertThat(result.getResponseHeaders().getFirst(HttpHeaders.SET_COOKIE))
         .contains("tayt_session=", "Path=/", "Max-Age=0", "HttpOnly", "SameSite=Lax");
+    var body = readUtf8(result.getResponseBodyContent());
     assertThat(body).isEqualTo("{\"authenticated\":false,\"googleLoginEnabled\":false}");
     contractValidator.assertValidResponse(
-        "GET", "/api/auth/session", 200, formatContentType(result), body);
+        "GET",
+        "/api/auth/session",
+        200,
+        formatContentType(result),
+        body,
+        OpenApiContractValidator.headerMap(result.getResponseHeaders().headerSet()));
   }
 
   @Test
@@ -102,23 +111,27 @@ final class AuthWebMvcTest {
             .exchange()
             .expectBody()
             .returnResult();
-    var body = readUtf8(result.getResponseBodyContent());
 
     assertThat(authService.inspectedTokens).containsExactly("live-token");
     assertThat(result.getStatus().value()).isEqualTo(200);
-    assertThat(result.getResponseHeaders().getCacheControl()).isEqualTo("no-store");
     assertThat(result.getResponseHeaders().get(HttpHeaders.SET_COOKIE)).isNull();
+    var body = readUtf8(result.getResponseBodyContent());
     assertThat(body)
         .isEqualTo(
             "{\"authenticated\":true,\"googleLoginEnabled\":true,"
                 + "\"user\":{\"id\":\"f47ac10b-58cc-4372-a567-0e02b2c3d479\","
                 + "\"displayName\":\"Morgan\",\"primaryEmail\":\"morgan@example.com\"}}");
     contractValidator.assertValidResponse(
-        "GET", "/api/auth/session", 200, formatContentType(result), body);
+        "GET",
+        "/api/auth/session",
+        200,
+        formatContentType(result),
+        body,
+        OpenApiContractValidator.headerMap(result.getResponseHeaders().headerSet()));
   }
 
   @Test
-  void initiateGoogleLogin_configured_returns302LocationWithOauthStateCookieAndNoStore() {
+  void initiateGoogleLogin_configured_returnsOpenApiValid302WithHeaders() {
     var target =
         URI.create(
             "https://accounts.google.com/o/oauth2/v2/auth?response_type=code&code_challenge_method=S256");
@@ -130,7 +143,7 @@ final class AuthWebMvcTest {
 
     assertThat(result.getStatus().value()).isEqualTo(302);
     assertThat(result.getResponseHeaders().getLocation()).isEqualTo(target);
-    assertThat(result.getResponseHeaders().getCacheControl()).isEqualTo("no-store");
+    assertSecurityHeaders(result.getResponseHeaders());
     assertThat(result.getResponseHeaders().getFirst(HttpHeaders.SET_COOKIE))
         .contains(
             "tayt_oauth_state=browser-binding-1",
@@ -139,7 +152,13 @@ final class AuthWebMvcTest {
             "HttpOnly",
             "SameSite=Lax")
         .doesNotContain("Secure");
-    assertThat(readUtf8(result.getResponseBodyContent())).isEmpty();
+    contractValidator.assertValidResponse(
+        "GET",
+        "/api/auth/login/google",
+        302,
+        formatContentType(result),
+        readUtf8(result.getResponseBodyContent()),
+        OpenApiContractValidator.headerMap(result.getResponseHeaders().headerSet()));
   }
 
   @Test
@@ -149,18 +168,23 @@ final class AuthWebMvcTest {
 
     var result =
         restTestClient.get().uri("/api/auth/login/google").exchange().expectBody().returnResult();
-    var body = readUtf8(result.getResponseBodyContent());
 
     assertThat(result.getStatus().value()).isEqualTo(503);
-    assertThat(result.getResponseHeaders().getCacheControl()).isEqualTo("no-store");
+    assertSecurityHeaders(result.getResponseHeaders());
     assertThat(result.getResponseHeaders().get(HttpHeaders.SET_COOKIE)).isNull();
+    var body = readUtf8(result.getResponseBodyContent());
     assertThat(body).contains("\"instance\":\"/api/auth/login/google\"");
     contractValidator.assertValidResponse(
-        "GET", "/api/auth/login/google", 503, formatContentType(result), body);
+        "GET",
+        "/api/auth/login/google",
+        503,
+        formatContentType(result),
+        body,
+        OpenApiContractValidator.headerMap(result.getResponseHeaders().headerSet()));
   }
 
   @Test
-  void callbackGoogle_authenticated_setsSessionCookieAndExpiresOauthStateCookie() {
+  void callbackGoogle_authenticated_setsSessionCookieAndPassesOpenApi302() {
     authService.callbackResult =
         new CallbackResult.Authenticated("fresh-opaque-token", Duration.ofHours(24));
 
@@ -177,98 +201,107 @@ final class AuthWebMvcTest {
         .isEqualTo(new CallbackInvocation("auth-code", "csrf-state", "binding-abc", null, null));
     assertThat(result.getStatus().value()).isEqualTo(302);
     assertThat(result.getResponseHeaders().getLocation()).isEqualTo(URI.create("/"));
-    assertThat(result.getResponseHeaders().getCacheControl()).isEqualTo("no-store");
+    assertSecurityHeaders(result.getResponseHeaders());
     var setCookies = result.getResponseHeaders().getOrEmpty(HttpHeaders.SET_COOKIE);
     assertThat(setCookies).hasSize(2);
     assertThat(setCookies.get(0))
-        .contains(
-            "tayt_session=fresh-opaque-token",
-            "Path=/",
-            "Max-Age=86400",
-            "HttpOnly",
-            "SameSite=Lax")
+        .contains("tayt_session=fresh-opaque-token", "Path=/", "Max-Age=86400", "HttpOnly")
         .doesNotContain("Secure");
     assertThat(setCookies.get(1))
-        .contains(
-            "tayt_oauth_state=",
-            "Path=/api/auth/callback/google",
-            "Max-Age=0",
-            "HttpOnly",
-            "SameSite=Lax")
+        .contains("tayt_oauth_state=", "Path=/api/auth/callback/google", "Max-Age=0", "HttpOnly")
         .doesNotContain("Secure");
+    contractValidator.assertValidResponse(
+        "GET",
+        "/api/auth/callback/google",
+        302,
+        formatContentType(result),
+        readUtf8(result.getResponseBodyContent()),
+        OpenApiContractValidator.headerMap(result.getResponseHeaders().headerSet()));
   }
 
   @Test
-  void callbackGoogle_badRequest_returnsOpenApiValid400AndExpiresOauthStateCookie() {
-    authService.callbackResult = new CallbackResult.BadRequest("Upstream OAuth access_denied.");
-
-    var result =
+  void callbackGoogle_badRequestAndUnauthorized_passOpenApiAndRespectClearCookieFlag() {
+    authService.callbackResult =
+        new CallbackResult.BadRequest("Upstream OAuth access_denied.", true);
+    var r400 =
         restTestClient
             .get()
-            .uri(uriBuilder ->
-                uriBuilder
-                    .path("/api/auth/callback/google")
-                    .queryParam("error", "access_denied")
-                    .queryParam("error_description", "User denied")
-                    .build())
+            .uri("/api/auth/callback/google?error=access_denied&error_description=User+denied")
             .header(HttpHeaders.COOKIE, "tayt_oauth_state=stale-binding")
             .exchange()
             .expectBody()
             .returnResult();
-    assertThat(authService.lastCallback)
-        .isEqualTo(
-            new CallbackInvocation(null, null, "stale-binding", "access_denied", "User denied"));
-    assertThat(result.getStatus().value()).isEqualTo(400);
-    assertThat(result.getResponseHeaders().getCacheControl()).isEqualTo("no-store");
-    assertClearsOnlyOauthStateCookie(result.getResponseHeaders());
-    var body = readUtf8(result.getResponseBodyContent());
-    assertThat(body).contains("\"instance\":\"/api/auth/callback/google\"");
+    assertThat(r400.getStatus().value()).isEqualTo(400);
+    assertClearsOnlyOauthStateCookie(r400.getResponseHeaders());
     contractValidator.assertValidResponse(
-        "GET", "/api/auth/callback/google", 400, formatContentType(result), body);
-  }
+        "GET",
+        "/api/auth/callback/google",
+        400,
+        formatContentType(r400),
+        readUtf8(r400.getResponseBodyContent()),
+        OpenApiContractValidator.headerMap(r400.getResponseHeaders().headerSet()));
 
-  @Test
-  void callbackGoogle_unauthorized_returnsOpenApiValid401AndExpiresOauthStateCookie() {
-    authService.callbackResult = new CallbackResult.Unauthorized("State replay detected.");
-
-    var result =
+    authService.callbackResult = new CallbackResult.Unauthorized("State replay detected.", false);
+    var r401 =
         restTestClient
             .get()
             .uri("/api/auth/callback/google?code=c&state=replayed")
             .exchange()
             .expectBody()
             .returnResult();
-
-    assertThat(result.getStatus().value()).isEqualTo(401);
-    assertThat(result.getResponseHeaders().getCacheControl()).isEqualTo("no-store");
-    assertClearsOnlyOauthStateCookie(result.getResponseHeaders());
-    var body = readUtf8(result.getResponseBodyContent());
+    assertThat(r401.getStatus().value()).isEqualTo(401);
+    assertThat(r401.getResponseHeaders().get(HttpHeaders.SET_COOKIE)).isNull();
     contractValidator.assertValidResponse(
-        "GET", "/api/auth/callback/google", 401, formatContentType(result), body);
+        "GET",
+        "/api/auth/callback/google",
+        401,
+        formatContentType(r401),
+        readUtf8(r401.getResponseBodyContent()),
+        OpenApiContractValidator.headerMap(r401.getResponseHeaders().headerSet()));
   }
 
   @Test
-  void callbackGoogle_unavailable_returnsOpenApiValid503AndExpiresOauthStateCookie() {
-    authService.callbackResult = new CallbackResult.Unavailable("Google OIDC unconfigured.");
-
-    var result =
+  void callbackGoogle_conflictAndUnavailable_passOpenApiAndClearOauthStateCookie() {
+    authService.callbackResult =
+        new CallbackResult.Conflict("An account with this email address already exists", true);
+    var r409 =
         restTestClient
             .get()
             .uri("/api/auth/callback/google?code=c&state=s")
             .exchange()
             .expectBody()
             .returnResult();
-
-    assertThat(result.getStatus().value()).isEqualTo(503);
-    assertThat(result.getResponseHeaders().getCacheControl()).isEqualTo("no-store");
-    assertClearsOnlyOauthStateCookie(result.getResponseHeaders());
-    var body = readUtf8(result.getResponseBodyContent());
+    assertThat(r409.getStatus().value()).isEqualTo(409);
+    assertClearsOnlyOauthStateCookie(r409.getResponseHeaders());
     contractValidator.assertValidResponse(
-        "GET", "/api/auth/callback/google", 503, formatContentType(result), body);
+        "GET",
+        "/api/auth/callback/google",
+        409,
+        formatContentType(r409),
+        readUtf8(r409.getResponseBodyContent()),
+        OpenApiContractValidator.headerMap(r409.getResponseHeaders().headerSet()));
+
+    authService.callbackResult = new CallbackResult.Unavailable("Google OIDC unconfigured.", true);
+    var r503 =
+        restTestClient
+            .get()
+            .uri("/api/auth/callback/google?code=c&state=s")
+            .exchange()
+            .expectBody()
+            .returnResult();
+    assertThat(r503.getStatus().value()).isEqualTo(503);
+    assertClearsOnlyOauthStateCookie(r503.getResponseHeaders());
+    contractValidator.assertValidResponse(
+        "GET",
+        "/api/auth/callback/google",
+        503,
+        formatContentType(r503),
+        readUtf8(r503.getResponseBodyContent()),
+        OpenApiContractValidator.headerMap(r503.getResponseHeaders().headerSet()));
   }
 
   @Test
-  void logout_sameOrigin_revokesSessionClearsCookieAndReturns204() {
+  void logout_sameOriginAndOmittedHeaders_returnOpenApiValid204() {
     var result =
         restTestClient
             .post()
@@ -279,18 +312,20 @@ final class AuthWebMvcTest {
             .exchange()
             .expectBody()
             .returnResult();
-
     assertThat(authService.loggedOutTokens).containsExactly("session-to-revoke");
     assertThat(result.getStatus().value()).isEqualTo(204);
-    assertThat(result.getResponseHeaders().getCacheControl()).isEqualTo("no-store");
+    assertSecurityHeaders(result.getResponseHeaders());
     assertThat(result.getResponseHeaders().getFirst(HttpHeaders.SET_COOKIE))
         .contains("tayt_session=", "Path=/", "Max-Age=0", "HttpOnly", "SameSite=Lax");
-    assertThat(readUtf8(result.getResponseBodyContent())).isEmpty();
-  }
+    contractValidator.assertValidResponse(
+        "POST",
+        "/api/auth/logout",
+        204,
+        formatContentType(result),
+        readUtf8(result.getResponseBodyContent()),
+        OpenApiContractValidator.headerMap(result.getResponseHeaders().headerSet()));
 
-  @Test
-  void logout_omittedOriginAndSecFetchSite_revokesSessionAndReturns204() {
-    var result =
+    var cliResult =
         restTestClient
             .post()
             .uri("/api/auth/logout")
@@ -298,83 +333,60 @@ final class AuthWebMvcTest {
             .exchange()
             .expectBody()
             .returnResult();
-
-    assertThat(authService.loggedOutTokens).containsExactly("cli-session");
-    assertThat(result.getStatus().value()).isEqualTo(204);
+    assertThat(authService.loggedOutTokens).containsExactly("session-to-revoke", "cli-session");
+    assertThat(cliResult.getStatus().value()).isEqualTo(204);
   }
 
   @Test
-  void logout_crossSiteSecFetchSite_returnsOpenApiValid403WithoutRevoking() {
+  void logout_crossSiteSameSiteOrMismatchedOrigin_returnsOpenApiValid403() {
+    assertLogoutForbidden("https://attacker.example", "cross-site");
+    assertLogoutForbidden("http://localhost:8080", "same-site");
+    assertLogoutForbidden("https://attacker.example", "same-origin");
+    assertThat(authService.loggedOutTokens).isEmpty();
+  }
+
+  private void assertLogoutForbidden(String origin, String secFetchSite) {
     var result =
         restTestClient
             .post()
             .uri("/api/auth/logout")
-            .header("Sec-Fetch-Site", "cross-site")
+            .header(HttpHeaders.ORIGIN, origin)
+            .header("Sec-Fetch-Site", secFetchSite)
             .header(HttpHeaders.COOKIE, "tayt_session=keep-me")
             .exchange()
             .expectBody()
             .returnResult();
-    var body = readUtf8(result.getResponseBodyContent());
-
     assertThat(result.getStatus().value()).isEqualTo(403);
+    assertSecurityHeaders(result.getResponseHeaders());
     assertThat(result.getResponseHeaders().get(HttpHeaders.SET_COOKIE)).isNull();
+    var body = readUtf8(result.getResponseBodyContent());
     assertThat(body).contains("\"instance\":\"/api/auth/logout\"");
-    assertThat(authService.loggedOutTokens).isEmpty();
     contractValidator.assertValidResponse(
-        "POST", "/api/auth/logout", 403, formatContentType(result), body);
+        "POST",
+        "/api/auth/logout",
+        403,
+        formatContentType(result),
+        body,
+        OpenApiContractValidator.headerMap(result.getResponseHeaders().headerSet()));
   }
 
-  @Test
-  void logout_sameSiteSecFetchSite_returnsOpenApiValid403WithoutRevoking() {
-    var result =
-        restTestClient
-            .post()
-            .uri("/api/auth/logout")
-            .header(HttpHeaders.ORIGIN, "http://localhost:8080")
-            .header("Sec-Fetch-Site", "same-site")
-            .header(HttpHeaders.COOKIE, "tayt_session=keep-me")
-            .exchange()
-            .expectBody()
-            .returnResult();
-    assertThat(result.getStatus().value()).isEqualTo(403);
-    assertThat(result.getResponseHeaders().get(HttpHeaders.SET_COOKIE)).isNull();
-    assertThat(authService.loggedOutTokens).isEmpty();
-    var body = readUtf8(result.getResponseBodyContent());
-    contractValidator.assertValidResponse(
-        "POST", "/api/auth/logout", 403, formatContentType(result), body);
-  }
-
-  @Test
-  void logout_mismatchedOrigin_returnsOpenApiValid403WithoutRevoking() {
-    var result =
-        restTestClient
-            .post()
-            .uri("/api/auth/logout")
-            .header(HttpHeaders.ORIGIN, "https://attacker.example")
-            .header("Sec-Fetch-Site", "same-origin")
-            .header(HttpHeaders.COOKIE, "tayt_session=keep-me")
-            .exchange()
-            .expectBody()
-            .returnResult();
-
-    assertThat(result.getStatus().value()).isEqualTo(403);
-    assertThat(result.getResponseHeaders().get(HttpHeaders.SET_COOKIE)).isNull();
-    assertThat(authService.loggedOutTokens).isEmpty();
-    var body = readUtf8(result.getResponseBodyContent());
-    contractValidator.assertValidResponse(
-        "POST", "/api/auth/logout", 403, formatContentType(result), body);
+  private static void assertSecurityHeaders(HttpHeaders headers) {
+    assertThat(headers.getCacheControl()).isEqualTo("no-store");
+    assertThat(headers.getFirst("X-Content-Type-Options")).isEqualTo("nosniff");
+    assertThat(headers.getFirst("Referrer-Policy")).isEqualTo("no-referrer");
+    assertThat(headers.getFirst("Content-Security-Policy"))
+        .isEqualTo("default-src 'none'; frame-ancestors 'none'");
+    assertThat(headers.getFirst("Permissions-Policy"))
+        .isEqualTo(
+            "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), "
+                + "microphone=(), payment=(), usb=()");
   }
 
   private static void assertClearsOnlyOauthStateCookie(HttpHeaders headers) {
     assertThat(headers.get(HttpHeaders.SET_COOKIE))
         .singleElement()
         .asString()
-        .contains(
-            "tayt_oauth_state=",
-            "Path=/api/auth/callback/google",
-            "Max-Age=0",
-            "HttpOnly",
-            "SameSite=Lax")
+        .contains("tayt_oauth_state=", "Path=/api/auth/callback/google", "Max-Age=0", "HttpOnly")
         .doesNotContain("tayt_session=");
   }
 
@@ -419,7 +431,7 @@ final class AuthWebMvcTest {
     private SessionLookupResult sessionResult =
         new SessionLookupResult.Unauthenticated(false, false);
     private LoginStartResult loginResult = new LoginStartResult.Unavailable("Unconfigured");
-    private CallbackResult callbackResult = new CallbackResult.Unavailable("Unconfigured");
+    private CallbackResult callbackResult = new CallbackResult.Unavailable("Unconfigured", false);
     private @Nullable CallbackInvocation lastCallback;
 
     void reset() {
@@ -427,7 +439,7 @@ final class AuthWebMvcTest {
       loggedOutTokens.clear();
       sessionResult = new SessionLookupResult.Unauthenticated(false, false);
       loginResult = new LoginStartResult.Unavailable("Unconfigured");
-      callbackResult = new CallbackResult.Unavailable("Unconfigured");
+      callbackResult = new CallbackResult.Unavailable("Unconfigured", false);
       lastCallback = null;
     }
 

@@ -6,13 +6,14 @@ import java.net.URI;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.boot.http.client.FilteredHostException;
 import org.springframework.http.MediaType;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.HttpClientErrorException;
-import org.springframework.web.client.HttpServerErrorException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
 
 /**
  * Default {@link GoogleOidcClient} executing form-encoded {@code authorization_code} exchanges via
@@ -48,23 +49,23 @@ final class DefaultGoogleOidcClient implements GoogleOidcClient {
               .accept(MediaType.APPLICATION_JSON)
               .body(formBody)
               .retrieve()
+              .onStatus(
+                  status -> !status.is2xxSuccessful() && !status.isError(),
+                  (request, res) -> {
+                    throw OidcHttpClientFactory.unexpectedStatusException(
+                        "OIDC token exchange", res);
+                  })
               .body(OidcTokenResponse.class);
       return extractIdToken(response);
     } catch (HttpClientErrorException ex) {
-      logger.warn(
-          "OIDC token exchange at {} failed with HTTP {}",
-          tokenEndpoint,
-          ex.getStatusCode().value());
+      logger.warn("event=auth.oidc.token_failed status={}", ex.getStatusCode().value());
       return new OidcTokenExchangeResult.Failed("Upstream OIDC token exchange failed");
-    } catch (HttpServerErrorException ex) {
-      logger.warn(
-          "OIDC token exchange at {} unavailable with HTTP {}",
-          tokenEndpoint,
-          ex.getStatusCode().value());
+    } catch (RestClientResponseException ex) {
+      logger.warn("event=auth.oidc.token_unavailable status={}", ex.getStatusCode().value());
       return new OidcTokenExchangeResult.Unavailable(
           "Upstream OIDC token endpoint is currently unavailable");
-    } catch (RestClientException ex) {
-      logger.warn("OIDC token exchange at {} unavailable: {}", tokenEndpoint, ex.getMessage());
+    } catch (RestClientException | FilteredHostException ex) {
+      logger.warn("event=auth.oidc.token_unavailable exception={}", ex.getClass().getSimpleName());
       return new OidcTokenExchangeResult.Unavailable(
           "Upstream OIDC token endpoint is currently unavailable");
     }

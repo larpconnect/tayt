@@ -2,7 +2,6 @@ package org.larpconnect.tayt.server.auth;
 
 import java.net.URI;
 import java.time.Clock;
-import org.springframework.web.client.RestClient;
 
 /**
  * Cryptographic OIDC ID-token verifier validating {@code RS256} JWKS signatures, {@code iss},
@@ -12,25 +11,16 @@ import org.springframework.web.client.RestClient;
 public interface OidcIdTokenVerifier {
   /**
    * Creates the default {@link OidcIdTokenVerifier} backed by {@code NimbusJwtDecoder} and a
-   * timeout-bounded {@link RestClient} JWKS retriever.
+   * timeout-bounded {@code RestClient} JWKS retriever.
    *
    * @param settings immutable Google OIDC settings supplying issuer, client ID, and HTTP timeouts
    * @param clock UTC clock used for JWT timestamp validation
    * @return configured {@link OidcIdTokenVerifier}
    */
   static OidcIdTokenVerifier create(GoogleOidcSettings settings, Clock clock) {
-    var restClient =
-        OidcHttpClientFactory.createRestClient(
-            settings.httpConnectTimeout(), settings.httpReadTimeout());
-    return create(settings, restClient, clock);
-  }
-
-  /**
-   * Creates a package-private test-friendly {@link OidcIdTokenVerifier} with an explicit client.
-   */
-  static OidcIdTokenVerifier create(
-      GoogleOidcSettings settings, RestClient restClient, Clock clock) {
-    return DefaultOidcIdTokenVerifier.create(settings, restClient, clock);
+    var restClient = OidcHttpClientFactory.createRestClient(settings);
+    return DefaultOidcIdTokenVerifier.create(
+        settings, restClient, clock, OidcCacheTickers.systemTicker());
   }
 
   /**

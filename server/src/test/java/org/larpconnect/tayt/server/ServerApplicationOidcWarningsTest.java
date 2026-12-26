@@ -6,10 +6,13 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
+import java.net.URI;
+import java.time.Duration;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.larpconnect.tayt.api.auth.AuthHttpSettings;
 import org.slf4j.LoggerFactory;
 
 final class ServerApplicationOidcWarningsTest {
@@ -95,6 +98,27 @@ final class ServerApplicationOidcWarningsTest {
         .asString()
         .contains("non-HTTPS")
         .contains("http://oidc-stub:9000");
+  }
+
+  @Test
+  void authHttpConfigurationWarnings_warnsOnlyForNonLoopbackHttpPublicBaseUrl() {
+    application.logAuthHttpConfigurationWarnings(httpSettings("http://localhost:8080"));
+    application.logAuthHttpConfigurationWarnings(httpSettings("http://127.0.0.1:8080"));
+    application.logAuthHttpConfigurationWarnings(httpSettings("http://[::1]:8080"));
+    application.logAuthHttpConfigurationWarnings(httpSettings("https://skein.example.com"));
+    assertThat(warnMessages()).isEmpty();
+
+    application.logAuthHttpConfigurationWarnings(httpSettings("http://skein.example.com"));
+    assertThat(warnMessages())
+        .singleElement()
+        .asString()
+        .contains("event=auth.config.insecure_public_base_url")
+        .contains("skein.example.com");
+  }
+
+  private static AuthHttpSettings httpSettings(String url) {
+    return new AuthHttpSettings(
+        URI.create(url), "tayt_session", Duration.ofHours(24), "tayt_oauth_state");
   }
 
   private List<String> warnMessages() {

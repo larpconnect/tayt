@@ -13,6 +13,8 @@ import org.larpconnect.tayt.common.crypto.TokenDigests;
 
 final class ComposeAuthDatabaseInspector {
 
+  static final String MISMATCHED_ISSUER_URI = "https://mismatched.issuer.example";
+
   private static final Pattern SAFE_EMAIL_PATTERN =
       Pattern.compile("^[a-z0-9._%+-]+@[a-z0-9.-]+\\.[a-z]{2,}$");
   private static final ImmutableSet<String> ALLOWED_COUNT_TABLES =
@@ -32,6 +34,16 @@ final class ComposeAuthDatabaseInspector {
           "tayt_admin.oauth_identities",
           "tayt_admin.oauth_authorization_requests",
           "tayt_admin.user_sessions");
+  private static final String SET_MISMATCHED_GOOGLE_ISSUER_SQL =
+      "UPDATE tayt_admin.oauth_providers SET issuer_uri = '"
+          + MISMATCHED_ISSUER_URI
+          + "' WHERE provider_key = 'google';";
+  private static final String RESTORE_GOOGLE_ISSUER_SQL =
+      "UPDATE tayt_admin.oauth_providers SET issuer_uri = '"
+          + ComposeOidcStubSupport.OIDC_STUB_ISSUER_URI
+          + "' WHERE provider_key = 'google';";
+  private static final String READ_GOOGLE_ISSUER_SQL =
+      "SELECT issuer_uri FROM tayt_admin.oauth_providers WHERE provider_key = 'google';";
   private static final int USER_JOIN_FIELD_COUNT = 13;
   private static final int RLS_VIEW_FIELD_COUNT = 6;
 
@@ -41,6 +53,36 @@ final class ComposeAuthDatabaseInspector {
     queryAsAdmin(
         fixture,
         "DELETE FROM tayt_user.users; DELETE FROM tayt_admin.oauth_authorization_requests;");
+  }
+
+  static void setMismatchedGoogleProviderIssuerUri(ServingStackFixture fixture) {
+    queryAsAdmin(fixture, SET_MISMATCHED_GOOGLE_ISSUER_SQL);
+    var actual = readGoogleProviderIssuerUri(fixture);
+    if (!MISMATCHED_ISSUER_URI.equals(actual)) {
+      throw new IllegalStateException(
+          "Expected updated google issuer_uri '"
+              + MISMATCHED_ISSUER_URI
+              + "' but got '"
+              + actual
+              + "'");
+    }
+  }
+
+  static void restoreGoogleProviderIssuerUri(ServingStackFixture fixture) {
+    queryAsAdmin(fixture, RESTORE_GOOGLE_ISSUER_SQL);
+    var actual = readGoogleProviderIssuerUri(fixture);
+    if (!ComposeOidcStubSupport.OIDC_STUB_ISSUER_URI.equals(actual)) {
+      throw new IllegalStateException(
+          "Expected restored google issuer_uri '"
+              + ComposeOidcStubSupport.OIDC_STUB_ISSUER_URI
+              + "' but got '"
+              + actual
+              + "'");
+    }
+  }
+
+  static String readGoogleProviderIssuerUri(ServingStackFixture fixture) {
+    return queryAsAdmin(fixture, READ_GOOGLE_ISSUER_SQL);
   }
 
   static PersistedUserSnapshot inspectPersistedUserByEmail(

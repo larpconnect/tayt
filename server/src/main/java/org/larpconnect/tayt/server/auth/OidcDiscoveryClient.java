@@ -1,9 +1,7 @@
 package org.larpconnect.tayt.server.auth;
 
 import java.net.URI;
-import java.time.Clock;
 import java.time.Duration;
-import org.springframework.web.client.RestClient;
 
 /**
  * Lazy OpenID Connect discovery client resolving {@code /.well-known/openid-configuration} on
@@ -14,24 +12,16 @@ public interface OidcDiscoveryClient {
   Duration DEFAULT_CACHE_TTL = Duration.ofMinutes(5);
 
   /**
-   * Creates the default {@link OidcDiscoveryClient} backed by a timeout-bounded {@link RestClient}.
+   * Creates the default {@link OidcDiscoveryClient} backed by a timeout-bounded {@code RestClient}
+   * and monotonic system ticker.
    *
    * @param settings immutable Google OIDC settings supplying HTTP timeouts
-   * @param clock UTC clock governing discovery cache expiration
    * @return configured {@link OidcDiscoveryClient}
    */
-  static OidcDiscoveryClient create(GoogleOidcSettings settings, Clock clock) {
-    var restClient =
-        OidcHttpClientFactory.createRestClient(
-            settings.httpConnectTimeout(), settings.httpReadTimeout());
-    return create(restClient, clock, DEFAULT_CACHE_TTL);
-  }
-
-  /**
-   * Creates a package-private test-friendly {@link OidcDiscoveryClient} with an explicit client.
-   */
-  static OidcDiscoveryClient create(RestClient restClient, Clock clock, Duration cacheTtl) {
-    return DefaultOidcDiscoveryClient.create(restClient, clock, cacheTtl);
+  static OidcDiscoveryClient create(GoogleOidcSettings settings) {
+    var restClient = OidcHttpClientFactory.createRestClient(settings);
+    return DefaultOidcDiscoveryClient.create(
+        restClient, OidcCacheTickers.systemTicker(), DEFAULT_CACHE_TTL);
   }
 
   /**
