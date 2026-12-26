@@ -62,7 +62,7 @@ final class AdminTransactionRunnerTest {
   }
 
   @Test
-  void executeWithoutResult_commitsOnSuccessAndRollsBackOnFailure() {
+  void executeWithoutResult_successAndFailure_commitsOrRollsBack() {
     var txManager = new RecordingTransactionManager();
     var runner = AdminTransactionRunner.create(new TransactionTemplate(txManager));
 
@@ -86,7 +86,7 @@ final class AdminTransactionRunnerTest {
   }
 
   @Test
-  void factory_bindsManagerAndTemplateStrictlyToSuppliedCollaborators() {
+  void databaseTransactionFactory_suppliedCollaborators_bindsManagerAndTemplateStrictly() {
     var dataSource = mock(DataSource.class);
 
     var txManager = DatabaseTransactionFactory.createTransactionManager(dataSource);

@@ -22,7 +22,7 @@ final class UserAccountRepositoryTest {
       PublicUserId.parse("550e8400-e29b-41d4-a716-446655440001");
 
   @Test
-  void userAccountSnapshot_normalizesAndRejectsBlankValues() {
+  void userAccountSnapshot_validAndBlankInputs_normalizesOrThrows() {
     var snapshot =
         new UserAccountSnapshot(USER_ID, PUBLIC_USER_ID, "  Grace Hopper ", "  Grace@Example.COM ");
 
@@ -40,7 +40,7 @@ final class UserAccountRepositoryTest {
   }
 
   @Test
-  void findAccountById_setsLocalUserIdThenQueriesVerifiedSchemaQualifiedUserlandTables() {
+  void findAccountById_authenticatedUser_setsLocalUserIdAndQueriesUserlandTables() {
     var txManager = new RecordingTransactionManager();
     var jdbcClient = new RecordingJdbcClient(txManager);
     jdbcClient

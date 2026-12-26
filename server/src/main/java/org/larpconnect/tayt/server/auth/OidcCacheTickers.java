@@ -13,8 +13,7 @@ import java.util.concurrent.Executors;
  * provider resolution caches.
  */
 final class OidcCacheTickers {
-  private static final Executor VIRTUAL_THREAD_EXECUTOR =
-      Executors.newVirtualThreadPerTaskExecutor();
+  private static final Executor virtualThreadExecutor = Executors.newVirtualThreadPerTaskExecutor();
 
   private OidcCacheTickers() {}
 
@@ -32,7 +31,7 @@ final class OidcCacheTickers {
         .expireAfterWrite(ttl)
         .maximumSize(maxSize)
         .ticker(ticker)
-        .executor(VIRTUAL_THREAD_EXECUTOR)
+        .executor(virtualThreadExecutor)
         .buildAsync();
   }
 

@@ -13,7 +13,7 @@ final class UuidVersionsTest {
       new UUID(VALID_V7.getMostSignificantBits(), 0x0000_0000_0000_0001L);
 
   @Test
-  void isVersion_checksBothRfc9562VariantAndVersionNibble() {
+  void isVersion_matchingAndMismatchedVariantOrVersion_returnsExpectedResult() {
     assertThat(UuidVersions.isVersion(VALID_V4, UuidVersions.VERSION_4)).isTrue();
     assertThat(UuidVersions.isVersion(VALID_V4, UuidVersions.VERSION_7)).isFalse();
     assertThat(UuidVersions.isVersion(VALID_V7, UuidVersions.VERSION_7)).isTrue();
@@ -22,7 +22,7 @@ final class UuidVersionsTest {
   }
 
   @Test
-  void requireV4AndRequireV7_acceptMatchingUuidsAndRejectMismatches() {
+  void requireV4AndRequireV7_matchingAndMismatchedUuids_acceptsMatchesAndRejectsMismatches() {
     assertThat(UuidVersions.requireV4(VALID_V4)).isEqualTo(VALID_V4);
     assertThat(UuidVersions.requireV7(VALID_V7)).isEqualTo(VALID_V7);
 
@@ -41,7 +41,7 @@ final class UuidVersionsTest {
   }
 
   @Test
-  void parseV4AndParseV7_parseValidStringsAndRejectWrongVersionsOrMalformedInput() {
+  void parseV4AndParseV7_validWrongVersionAndMalformedStrings_parsesValidAndRejectsInvalid() {
     assertThat(UuidVersions.parseV4(VALID_V4.toString())).isEqualTo(VALID_V4);
     assertThat(UuidVersions.parseV7(VALID_V7.toString())).isEqualTo(VALID_V7);
 
@@ -54,7 +54,7 @@ final class UuidVersionsTest {
   }
 
   @Test
-  void extractV7EpochMillis_returnsRfc9562TimestampAndRejectsNonV7() {
+  void extractV7EpochMillis_validV7AndNonV7Uuids_returnsTimestampAndRejectsNonV7() {
     // RFC 9562 Appendix A.6 UUIDv7 example timestamp: 0x017F22E279B0 == 1645557742000L
     assertThat(UuidVersions.extractV7EpochMillis(VALID_V7)).isEqualTo(1_645_557_742_000L);
     assertThatThrownBy(() -> UuidVersions.extractV7EpochMillis(VALID_V4))

@@ -12,7 +12,7 @@ import org.junit.jupiter.api.Test;
 
 final class UuidGeneratorTest {
   @Test
-  void systemGenerator_producesValidRfc9562Identifiers() {
+  void systemGenerator_defaultConfiguration_producesValidRfc9562Identifiers() {
     var generator = UuidGenerator.system();
 
     var v7 = generator.nextV7();
@@ -76,7 +76,7 @@ final class UuidGeneratorTest {
   }
 
   @Test
-  void buildV7MostSigBits_rejectsTimestampsOutside48BitUnsignedRange() {
+  void buildV7MostSigBits_boundaryAndOutOfRangeTimestamps_enforces48BitUnsignedRange() {
     var randomBytes = new byte[10];
 
     assertThatThrownBy(() -> DefaultUuidGenerator.buildV7MostSigBits(-1L, randomBytes))

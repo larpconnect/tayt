@@ -25,7 +25,7 @@ import org.testcontainers.utility.DockerImageName;
 
 final class ComposeBrowserSupport implements AutoCloseable {
 
-  private static final Logger LOGGER = LoggerFactory.getLogger(ComposeBrowserSupport.class);
+  private static final Logger logger = LoggerFactory.getLogger(ComposeBrowserSupport.class);
   private static final DockerImageName CHROMIUM_IMAGE =
       DockerImageName.parse(
               "selenium/standalone-chromium:156.0-chromedriver-156.0-grid-4.55.0-20261212")
@@ -37,12 +37,12 @@ final class ComposeBrowserSupport implements AutoCloseable {
   private static final By HEADER_LOCATOR = By.tagName("header");
   private static final By MAIN_LOCATOR = By.tagName("main");
 
-  private static final ReentrantLock LIFECYCLE_LOCK = new ReentrantLock();
+  private static final ReentrantLock lifecycleLock = new ReentrantLock();
 
-  @GuardedBy("LIFECYCLE_LOCK")
+  @GuardedBy("lifecycleLock")
   private static @Nullable ComposeBrowserSupport activeBrowser;
 
-  @GuardedBy("LIFECYCLE_LOCK")
+  @GuardedBy("lifecycleLock")
   private static boolean shutdownHookRegistered;
 
   private final BrowserWebDriverContainer browserContainer;
@@ -62,7 +62,7 @@ final class ComposeBrowserSupport implements AutoCloseable {
     var targetNetwork = resolveComposeNetworkName(fixture.haproxyContainer());
     @Nullable ComposeBrowserSupport staleBrowser = null;
     ComposeBrowserSupport currentBrowser;
-    LIFECYCLE_LOCK.lock();
+    lifecycleLock.lock();
     try {
       if (activeBrowser != null && !activeBrowser.networkName.equals(targetNetwork)) {
         staleBrowser = activeBrowser;
@@ -74,7 +74,7 @@ final class ComposeBrowserSupport implements AutoCloseable {
       }
       currentBrowser = activeBrowser;
     } finally {
-      LIFECYCLE_LOCK.unlock();
+      lifecycleLock.unlock();
     }
     if (staleBrowser != null) {
       staleBrowser.close();
@@ -84,12 +84,12 @@ final class ComposeBrowserSupport implements AutoCloseable {
 
   static void shutdownIfStarted() {
     @Nullable ComposeBrowserSupport toClose;
-    LIFECYCLE_LOCK.lock();
+    lifecycleLock.lock();
     try {
       toClose = activeBrowser;
       activeBrowser = null;
     } finally {
-      LIFECYCLE_LOCK.unlock();
+      lifecycleLock.unlock();
     }
     if (toClose != null) {
       toClose.close();
@@ -155,7 +155,7 @@ final class ComposeBrowserSupport implements AutoCloseable {
 
   @Override
   public void close() {
-    LOGGER.info("Stopping shared Testcontainers Chromium browser on network {}", networkName);
+    logger.info("Stopping shared Testcontainers Chromium browser on network {}", networkName);
     browserContainer.stop();
   }
 
@@ -228,7 +228,7 @@ final class ComposeBrowserSupport implements AutoCloseable {
         "Unable to identify " + INTERNAL_NETWORK_NAME + " network among: " + networks.keySet());
   }
 
-  @GuardedBy("LIFECYCLE_LOCK")
+  @GuardedBy("lifecycleLock")
   private static void registerShutdownHookIfNeeded() {
     if (!shutdownHookRegistered) {
       Runtime.getRuntime()

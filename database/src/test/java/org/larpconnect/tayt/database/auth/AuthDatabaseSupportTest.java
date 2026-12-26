@@ -24,7 +24,7 @@ final class AuthDatabaseSupportTest {
   private static final Instant EXPIRES_AT = Instant.parse("2026-12-25T13:00:00Z");
 
   @Test
-  void normalizeLowercaseKey_trimsLowercasesAndRejectsBlank() {
+  void normalizeLowercaseKey_paddedAndBlankInputs_trimsLowercasesOrThrows() {
     assertThat(AuthDatabaseSupport.normalizeLowercaseKey("providerKey", "  GoOgLe  "))
         .isEqualTo("google");
     assertThatThrownBy(() -> AuthDatabaseSupport.normalizeLowercaseKey("providerKey", "   "))
@@ -33,7 +33,7 @@ final class AuthDatabaseSupportTest {
   }
 
   @Test
-  void requireNonBlankTrimmed_trimsAndRejectsBlank() {
+  void requireNonBlankTrimmed_paddedAndBlankInputs_trimsOrThrows() {
     assertThat(AuthDatabaseSupport.requireNonBlankTrimmed("displayName", "  Ada Lovelace "))
         .isEqualTo("Ada Lovelace");
     assertThatThrownBy(() -> AuthDatabaseSupport.requireNonBlankTrimmed("displayName", " \t "))
@@ -42,7 +42,7 @@ final class AuthDatabaseSupportTest {
   }
 
   @Test
-  void requireSha256Hash_defensivelyCopiesAndValidatesLength() {
+  void requireSha256Hash_validAndWrongLengthInputs_copiesDefensivelyOrThrows() {
     var input = TokenDigests.sha256("sample-state");
     var copied = AuthDatabaseSupport.requireSha256Hash("stateHash", input);
     input[0] ^= 0x55;
@@ -57,7 +57,7 @@ final class AuthDatabaseSupportTest {
   }
 
   @Test
-  void requireSha256Base64Url_validates32ByteDigestAndRejectsShortValues() {
+  void requireSha256Base64Url_validAndShortDigests_returnsNormalizedOrThrows() {
     var encoded = TokenDigests.sha256Base64Url("sample-session-token");
 
     assertThat(AuthDatabaseSupport.requireSha256Base64Url("sessionTokenHash", " " + encoded + " "))
@@ -70,7 +70,7 @@ final class AuthDatabaseSupportTest {
   }
 
   @Test
-  void requireExpiryAfterCreated_rejectsEqualOrEarlierExpiry() {
+  void requireExpiryAfterCreated_afterEqualOrEarlier_acceptsOrThrows() {
     AuthDatabaseSupport.requireExpiryAfterCreated(CREATED_AT, EXPIRES_AT);
 
     assertThatThrownBy(() -> AuthDatabaseSupport.requireExpiryAfterCreated(CREATED_AT, CREATED_AT))
@@ -83,7 +83,7 @@ final class AuthDatabaseSupportTest {
   }
 
   @Test
-  void toUtcOffsetDateTimeAndHasDeletedRows_coverConversionAndThreshold() {
+  void utcConversionAndRowDeletion_instantAndCounts_convertsAndChecksThreshold() {
     assertThat(AuthDatabaseSupport.toUtcOffsetDateTime(CREATED_AT))
         .isEqualTo(OffsetDateTime.ofInstant(CREATED_AT, ZoneOffset.UTC));
     assertThat(AuthDatabaseSupport.hasDeletedRows(0)).isFalse();
@@ -91,7 +91,7 @@ final class AuthDatabaseSupportTest {
   }
 
   @Test
-  void requirePositiveBatchSize_acceptsPositiveAndRejectsZeroOrNegative() {
+  void requirePositiveBatchSize_positiveZeroOrNegative_acceptsOrThrows() {
     assertThat(AuthDatabaseSupport.requirePositiveBatchSize(1)).isEqualTo(1);
     assertThat(AuthDatabaseSupport.requirePositiveBatchSize(500)).isEqualTo(500);
     assertThatThrownBy(() -> AuthDatabaseSupport.requirePositiveBatchSize(0))
@@ -103,7 +103,7 @@ final class AuthDatabaseSupportTest {
   }
 
   @Test
-  void routeProviderLookup_handlesMissingMatchingAndDifferentIssuer() {
+  void routeProviderLookup_missingMatchingOrDifferentIssuer_routesCorrectly() {
     var existing =
         new OauthProviderRecord(
             PROVIDER_ID, "Google", "https://accounts.google.com", "Google", true);
@@ -134,7 +134,7 @@ final class AuthDatabaseSupportTest {
   }
 
   @Test
-  void routeUnboundIssuerUpdateAndReread_disambiguateAllOutcomes() {
+  void routeUnboundIssuerUpdateAndReread_allOutcomes_disambiguatesCorrectly() {
     var existing =
         new OauthProviderRecord(
             PROVIDER_ID, "Google", "https://accounts.google.com", "Google", true);
@@ -189,7 +189,7 @@ final class AuthDatabaseSupportTest {
   }
 
   @Test
-  void retryOnceOnDuplicateKey_retriesSingleConflictAndPropagatesOtherOrRepeatedFailures() {
+  void retryOnceOnDuplicateKey_singleRepeatedOrOtherFailure_retriesOnceOrPropagates() {
     var noConflictCallbacks = new AtomicInteger();
     assertThat(
             AuthDatabaseSupport.retryOnceOnDuplicateKey(
@@ -238,7 +238,7 @@ final class AuthDatabaseSupportTest {
   }
 
   @Test
-  void authRecords_normalizeValidateAndRedactSecretsInToString() {
+  void authRecords_validAndInvalidInputs_normalizeValidateAndRedactSecrets() {
     var provider =
         new OauthProviderRecord(
             PROVIDER_ID, "  Google ", " https://accounts.google.com ", " Google ", true);

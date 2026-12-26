@@ -53,7 +53,7 @@ final class MigrationScriptContractTest {
           Pattern.CASE_INSENSITIVE);
 
   @Test
-  void v2Migration_declaresAllNineSchemaQualifiedTablesWithoutSequentialIds() throws IOException {
+  void v2Migration_schemaTables_declaresAllNineTablesWithoutSequentialIds() throws IOException {
     var sql = loadV2Sql();
 
     for (var table : USER_TABLES) {
@@ -66,7 +66,7 @@ final class MigrationScriptContractTest {
   }
 
   @Test
-  void v2Migration_enforcesUuidVersionConstraintsAndCompositePrimaryEmailFk() throws IOException {
+  void v2Migration_constraints_enforcesUuidVersionsCompositeFkAndHashLengths() throws IOException {
     var sql = loadV2Sql();
 
     assertThat(sql)
@@ -83,7 +83,7 @@ final class MigrationScriptContractTest {
   }
 
   @Test
-  void v2Migration_seedsGoogleProviderWithDeterministicValidUuidV7() throws IOException {
+  void v2Migration_googleProviderSeed_insertsDeterministicValidUuidV7() throws IOException {
     var sql = loadV2Sql();
     var matcher = GOOGLE_SEED_UUID_PATTERN.matcher(sql);
 
@@ -98,7 +98,7 @@ final class MigrationScriptContractTest {
   }
 
   @Test
-  void v2Migration_enforcesForcedRlsAndNoUserGrantsOnAdminTables() throws IOException {
+  void v2Migration_rowLevelSecurity_enforcesForcedRlsWithoutAdminGrants() throws IOException {
     var sql = loadV2Sql();
 
     for (var table : USER_TABLES) {
@@ -114,7 +114,7 @@ final class MigrationScriptContractTest {
   }
 
   @Test
-  void v2Migration_restrictsUserRoleEmailMutationsAndRetainsWritableProfileTables()
+  void v2Migration_userRolePolicies_restrictsEmailMutationsAndKeepsProfileWritable()
       throws IOException {
     var sql = loadV2Sql();
 
@@ -128,7 +128,7 @@ final class MigrationScriptContractTest {
   }
 
   @Test
-  void v2Migration_declaresSupportingIndexesOnAdminTables() throws IOException {
+  void v2Migration_adminTables_declaresSupportingIndexes() throws IOException {
     var sql = loadV2Sql();
 
     assertThat(sql)

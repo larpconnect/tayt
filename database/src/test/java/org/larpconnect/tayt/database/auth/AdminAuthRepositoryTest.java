@@ -45,10 +45,6 @@ final class AdminAuthRepositoryTest {
   private static final Instant SESSION_EXPIRES_AT = Instant.parse("2027-01-01T15:00:00Z");
   private static final OffsetDateTime CREATED_AT_UTC =
       OffsetDateTime.ofInstant(CREATED_AT, ZoneOffset.UTC);
-  private static final byte[] STATE_HASH = TokenDigests.sha256("opaque-state-token");
-  private static final byte[] BROWSER_BINDING_HASH =
-      TokenDigests.sha256("opaque-browser-binding-cookie");
-  private static final byte[] SESSION_HASH = TokenDigests.sha256("opaque-session-token");
 
   private RecordingTransactionManager txManager = new RecordingTransactionManager();
   private RecordingJdbcClient jdbcClient = new RecordingJdbcClient(txManager);
@@ -60,7 +56,7 @@ final class AdminAuthRepositoryTest {
   }
 
   @Test
-  void resolveEnabledProviderForIssuer_handlesUnavailableMatchUnboundAndBoundMismatch() {
+  void resolveEnabledProviderForIssuer_unavailableMatchUnboundOrMismatch_returnsExpected() {
     jdbcClient
         .enqueueEmptyQuery()
         .enqueueQueryRow(googleProviderRow())
@@ -147,13 +143,13 @@ final class AdminAuthRepositoryTest {
   }
 
   @Test
-  void saveAndConsumeAuthorizationRequest_insertsWithoutHotPathPruneAndDeletesAtomically() {
+  void authorizationRequestLifecycle_saveAndConsume_insertsWithoutPruneAndDeletesAtomically() {
     jdbcClient.enqueueUpdate(1).enqueueQueryRow(sampleAuthRequestRow()).enqueueEmptyQuery();
     var repository = createRepository(fixedUuidGenerator());
 
     repository.saveAuthorizationRequest(
-        STATE_HASH,
-        BROWSER_BINDING_HASH,
+        stateHash(),
+        browserBindingHash(),
         GOOGLE_PROVIDER_ID,
         " nonce-1 ",
         " verifier-1 ",
@@ -162,10 +158,10 @@ final class AdminAuthRepositoryTest {
         EXPIRES_AT);
     var consumed =
         repository.consumeAuthorizationRequest(
-            STATE_HASH, BROWSER_BINDING_HASH, CREATED_AT.plusSeconds(30));
+            stateHash(), browserBindingHash(), CREATED_AT.plusSeconds(30));
     var replayed =
         repository.consumeAuthorizationRequest(
-            STATE_HASH, BROWSER_BINDING_HASH, CREATED_AT.plusSeconds(31));
+            stateHash(), browserBindingHash(), CREATED_AT.plusSeconds(31));
 
     assertThat(consumed)
         .contains(
@@ -182,7 +178,7 @@ final class AdminAuthRepositoryTest {
   }
 
   @Test
-  void pruneExpiredMethods_usePkSkipLockedBatchDeletesAndRejectNonPositiveBatchSize() {
+  void pruneExpiredMethods_validAndInvalidBatchSizes_usesSkipLockedBatchOrThrows() {
     jdbcClient.enqueueUpdate(7).enqueueUpdate(12);
     var repository = createRepository(fixedUuidGenerator());
 
@@ -212,12 +208,12 @@ final class AdminAuthRepositoryTest {
   }
 
   @Test
-  void authorizationRequestOperations_rejectInvalidBrowserBindingHashBeforeTransaction() {
+  void authorizationRequestOperations_invalidBrowserBindingHash_rejectsBeforeTransaction() {
     var repository = createRepository(fixedUuidGenerator());
 
     assertThatThrownBy(() ->
             repository.saveAuthorizationRequest(
-                STATE_HASH,
+                stateHash(),
                 new byte[16],
                 GOOGLE_PROVIDER_ID,
                 "nonce-1",
@@ -228,7 +224,7 @@ final class AdminAuthRepositoryTest {
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("browserBindingHash");
     assertThatThrownBy(
-            () -> repository.consumeAuthorizationRequest(STATE_HASH, new byte[31], CREATED_AT))
+            () -> repository.consumeAuthorizationRequest(stateHash(), new byte[31], CREATED_AT))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("browserBindingHash");
     assertThat(txManager.beginCount()).isZero();
@@ -330,7 +326,7 @@ final class AdminAuthRepositoryTest {
   }
 
   @Test
-  void findActiveSessionAndDeleteSession_useSchemaQualifiedQueriesAndReturnExpectedResults() {
+  void sessionQueries_activeExpiredAndDelete_returnExpectedResults() {
     jdbcClient
         .enqueueQueryRow(sessionRow(EXISTING_USER_ID.value(), CREATED_AT, SESSION_EXPIRES_AT))
         .enqueueEmptyQuery()
@@ -338,12 +334,12 @@ final class AdminAuthRepositoryTest {
         .enqueueUpdate(0);
     var repository = createRepository(fixedUuidGenerator());
 
-    assertThat(repository.findActiveSession(SESSION_HASH, CREATED_AT.plusSeconds(60)))
+    assertThat(repository.findActiveSession(sessionHash(), CREATED_AT.plusSeconds(60)))
         .contains(new UserSessionRecord(EXISTING_USER_ID, CREATED_AT, SESSION_EXPIRES_AT));
-    assertThat(repository.findActiveSession(SESSION_HASH, SESSION_EXPIRES_AT.plusSeconds(1)))
+    assertThat(repository.findActiveSession(sessionHash(), SESSION_EXPIRES_AT.plusSeconds(1)))
         .isEmpty();
-    assertThat(repository.deleteSession(SESSION_HASH)).isTrue();
-    assertThat(repository.deleteSession(SESSION_HASH)).isFalse();
+    assertThat(repository.deleteSession(sessionHash())).isTrue();
+    assertThat(repository.deleteSession(sessionHash())).isFalse();
   }
 
   private static void assertSessionInsert(
@@ -353,7 +349,7 @@ final class AdminAuthRepositoryTest {
         .containsEntry("userId", expectedUserId.value())
         .containsEntry("createdAt", CREATED_AT_UTC)
         .containsEntry("expiresAt", OffsetDateTime.ofInstant(SESSION_EXPIRES_AT, ZoneOffset.UTC));
-    assertThat((byte[]) insertStmt.namedParams().get("tokenHash")).isEqualTo(SESSION_HASH);
+    assertThat((byte[]) insertStmt.namedParams().get("tokenHash")).isEqualTo(sessionHash());
   }
 
   private AdminAuthRepository createRepository(UuidGenerator uuidGenerator) {
@@ -367,9 +363,21 @@ final class AdminAuthRepositoryTest {
         "google-sub-123",
         "Ada@Example.com",
         "Ada Lovelace",
-        SESSION_HASH,
+        sessionHash(),
         CREATED_AT,
         SESSION_EXPIRES_AT);
+  }
+
+  private static byte[] stateHash() {
+    return TokenDigests.sha256("opaque-state-token");
+  }
+
+  private static byte[] browserBindingHash() {
+    return TokenDigests.sha256("opaque-browser-binding-cookie");
+  }
+
+  private static byte[] sessionHash() {
+    return TokenDigests.sha256("opaque-session-token");
   }
 
   private static ResultSet googleProviderRow() {

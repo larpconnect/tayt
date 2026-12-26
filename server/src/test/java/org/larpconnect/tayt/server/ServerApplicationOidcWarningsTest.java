@@ -101,7 +101,7 @@ final class ServerApplicationOidcWarningsTest {
   }
 
   @Test
-  void authHttpConfigurationWarnings_warnsOnlyForNonLoopbackHttpPublicBaseUrl() {
+  void logAuthHttpConfigurationWarnings_mixedBaseUrls_warnsOnlyForNonLoopbackHttp() {
     application.logAuthHttpConfigurationWarnings(httpSettings("http://localhost:8080"));
     application.logAuthHttpConfigurationWarnings(httpSettings("http://127.0.0.1:8080"));
     application.logAuthHttpConfigurationWarnings(httpSettings("http://[::1]:8080"));

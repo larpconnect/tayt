@@ -46,7 +46,7 @@ final class AuthServiceSecurityTest {
   private static final Instant NOW = Instant.parse("2026-12-25T12:00:00Z");
   private static final URI ISSUER_URI = URI.create("https://accounts.google.com");
   private static final String BINDING_TOKEN = "binding_token_12345678901234567890123456789";
-  private static final byte[] BINDING_HASH = TokenDigests.sha256(BINDING_TOKEN);
+  private static final byte[] bindingHash = TokenDigests.sha256(BINDING_TOKEN);
   private static final OidcProviderMetadata METADATA =
       new OidcProviderMetadata(
           "https://accounts.google.com",
@@ -63,7 +63,7 @@ final class AuthServiceSecurityTest {
   @Mock private OpaqueTokenGenerator tokenGenerator;
 
   @Test
-  void initiateGoogleLogin_cachesResolvedProviderWithinTtl() {
+  void initiateGoogleLogin_withinProviderCacheTtl_reusesCachedProvider() {
     var clock = new MutableClock(NOW);
     stubSuccessfulLoginFlow();
     var service = createService(configuredSettings(), clock);
@@ -78,7 +78,7 @@ final class AuthServiceSecurityTest {
   }
 
   @Test
-  void initiateGoogleLogin_refreshesResolvedProviderAfterTtlExpires() {
+  void initiateGoogleLogin_afterProviderCacheTtlExpires_refreshesProvider() {
     var clock = new MutableClock(NOW);
     stubSuccessfulLoginFlow();
     var service = createService(configuredSettings(), clock);
@@ -135,7 +135,7 @@ final class AuthServiceSecurityTest {
     var clock = new MutableClock(NOW);
     var providerId = uuidGenerator.nextEntityId();
     when(adminAuthRepository.consumeAuthorizationRequest(
-            eq(TokenDigests.sha256("state-1")), eq(BINDING_HASH), eq(NOW)))
+            eq(TokenDigests.sha256("state-1")), eq(bindingHash), eq(NOW)))
         .thenReturn(Optional.of(validHandshake(providerId)));
     when(discoveryClient.discover(ISSUER_URI)).thenReturn(new OidcDiscoveryResult.Found(METADATA));
     when(googleOidcClient.exchangeAuthorizationCode(any(), any(), any(), any()))
@@ -221,7 +221,7 @@ final class AuthServiceSecurityTest {
   void completeGoogleCallback_upstreamErrorUnknownHandshake_doesNotClearCookie() {
     var service = createService(configuredSettings(), new MutableClock(NOW));
     when(adminAuthRepository.consumeAuthorizationRequest(
-            eq(TokenDigests.sha256("unknown-state")), eq(BINDING_HASH), eq(NOW)))
+            eq(TokenDigests.sha256("unknown-state")), eq(bindingHash), eq(NOW)))
         .thenReturn(Optional.empty());
 
     var result =
@@ -237,7 +237,7 @@ final class AuthServiceSecurityTest {
     var providerId = uuidGenerator.nextEntityId();
     var service = createService(configuredSettings(), new MutableClock(NOW));
     when(adminAuthRepository.consumeAuthorizationRequest(
-            eq(TokenDigests.sha256("known-state")), eq(BINDING_HASH), eq(NOW)))
+            eq(TokenDigests.sha256("known-state")), eq(bindingHash), eq(NOW)))
         .thenReturn(Optional.of(validHandshake(providerId)));
 
     var result =

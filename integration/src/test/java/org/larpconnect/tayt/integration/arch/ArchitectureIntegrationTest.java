@@ -67,7 +67,7 @@ final class ArchitectureIntegrationTest {
       discoveredModules(ALL_MAIN_RAW).stream()
           .filter(mod -> !NON_LIBRARY_MODULES.contains(mod))
           .collect(toImmutableSet());
-  private static final String[] LIBRARY_PKGS =
+  private static final String[] libraryPkgs =
       LIBRARY_MODULES.stream().map(mod -> ROOT_PKG + "." + mod + "..").toArray(String[]::new);
 
   @Test
@@ -183,7 +183,7 @@ final class ArchitectureIntegrationTest {
   void springConfigurations_importsAndScanning_avoidSiblingsAndBroadScans() {
     noClasses()
         .that()
-        .resideInAnyPackage(LIBRARY_PKGS)
+        .resideInAnyPackage(libraryPkgs)
         .should()
         .beMetaAnnotatedWith(COMP_SCAN_ANN)
         .orShould()
@@ -191,7 +191,7 @@ final class ArchitectureIntegrationTest {
         .check(PRODUCTION);
     classes()
         .that()
-        .resideInAnyPackage(LIBRARY_PKGS)
+        .resideInAnyPackage(libraryPkgs)
         .should(condition("avoid sibling @Import", ArchitectureChecks::checkSiblingImport))
         .check(PRODUCTION);
     classes()

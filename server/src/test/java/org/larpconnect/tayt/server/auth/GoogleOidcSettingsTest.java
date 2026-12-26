@@ -32,7 +32,7 @@ final class GoogleOidcSettingsTest {
   }
 
   @Test
-  void constructor_normalizesIssuerAndRedactsSecretInToString() {
+  void constructor_validSettings_normalizesIssuerAndRedactsSecretInToString() {
     var settings =
         new GoogleOidcSettings(
             " client-id ",

@@ -11,7 +11,7 @@ final class UserIdTest {
   private static final UUID VALID_V4 = UUID.fromString("550e8400-e29b-41d4-a716-446655440000");
 
   @Test
-  void userId_acceptsUuidV7AndRejectsUuidV4() {
+  void userId_v7AndV4Inputs_acceptsUuidV7AndRejectsUuidV4() {
     var constructed = new UserId(VALID_V7);
     var parsed = UserId.parse(VALID_V7.toString());
 
