@@ -127,6 +127,8 @@ export interface components {
       /** Format: uri-reference */
       instance: string;
     };
+    /** @description Non-zero W3C OpenTelemetry 128-bit lowercase hexadecimal trace identifier. */
+    TraceId: string;
   };
   responses: never;
   parameters: never;
@@ -164,6 +166,8 @@ export interface operations {
           "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
           "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
           "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          /** @description W3C OpenTelemetry 128-bit lowercase hexadecimal trace identifier correlating the HTTP response with server structured logs. */
+          "X-Trace-Id"?: components["schemas"]["TraceId"];
           [name: string]: unknown;
         };
         content: {
@@ -181,6 +185,8 @@ export interface operations {
           "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
           "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
           "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          /** @description W3C OpenTelemetry 128-bit lowercase hexadecimal trace identifier correlating the HTTP response with server structured logs. */
+          "X-Trace-Id"?: components["schemas"]["TraceId"];
           [name: string]: unknown;
         };
         content: {
@@ -209,6 +215,8 @@ export interface operations {
           "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
           "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
           "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          /** @description W3C OpenTelemetry 128-bit lowercase hexadecimal trace identifier correlating the HTTP response with server structured logs. */
+          "X-Trace-Id"?: components["schemas"]["TraceId"];
           /** @description Optional expired HttpOnly SameSite=Lax session cookie header (tayt_session, prefixed with __Host- and marked Secure when publicBaseUrl uses https://; Path=/; Max-Age=0) emitted when clearing a stale or revoked cookie. */
           "Set-Cookie"?: string;
           [name: string]: unknown;
@@ -225,6 +233,8 @@ export interface operations {
           "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
           "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
           "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          /** @description W3C OpenTelemetry 128-bit lowercase hexadecimal trace identifier correlating the HTTP response with server structured logs. */
+          "X-Trace-Id"?: components["schemas"]["TraceId"];
           [name: string]: unknown;
         };
         content: {
@@ -250,6 +260,8 @@ export interface operations {
           "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
           "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
           "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          /** @description W3C OpenTelemetry 128-bit lowercase hexadecimal trace identifier correlating the HTTP response with server structured logs. */
+          "X-Trace-Id"?: components["schemas"]["TraceId"];
           /** @description Google OIDC authorization URL containing client_id, redirect_uri, state, nonce, code_challenge, and code_challenge_method=S256. */
           Location: string;
           /** @description HttpOnly SameSite=Lax login correlation cookie (tayt_oauth_state, prefixed with __Secure- and marked Secure when publicBaseUrl uses https://; Path=/api/auth/callback/google) binding the authorization request to the initiating browser. */
@@ -266,6 +278,8 @@ export interface operations {
           "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
           "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
           "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          /** @description W3C OpenTelemetry 128-bit lowercase hexadecimal trace identifier correlating the HTTP response with server structured logs. */
+          "X-Trace-Id"?: components["schemas"]["TraceId"];
           [name: string]: unknown;
         };
         content: {
@@ -280,6 +294,8 @@ export interface operations {
           "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
           "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
           "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          /** @description W3C OpenTelemetry 128-bit lowercase hexadecimal trace identifier correlating the HTTP response with server structured logs. */
+          "X-Trace-Id"?: components["schemas"]["TraceId"];
           /** @description Optional delay in seconds before retrying a temporarily throttled login request. */
           "Retry-After"?: number;
           [name: string]: unknown;
@@ -316,6 +332,8 @@ export interface operations {
           "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
           "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
           "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          /** @description W3C OpenTelemetry 128-bit lowercase hexadecimal trace identifier correlating the HTTP response with server structured logs. */
+          "X-Trace-Id"?: components["schemas"]["TraceId"];
           /** @description Application root redirect target (/). */
           Location: "/";
           /** @description HttpOnly SameSite=Lax session cookie (tayt_session, prefixed with __Host- and marked Secure when publicBaseUrl uses https://; Path=/) containing the opaque session token and expired login correlation cookie (tayt_oauth_state, prefixed with __Secure- and marked Secure when publicBaseUrl uses https://; Path=/api/auth/callback/google; Max-Age=0). */
@@ -332,6 +350,8 @@ export interface operations {
           "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
           "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
           "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          /** @description W3C OpenTelemetry 128-bit lowercase hexadecimal trace identifier correlating the HTTP response with server structured logs. */
+          "X-Trace-Id"?: components["schemas"]["TraceId"];
           /** @description Optional expired HttpOnly SameSite=Lax login correlation cookie (tayt_oauth_state, prefixed with __Secure- and marked Secure when publicBaseUrl uses https://; Path=/api/auth/callback/google; Max-Age=0) emitted only when the initiating handshake was consumed. */
           "Set-Cookie"?: string;
           [name: string]: unknown;
@@ -348,6 +368,8 @@ export interface operations {
           "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
           "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
           "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          /** @description W3C OpenTelemetry 128-bit lowercase hexadecimal trace identifier correlating the HTTP response with server structured logs. */
+          "X-Trace-Id"?: components["schemas"]["TraceId"];
           /** @description Optional expired HttpOnly SameSite=Lax login correlation cookie (tayt_oauth_state, prefixed with __Secure- and marked Secure when publicBaseUrl uses https://; Path=/api/auth/callback/google; Max-Age=0) emitted only when the initiating handshake was consumed. */
           "Set-Cookie"?: string;
           [name: string]: unknown;
@@ -364,6 +386,8 @@ export interface operations {
           "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
           "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
           "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          /** @description W3C OpenTelemetry 128-bit lowercase hexadecimal trace identifier correlating the HTTP response with server structured logs. */
+          "X-Trace-Id"?: components["schemas"]["TraceId"];
           /** @description Optional expired HttpOnly SameSite=Lax login correlation cookie (tayt_oauth_state, prefixed with __Secure- and marked Secure when publicBaseUrl uses https://; Path=/api/auth/callback/google; Max-Age=0) emitted when the initiating handshake was consumed. */
           "Set-Cookie"?: string;
           [name: string]: unknown;
@@ -380,6 +404,8 @@ export interface operations {
           "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
           "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
           "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          /** @description W3C OpenTelemetry 128-bit lowercase hexadecimal trace identifier correlating the HTTP response with server structured logs. */
+          "X-Trace-Id"?: components["schemas"]["TraceId"];
           /** @description Optional expired HttpOnly SameSite=Lax login correlation cookie (tayt_oauth_state, prefixed with __Secure- and marked Secure when publicBaseUrl uses https://; Path=/api/auth/callback/google; Max-Age=0). */
           "Set-Cookie"?: string;
           [name: string]: unknown;
@@ -396,6 +422,8 @@ export interface operations {
           "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
           "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
           "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          /** @description W3C OpenTelemetry 128-bit lowercase hexadecimal trace identifier correlating the HTTP response with server structured logs. */
+          "X-Trace-Id"?: components["schemas"]["TraceId"];
           /** @description Optional expired HttpOnly SameSite=Lax login correlation cookie (tayt_oauth_state, prefixed with __Secure- and marked Secure when publicBaseUrl uses https://; Path=/api/auth/callback/google; Max-Age=0) emitted only when the initiating handshake was consumed. */
           "Set-Cookie"?: string;
           [name: string]: unknown;
@@ -423,6 +451,8 @@ export interface operations {
           "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
           "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
           "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          /** @description W3C OpenTelemetry 128-bit lowercase hexadecimal trace identifier correlating the HTTP response with server structured logs. */
+          "X-Trace-Id"?: components["schemas"]["TraceId"];
           /** @description Expired HttpOnly SameSite=Lax session cookie (tayt_session, prefixed with __Host- and marked Secure when publicBaseUrl uses https://; Path=/; Max-Age=0). */
           "Set-Cookie": string;
           [name: string]: unknown;
@@ -437,6 +467,8 @@ export interface operations {
           "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
           "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
           "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          /** @description W3C OpenTelemetry 128-bit lowercase hexadecimal trace identifier correlating the HTTP response with server structured logs. */
+          "X-Trace-Id"?: components["schemas"]["TraceId"];
           [name: string]: unknown;
         };
         content: {
@@ -451,6 +483,8 @@ export interface operations {
           "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
           "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
           "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          /** @description W3C OpenTelemetry 128-bit lowercase hexadecimal trace identifier correlating the HTTP response with server structured logs. */
+          "X-Trace-Id"?: components["schemas"]["TraceId"];
           [name: string]: unknown;
         };
         content: {

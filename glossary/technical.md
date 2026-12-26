@@ -3,6 +3,7 @@
 | Term | Definition | Use When | Avoid |
 | --- | --- | --- | --- |
 | Convention Plugin | A reusable Gradle plugin inside `build-logic` that applies shared toolchain, dependency, or verification settings to modules. | Referring to shared build scripts in `build-logic` applied across subprojects. | build helper, shared gradle file |
+| Correlation ID | The W3C OpenTelemetry 128-bit lowercase hexadecimal trace identifier propagated across HTTP trace headers and SLF4J MDC fields to link client responses with structured server log events. | Referring to the unified `traceId` connecting HTTP requests, `X-Trace-Id` response headers, and ECS JSON log lines. | separate request UUID, ad-hoc correlation header |
 | Ephemeral Credential | A randomly generated runtime-only password or token scoped to a single process or test execution and never committed to version control. | Referring to per-run `SecureRandom` test or bootstrap credentials. | hardcoded password, test secret |
 | Front Door Proxy | The single ingress reverse proxy (`haproxy`) accepting client traffic, routing paths to backend and static containers, executing readiness checks, and denying internal paths. | Referring to the HAProxy edge container in Docker Compose and production deployments. | API gateway, sidecar |
 | Internal Management Port | A separate HTTP port exposing Spring Actuator operational endpoints exclusively inside a trusted network rather than on the public API port. | Referring to the isolated port serving liveness and readiness probes. | admin API, public actuator |

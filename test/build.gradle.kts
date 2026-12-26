@@ -11,6 +11,7 @@ dependencies {
   api(libs.guava)
   api(libs.jspecify)
   api(libs.errorprone.annotations)
+  api(libs.logback.classic)
   implementation(libs.json.schema.validator)
   implementation(libs.jackson.databind)
   testRuntimeOnly(libs.junit.platform.launcher)

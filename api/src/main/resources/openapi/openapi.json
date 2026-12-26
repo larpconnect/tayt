@@ -29,6 +29,13 @@
               },
               "Permissions-Policy": {
                 "$ref": "#/components/headers/PermissionsPolicy"
+              },
+              "X-Trace-Id": {
+                "description": "W3C OpenTelemetry 128-bit lowercase hexadecimal trace identifier correlating the HTTP response with server structured logs.",
+                "required": false,
+                "schema": {
+                  "$ref": "#/components/schemas/TraceId"
+                }
               }
             },
             "content": {
@@ -64,6 +71,13 @@
               },
               "Permissions-Policy": {
                 "$ref": "#/components/headers/PermissionsPolicy"
+              },
+              "X-Trace-Id": {
+                "description": "W3C OpenTelemetry 128-bit lowercase hexadecimal trace identifier correlating the HTTP response with server structured logs.",
+                "required": false,
+                "schema": {
+                  "$ref": "#/components/schemas/TraceId"
+                }
               }
             },
             "content": {
@@ -108,6 +122,13 @@
               "Permissions-Policy": {
                 "$ref": "#/components/headers/PermissionsPolicy"
               },
+              "X-Trace-Id": {
+                "description": "W3C OpenTelemetry 128-bit lowercase hexadecimal trace identifier correlating the HTTP response with server structured logs.",
+                "required": false,
+                "schema": {
+                  "$ref": "#/components/schemas/TraceId"
+                }
+              },
               "Set-Cookie": {
                 "description": "Optional expired HttpOnly SameSite=Lax session cookie header (tayt_session, prefixed with __Host- and marked Secure when publicBaseUrl uses https://; Path=/; Max-Age=0) emitted when clearing a stale or revoked cookie.",
                 "required": false,
@@ -141,6 +162,13 @@
               },
               "Permissions-Policy": {
                 "$ref": "#/components/headers/PermissionsPolicy"
+              },
+              "X-Trace-Id": {
+                "description": "W3C OpenTelemetry 128-bit lowercase hexadecimal trace identifier correlating the HTTP response with server structured logs.",
+                "required": false,
+                "schema": {
+                  "$ref": "#/components/schemas/TraceId"
+                }
               }
             },
             "content": {
@@ -177,6 +205,13 @@
               "Permissions-Policy": {
                 "$ref": "#/components/headers/PermissionsPolicy"
               },
+              "X-Trace-Id": {
+                "description": "W3C OpenTelemetry 128-bit lowercase hexadecimal trace identifier correlating the HTTP response with server structured logs.",
+                "required": false,
+                "schema": {
+                  "$ref": "#/components/schemas/TraceId"
+                }
+              },
               "Location": {
                 "description": "Google OIDC authorization URL containing client_id, redirect_uri, state, nonce, code_challenge, and code_challenge_method=S256.",
                 "required": true,
@@ -212,6 +247,13 @@
               },
               "Permissions-Policy": {
                 "$ref": "#/components/headers/PermissionsPolicy"
+              },
+              "X-Trace-Id": {
+                "description": "W3C OpenTelemetry 128-bit lowercase hexadecimal trace identifier correlating the HTTP response with server structured logs.",
+                "required": false,
+                "schema": {
+                  "$ref": "#/components/schemas/TraceId"
+                }
               }
             },
             "content": {
@@ -239,6 +281,13 @@
               },
               "Permissions-Policy": {
                 "$ref": "#/components/headers/PermissionsPolicy"
+              },
+              "X-Trace-Id": {
+                "description": "W3C OpenTelemetry 128-bit lowercase hexadecimal trace identifier correlating the HTTP response with server structured logs.",
+                "required": false,
+                "schema": {
+                  "$ref": "#/components/schemas/TraceId"
+                }
               },
               "Retry-After": {
                 "description": "Optional delay in seconds before retrying a temporarily throttled login request.",
@@ -325,6 +374,13 @@
               "Permissions-Policy": {
                 "$ref": "#/components/headers/PermissionsPolicy"
               },
+              "X-Trace-Id": {
+                "description": "W3C OpenTelemetry 128-bit lowercase hexadecimal trace identifier correlating the HTTP response with server structured logs.",
+                "required": false,
+                "schema": {
+                  "$ref": "#/components/schemas/TraceId"
+                }
+              },
               "Location": {
                 "description": "Application root redirect target (/).",
                 "required": true,
@@ -360,6 +416,13 @@
               "Permissions-Policy": {
                 "$ref": "#/components/headers/PermissionsPolicy"
               },
+              "X-Trace-Id": {
+                "description": "W3C OpenTelemetry 128-bit lowercase hexadecimal trace identifier correlating the HTTP response with server structured logs.",
+                "required": false,
+                "schema": {
+                  "$ref": "#/components/schemas/TraceId"
+                }
+              },
               "Set-Cookie": {
                 "description": "Optional expired HttpOnly SameSite=Lax login correlation cookie (tayt_oauth_state, prefixed with __Secure- and marked Secure when publicBaseUrl uses https://; Path=/api/auth/callback/google; Max-Age=0) emitted only when the initiating handshake was consumed.",
                 "required": false,
@@ -393,6 +456,13 @@
               },
               "Permissions-Policy": {
                 "$ref": "#/components/headers/PermissionsPolicy"
+              },
+              "X-Trace-Id": {
+                "description": "W3C OpenTelemetry 128-bit lowercase hexadecimal trace identifier correlating the HTTP response with server structured logs.",
+                "required": false,
+                "schema": {
+                  "$ref": "#/components/schemas/TraceId"
+                }
               },
               "Set-Cookie": {
                 "description": "Optional expired HttpOnly SameSite=Lax login correlation cookie (tayt_oauth_state, prefixed with __Secure- and marked Secure when publicBaseUrl uses https://; Path=/api/auth/callback/google; Max-Age=0) emitted only when the initiating handshake was consumed.",
@@ -428,6 +498,13 @@
               "Permissions-Policy": {
                 "$ref": "#/components/headers/PermissionsPolicy"
               },
+              "X-Trace-Id": {
+                "description": "W3C OpenTelemetry 128-bit lowercase hexadecimal trace identifier correlating the HTTP response with server structured logs.",
+                "required": false,
+                "schema": {
+                  "$ref": "#/components/schemas/TraceId"
+                }
+              },
               "Set-Cookie": {
                 "description": "Optional expired HttpOnly SameSite=Lax login correlation cookie (tayt_oauth_state, prefixed with __Secure- and marked Secure when publicBaseUrl uses https://; Path=/api/auth/callback/google; Max-Age=0) emitted when the initiating handshake was consumed.",
                 "required": false,
@@ -462,6 +539,13 @@
               "Permissions-Policy": {
                 "$ref": "#/components/headers/PermissionsPolicy"
               },
+              "X-Trace-Id": {
+                "description": "W3C OpenTelemetry 128-bit lowercase hexadecimal trace identifier correlating the HTTP response with server structured logs.",
+                "required": false,
+                "schema": {
+                  "$ref": "#/components/schemas/TraceId"
+                }
+              },
               "Set-Cookie": {
                 "description": "Optional expired HttpOnly SameSite=Lax login correlation cookie (tayt_oauth_state, prefixed with __Secure- and marked Secure when publicBaseUrl uses https://; Path=/api/auth/callback/google; Max-Age=0).",
                 "required": false,
@@ -495,6 +579,13 @@
               },
               "Permissions-Policy": {
                 "$ref": "#/components/headers/PermissionsPolicy"
+              },
+              "X-Trace-Id": {
+                "description": "W3C OpenTelemetry 128-bit lowercase hexadecimal trace identifier correlating the HTTP response with server structured logs.",
+                "required": false,
+                "schema": {
+                  "$ref": "#/components/schemas/TraceId"
+                }
               },
               "Set-Cookie": {
                 "description": "Optional expired HttpOnly SameSite=Lax login correlation cookie (tayt_oauth_state, prefixed with __Secure- and marked Secure when publicBaseUrl uses https://; Path=/api/auth/callback/google; Max-Age=0) emitted only when the initiating handshake was consumed.",
@@ -538,6 +629,13 @@
               "Permissions-Policy": {
                 "$ref": "#/components/headers/PermissionsPolicy"
               },
+              "X-Trace-Id": {
+                "description": "W3C OpenTelemetry 128-bit lowercase hexadecimal trace identifier correlating the HTTP response with server structured logs.",
+                "required": false,
+                "schema": {
+                  "$ref": "#/components/schemas/TraceId"
+                }
+              },
               "Set-Cookie": {
                 "description": "Expired HttpOnly SameSite=Lax session cookie (tayt_session, prefixed with __Host- and marked Secure when publicBaseUrl uses https://; Path=/; Max-Age=0).",
                 "required": true,
@@ -564,6 +662,13 @@
               },
               "Permissions-Policy": {
                 "$ref": "#/components/headers/PermissionsPolicy"
+              },
+              "X-Trace-Id": {
+                "description": "W3C OpenTelemetry 128-bit lowercase hexadecimal trace identifier correlating the HTTP response with server structured logs.",
+                "required": false,
+                "schema": {
+                  "$ref": "#/components/schemas/TraceId"
+                }
               }
             },
             "content": {
@@ -591,6 +696,13 @@
               },
               "Permissions-Policy": {
                 "$ref": "#/components/headers/PermissionsPolicy"
+              },
+              "X-Trace-Id": {
+                "description": "W3C OpenTelemetry 128-bit lowercase hexadecimal trace identifier correlating the HTTP response with server structured logs.",
+                "required": false,
+                "schema": {
+                  "$ref": "#/components/schemas/TraceId"
+                }
               }
             },
             "content": {
@@ -747,6 +859,14 @@
             "minLength": 1,
             "maxLength": 256
           }
+        }
+      },
+      "TraceId": {
+        "description": "Non-zero W3C OpenTelemetry 128-bit lowercase hexadecimal trace identifier.",
+        "type": "string",
+        "pattern": "^[0-9a-f]{32}$",
+        "not": {
+          "const": "00000000000000000000000000000000"
         }
       }
     }

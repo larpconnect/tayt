@@ -9,14 +9,14 @@ Defines the centralized **Version Catalog**, the `:parent` and `:bom` **Java Pla
 All third-party JVM library, Gradle plugin, and Spotless tool versions MUST be declared exclusively in `gradle/libs.versions.toml` and limited to active modules (`:parent`, `:bom`, `:test`, `:common`, `:api`, `:database`, `:migration`, `:server`, `:frontend`, `:integration`), while `:frontend` npm versions MUST be locked in `frontend/package.json` and `frontend/package-lock.json`.
 
 #### Scenario: Build scripts resolve versions from the centralized catalog
-- **GIVEN** `gradle/libs.versions.toml` declares the build, Node Gradle plugin (`gradle-node-plugin`), Biome formatter version, Spring Boot (including WebMVC, Actuator/Health, JDBC, Spring Security OAuth2 JOSE `spring-security-oauth2-jose`, and BOM-managed `caffeine`), HikariCP, Flyway (`flyway-core` and `flyway-database-postgresql`), Logback (`logback-classic`), PostgreSQL JDBC driver, OpenAPI schema validation, Cucumber, Testcontainers (including `testcontainers-selenium`), Selenium WebDriver, and ArchUnit coordinates
+- **GIVEN** `gradle/libs.versions.toml` declares the build, Node Gradle plugin (`gradle-node-plugin`), Biome formatter version, Spring Boot (including WebMVC, Actuator/Health, JDBC, OpenTelemetry `spring-boot-starter-opentelemetry`, Micrometer Tracing Test `spring-boot-micrometer-tracing-test`, Spring Security OAuth2 JOSE `spring-security-oauth2-jose`, and BOM-managed `caffeine`), HikariCP, Flyway (`flyway-core` and `flyway-database-postgresql`), Logback (`logback-classic`), PostgreSQL JDBC driver, OpenAPI schema validation, Cucumber, Testcontainers (including `testcontainers-selenium`), Selenium WebDriver, and ArchUnit coordinates
 - **WHEN** `build-logic` and subproject build scripts are evaluated
 - **THEN** all Gradle plugin versions, Spotless tool versions, and external JVM dependency coordinates resolve from the **Version Catalog** (with Spring Boot and Testcontainers BOM-managed library versions governed via `:parent`) without hardcoded duplicate version strings
 
 #### Scenario: Unrequested runtime libraries are omitted
-- **GIVEN** the active serving, frontend, authentication, database, and Flyway migration slice excludes JVM ORM layers, full Servlet-filter OAuth2 Client auto-configuration (`spring-boot-starter-security-oauth2-client`), message brokers, and object storage
+- **GIVEN** the active serving, frontend, authentication, observability, database, and Flyway migration slice excludes JVM ORM layers, full Servlet-filter OAuth2 Client auto-configuration (`spring-boot-starter-security-oauth2-client`), unstable `-alpha` OpenTelemetry Logback appenders, message brokers, and object storage
 - **WHEN** `gradle/libs.versions.toml`, `frontend/package.json`, and module build scripts are inspected
-- **THEN** no unrequested dependencies (such as Hibernate/JPA, Liquibase, `spring-boot-starter-security-oauth2-client`, RabbitMQ/AMQP clients, or S3 SDKs) are declared
+- **THEN** no unrequested dependencies (such as Hibernate/JPA, Liquibase, `spring-boot-starter-security-oauth2-client`, `opentelemetry-logback-appender-*`, RabbitMQ/AMQP clients, or S3 SDKs) are declared
 
 ### Requirement: Platform version alignment via `:parent` and `:bom`
 The `:parent` **Java Platform** SHALL declare only external dependency constraints and imported BOMs, and the `:bom` **Java Platform** SHALL import `:parent` and declare constraints for all internal Java modules (`:test`, `:common`, `:api`, `:database`, `:migration`, `:server`, and `:integration`).
@@ -37,22 +37,22 @@ The root `settings.gradle.kts` MUST include only the ten modules `:parent`, `:bo
 #### Scenario: Verifying `:test` and `:common` dependency scopes
 - **GIVEN** `:test` and `:common` apply `tayt-library`
 - **WHEN** their dependency configurations are inspected
-- **THEN** `:test` exposes JUnit 6, AssertJ, and Mockito as `api` dependencies without Testcontainers, depends on `:parent`, and runs its own tests using `:test`; and `:common` exposes SLF4J and Guava as `api` dependencies, depends on `:parent`, remains free of `org.springframework..`, and uses `:test` for unit tests
+- **THEN** `:test` exposes JUnit 6, AssertJ, Mockito, and BOM-managed Logback (`logback-classic`) as `api` dependencies alongside `test/src/main/resources/logback-test.xml` without Testcontainers, depends on `:parent`, and runs its own tests using `:test`; and `:common` exposes SLF4J and Guava as `api` dependencies, depends on `:parent`, remains free of `org.springframework..`, `io.opentelemetry..`, and `io.micrometer.tracing..`, and uses `:test` for unit tests
 
 #### Scenario: Verifying `:api` library dependency scopes
 - **GIVEN** `:api` applies `tayt-library`
 - **WHEN** its dependency configurations are inspected
-- **THEN** `:api` depends on `:parent` and `:common`, exposes its HTTP contract (`/healthz` and `/api/auth/*`), `record` DTOs, service ports, and **Module Configuration** without depending on `:database`, `:migration`, `:server`, or `org.springframework.security..`, and uses `:test` and Spring MVC test utilities for unit and slice verification
+- **THEN** `:api` depends on `:parent` and `:common`, exposes its HTTP contract (`/healthz` and `/api/auth/*`, including `X-Trace-Id` response correlation), `record` DTOs, service ports, and **Module Configuration** without depending on `:database`, `:migration`, `:server`, `org.springframework.security..`, `io.opentelemetry..`, or `io.micrometer.tracing..`, and uses `:test` and Spring MVC test utilities for unit and slice verification
 
 #### Scenario: Verifying `:database` library dependency scopes
 - **GIVEN** `:database` applies `tayt-library`
 - **WHEN** its dependency configurations are inspected
-- **THEN** `:database` depends on `:parent` and `:common` alongside focused Spring JDBC/Transaction/Health, HikariCP, and PostgreSQL JDBC driver coordinates without depending on `:api`, `:migration`, `:server`, Flyway, or `org.springframework.security..`, and uses `:test` and focused Spring test utilities without Testcontainers
+- **THEN** `:database` depends on `:parent` and `:common` alongside focused Spring JDBC/Transaction/Health, HikariCP, and PostgreSQL JDBC driver coordinates without depending on `:api`, `:migration`, `:server`, Flyway, `org.springframework.security..`, `io.opentelemetry..`, or `io.micrometer.tracing..`, and uses `:test` and focused Spring test utilities without Testcontainers
 
 #### Scenario: Verifying `:migration` application dependency scopes
 - **GIVEN** `:migration` applies `tayt-application`
 - **WHEN** its dependency configurations are inspected
-- **THEN** `:migration` depends on `:parent` and `:common` alongside Flyway (`flyway-core`, `flyway-database-postgresql`), PostgreSQL JDBC driver, and Logback coordinates with zero dependency on `org.springframework..`, `:api`, `:database`, or `:server`, and uses `:test` for unit tests without Testcontainers
+- **THEN** `:migration` depends on `:parent` and `:common` alongside Flyway (`flyway-core`, `flyway-database-postgresql`), PostgreSQL JDBC driver, and Logback coordinates with zero dependency on `org.springframework..`, `io.opentelemetry..`, `io.micrometer.tracing..`, `:api`, `:database`, or `:server`, and uses `:test` for unit tests without Testcontainers
 
 #### Scenario: Verifying `:frontend` non-JVM dependency scopes
 - **GIVEN** `:frontend` applies `tayt-frontend`
@@ -62,7 +62,7 @@ The root `settings.gradle.kts` MUST include only the ten modules `:parent`, `:bo
 #### Scenario: Verifying `:server` dependency scopes and omitted modules
 - **GIVEN** `:server` applies `tayt-application` and `:integration` applies `tayt-library`
 - **WHEN** the Gradle project graph is resolved
-- **THEN** `:server` depends on `:common`, `:api`, `:database`, BOM-managed `spring-security-oauth2-jose`, and BOM-managed `caffeine` alongside WebMVC, Actuator, and JDBC starters (without depending on `:migration`, `:frontend`, or Flyway), `:integration` depends on internal Java modules only in test scope alongside Cucumber, Testcontainers (`testcontainers`, `testcontainers-junit-jupiter`, `testcontainers-selenium`), Selenium WebDriver, and ArchUnit while tracking `frontend/` and `docker/` as Compose test inputs, no circular project dependencies exist, and deferred modules (`:messaging`, `:media`, `:cache`) are not registered
+- **THEN** `:server` depends on `:common`, `:api`, `:database`, BOM-managed `spring-boot-starter-opentelemetry`, BOM-managed `spring-security-oauth2-jose`, and BOM-managed `caffeine` alongside WebMVC, Actuator, and JDBC starters (plus `spring-boot-micrometer-tracing-test` in test scope, without depending on `:migration`, `:frontend`, or Flyway), `:integration` depends on internal Java modules only in test scope alongside Cucumber, Testcontainers (`testcontainers`, `testcontainers-junit-jupiter`, `testcontainers-selenium`), Selenium WebDriver, and ArchUnit while tracking `frontend/` and `docker/` as Compose test inputs, no circular project dependencies exist, and deferred modules (`:messaging`, `:media`, `:cache`) are not registered
 
 ### Requirement: Package-to-Module Parity and nullability defaults across modules
 Each Java module (`:test`, `:common`, `:api`, `:database`, `:migration`, `:server`, `:integration`) SHALL declare a single top-level package under `org.larpconnect.tayt.<module>` annotated with JSpecify `@NullMarked` in `package-info.java`, packaging `:migration` and `:server` as executable applications while keeping `:integration` free of production classes.
