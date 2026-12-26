@@ -56,9 +56,10 @@ final class OidcHttpClientFactory {
   }
 
   /**
-   * Creates a {@link RestClient} enforcing explicit connect/read timeouts, {@link
+   * Creates an isolated {@link RestClient} enforcing explicit connect/read timeouts, {@link
    * HttpRedirects#DONT_FOLLOW}, optional {@link InetAddressFilter#externalAddresses()}, and a
-   * response body byte limit.
+   * response body byte limit without propagating caller trace headers to external identity
+   * providers.
    */
   static RestClient createRestClient(
       Duration connectTimeout,

@@ -10,6 +10,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 final class OpenApiHeaderValidatorTest {
   private static final String HEADER_SPEC =
@@ -56,6 +58,10 @@ final class OpenApiHeaderValidatorTest {
                   "headers": {
                     "Cache-Control": {
                       "$ref": "#/components/headers/NoStore"
+                    },
+                    "X-Trace-Id": {
+                      "required": false,
+                      "schema": { "$ref": "#/components/schemas/TraceId" }
                     }
                   }
                 }
@@ -114,6 +120,11 @@ final class OpenApiHeaderValidatorTest {
             "NonNegativeSeconds": {
               "type": "integer",
               "minimum": 0
+            },
+            "TraceId": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{32}$",
+              "not": { "const": "00000000000000000000000000000000" }
             }
           }
         }
@@ -309,5 +320,57 @@ final class OpenApiHeaderValidatorTest {
             () -> headerValidator.assertValidResponse("POST", "/logout", 204, null, "", Map.of()))
         .isInstanceOf(AssertionError.class)
         .hasMessageContaining("Cache-Control");
+  }
+
+  @Test
+  void validateResponse_xTraceIdValidLowercaseHexOrOmitted_returnsNoViolations() {
+    var omitted = Map.of("Cache-Control", List.of("no-store"));
+    var validLowercase =
+        Map.of(
+            "Cache-Control", List.of("no-store"),
+            "X-Trace-Id", List.of("4bf92f3577b34da6a3ce929d0e0e4736"));
+    var validCaseInsensitiveHeaderName =
+        Map.of(
+            "Cache-Control", List.of("no-store"),
+            "x-trace-id", List.of("0123456789abcdef0123456789abcdef"));
+
+    headerValidator.assertValidResponse("POST", "/logout", 204, null, "", omitted);
+    headerValidator.assertValidResponse("POST", "/logout", 204, null, "", validLowercase);
+    headerValidator.assertValidResponse(
+        "POST", "/logout", 204, null, "", validCaseInsensitiveHeaderName);
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "4BF92F3577B34DA6A3CE929D0E0E4736",
+        "4bf92f3577b34da6a3ce929d0e0e473A",
+        "",
+        "4bf92f3577b34da6a3ce929d0e0e473",
+        "4bf92f3577b34da6a3ce929d0e0e47360",
+        "4bf92f3577b34da6a3ce929d0e0e473g",
+        "4bf92f35-77b3-4da6-a3ce-929d0e0e"
+      })
+  void validateResponse_xTraceIdMalformed_reportsPatternViolation(String invalidTraceId) {
+    var headers =
+        Map.of(
+            "Cache-Control", List.of("no-store"),
+            "X-Trace-Id", List.of(invalidTraceId));
+
+    var violations = headerValidator.validateResponse("POST", "/logout", 204, null, "", headers);
+
+    assertThat(violations).singleElement().asString().contains("X-Trace-Id").contains("pattern");
+  }
+
+  @Test
+  void validateResponse_xTraceIdAllZeros_reportsNotViolation() {
+    var headers =
+        Map.of(
+            "Cache-Control", List.of("no-store"),
+            "X-Trace-Id", List.of("00000000000000000000000000000000"));
+
+    var violations = headerValidator.validateResponse("POST", "/logout", 204, null, "", headers);
+
+    assertThat(violations).singleElement().asString().contains("X-Trace-Id").contains("not");
   }
 }

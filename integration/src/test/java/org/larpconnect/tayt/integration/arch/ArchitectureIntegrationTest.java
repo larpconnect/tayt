@@ -149,6 +149,18 @@ final class ArchitectureIntegrationTest {
   }
 
   @Test
+  void telemetryLibraries_nonServerModules_areForbidden() {
+    assertThat(NON_INTEGRATION_ALL).as("non-:integration main and sibling tests").isNotEmpty();
+    noClasses()
+        .that()
+        .resideInAnyPackage(modulePkgs("common", "api", "database", "migration"))
+        .should()
+        .dependOnClassesThat()
+        .resideInAnyPackage("io.opentelemetry..", "io.micrometer.tracing..")
+        .check(NON_INTEGRATION_ALL);
+  }
+
+  @Test
   void libraryModules_springConfiguration_exposeAtMostOneRootPublicConfiguration() {
     assertThat(LIBRARY_MODULES)
         .as("discovered library modules")

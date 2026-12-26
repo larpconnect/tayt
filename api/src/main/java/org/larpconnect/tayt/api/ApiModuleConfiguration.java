@@ -7,6 +7,7 @@ import org.larpconnect.tayt.api.health.HealthStatusEvaluator;
 import org.larpconnect.tayt.api.health.HealthzController;
 import org.larpconnect.tayt.api.web.ApiExceptionHandler;
 import org.larpconnect.tayt.api.web.ApiSecurityHeadersFilter;
+import org.larpconnect.tayt.api.web.ApiTraceIdFilter;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.availability.ApplicationAvailability;
 import org.springframework.boot.health.registry.HealthContributorRegistry;
@@ -56,6 +57,12 @@ public final class ApiModuleConfiguration {
   @Bean
   public ApiSecurityHeadersFilter apiSecurityHeadersFilter() {
     return ApiSecurityHeadersFilter.create();
+  }
+
+  /** Registers the {@link ApiTraceIdFilter} echoing validated MDC trace identifiers. */
+  @Bean
+  public ApiTraceIdFilter apiTraceIdFilter() {
+    return ApiTraceIdFilter.create();
   }
 
   /** Registers the fail-closed {@link ApiExceptionHandler} scoped to {@link AuthController}. */

@@ -23,8 +23,8 @@ final class OidcCacheTickers {
   }
 
   /**
-   * Creates a bounded Caffeine {@link AsyncCache} executing cache loads on virtual threads outside
-   * map bin locks.
+   * Creates a bounded Caffeine {@link AsyncCache} executing shared cache loads on virtual threads
+   * outside map bin locks without inheriting an individual caller's trace context.
    */
   static <K, V> AsyncCache<K, V> createAsyncCache(Duration ttl, long maxSize, Ticker ticker) {
     return Caffeine.newBuilder()

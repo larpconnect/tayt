@@ -77,6 +77,7 @@ final class ApiModuleConfigurationTest {
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
     assertThat(configuration.apiSecurityHeadersFilter()).isNotNull();
+    assertThat(configuration.apiTraceIdFilter()).isNotNull();
     assertThat(configuration.apiExceptionHandler()).isNotNull();
   }
 }

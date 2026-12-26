@@ -185,8 +185,7 @@ final class ServingStackFixture implements AutoCloseable {
   }
 
   ImmutableSet<String> readServerProcessEnvironmentNames() {
-    return ComposeDatabaseSupport.readProcessEnvironmentNames(
-        requireServiceContainer(SERVER_SERVICE));
+    return ComposeDatabaseSupport.readProcessEnvironmentNames(serverContainer());
   }
 
   ContainerState databaseContainer() {
@@ -296,8 +295,7 @@ final class ServingStackFixture implements AutoCloseable {
     startDatabaseContainer();
     startServerContainer();
     removeDrainFile();
-    var response = awaitHealthzStatus(200, RECOVERY_TIMEOUT);
-    verifyHealthyStatus(response);
+    verifyHealthyStatus(awaitHealthzStatus(200, RECOVERY_TIMEOUT));
   }
 
   @Override
@@ -428,6 +426,10 @@ final class ServingStackFixture implements AutoCloseable {
 
   ContainerState frontendContainer() {
     return requireServiceContainer(FRONTEND_SERVICE);
+  }
+
+  ContainerState serverContainer() {
+    return requireServiceContainer(SERVER_SERVICE);
   }
 
   private static ServingStackFixture startNewFixture() {
