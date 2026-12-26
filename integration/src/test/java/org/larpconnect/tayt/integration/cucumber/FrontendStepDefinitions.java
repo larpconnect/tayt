@@ -33,7 +33,7 @@ public final class FrontendStepDefinitions {
   private static final Pattern EXPIRES_PATTERN = Pattern.compile("(?m)^Expires:\\s*(\\S+)\\s*$");
   private static final Pattern CONTACT_PATTERN = Pattern.compile("(?m)^Contact:\\s*(\\S+)\\s*$");
   private static final Pattern POLICY_PATTERN = Pattern.compile("(?m)^Policy:\\s*(\\S+)\\s*$");
-  private static final JsonMapper JSON_MAPPER = JsonMapper.builder().build();
+  private static final JsonMapper jsonMapper = JsonMapper.builder().build();
 
   private @Nullable StaticBundleSnapshot bundleSnapshot;
   private @Nullable ImmutableMap<String, HttpProbeResponse> capturedResponses;
@@ -288,7 +288,7 @@ public final class FrontendStepDefinitions {
         .as("manifest media type")
         .isEqualTo("application/manifest+json");
     assertThat(manifestResponse.header("cache-control")).isEqualTo("no-cache");
-    JsonNode manifestJson = JSON_MAPPER.readTree(manifestResponse.body());
+    JsonNode manifestJson = jsonMapper.readTree(manifestResponse.body());
     assertThat(manifestJson.path("name").asString("")).isEqualTo("Skein");
     assertThat(manifestJson.path("short_name").asString("")).isEqualTo("Skein");
     assertThat(manifestJson.path("start_url").asString("")).isEqualTo("/");

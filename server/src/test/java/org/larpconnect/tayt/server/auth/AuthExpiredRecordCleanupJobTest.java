@@ -50,7 +50,7 @@ final class AuthExpiredRecordCleanupJobTest {
   }
 
   @Test
-  void pruneExpiredRecords_stopsEarlyWhenBatchSmallerThanLimit() {
+  void pruneExpiredRecords_batchSmallerThanLimit_stopsEarly() {
     when(adminAuthRepository.pruneExpiredAuthorizationRequests(
             eq(NOW), eq(AuthExpiredRecordCleanupJob.BATCH_SIZE)))
         .thenReturn(0);
@@ -68,7 +68,7 @@ final class AuthExpiredRecordCleanupJobTest {
   }
 
   @Test
-  void pruneExpiredRecords_loopsMultiBatchAndStopsAtMaxBatchesPerRun() {
+  void pruneExpiredRecords_fullBatches_loopsUpToMaxBatchesPerRun() {
     when(adminAuthRepository.pruneExpiredAuthorizationRequests(
             eq(NOW), eq(AuthExpiredRecordCleanupJob.BATCH_SIZE)))
         .thenReturn(
@@ -137,7 +137,7 @@ final class AuthExpiredRecordCleanupJobTest {
   }
 
   @Test
-  void extractSanitizedSqlState_handlesMissingNullAndNestedCauses() {
+  void extractSanitizedSqlState_missingNullOrNestedCauses_returnsExpectedSqlState() {
     var noSqlCause = new DataAccessResourceFailureException("no sql cause");
     var nullSqlState =
         new DataAccessResourceFailureException(

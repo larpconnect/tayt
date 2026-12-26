@@ -18,7 +18,7 @@ final class AuthHttpFlowSupport {
   static final String OAUTH_STATE_COOKIE_NAME = "tayt_oauth_state";
   static final String SESSION_COOKIE_NAME = ComposeAuthBrowserSupport.SESSION_COOKIE_NAME;
 
-  private static final OpenApiContractValidator CONTRACT_VALIDATOR =
+  private static final OpenApiContractValidator contractValidator =
       OpenApiContractValidator.fromDefaultClasspath();
   private static final Splitter COOKIE_ATTR_SPLITTER =
       Splitter.on(';').trimResults().omitEmptyStrings();
@@ -28,7 +28,7 @@ final class AuthHttpFlowSupport {
   static InitiatedOidcCallback initiateLoginAndAuthorize(ServingStackFixture fixture) {
     var loginResponse = fixture.sendRequest("GET", LOGIN_PATH);
     assertThat(loginResponse.statusCode()).as("GET %s status", LOGIN_PATH).isEqualTo(302);
-    CONTRACT_VALIDATOR.assertValidResponse(
+    contractValidator.assertValidResponse(
         loginResponse.method(),
         loginResponse.path(),
         loginResponse.statusCode(),
@@ -69,7 +69,7 @@ final class AuthHttpFlowSupport {
 
   static String assertSuccessfulCallbackAndExtractSessionToken(HttpProbeResponse callbackResponse) {
     assertThat(callbackResponse.statusCode()).as("callback success HTTP status").isEqualTo(302);
-    CONTRACT_VALIDATOR.assertValidResponse(
+    contractValidator.assertValidResponse(
         callbackResponse.method(),
         callbackResponse.path(),
         callbackResponse.statusCode(),

@@ -40,7 +40,7 @@ final class UserRlsTransactionRunnerTest {
   }
 
   @Test
-  void executeAsUser_bindsTransactionLocalUserIdBeforeRunningActionAndCommits() {
+  void executeAsUser_successfulAction_bindsLocalUserIdBeforeActionAndCommits() {
     var txManager = new RecordingTransactionManager();
     var events = new ArrayList<String>();
     stubSetConfig(
@@ -132,7 +132,7 @@ final class UserRlsTransactionRunnerTest {
   }
 
   @Test
-  void executeAsUserWithoutResult_bindsUserIdBeforeRunningActionAndHandlesRollback() {
+  void executeAsUserWithoutResult_successAndFailure_bindsUserIdAndCommitsOrRollsBack() {
     var txManager = new RecordingTransactionManager();
     var events = new ArrayList<String>();
     stubSetConfig(

@@ -28,7 +28,7 @@ final class CachingDatabaseProbeTest {
   }
 
   @Test
-  void isAvailable_cachesSuccessAndFailureUntilTtlExpires() {
+  void isAvailable_withinAndPastTtl_cachesSuccessAndFailureUntilExpired() {
     var ticker = new MutableTicker();
     var calls = new AtomicInteger();
     var nextResult = new AtomicBoolean(true);
@@ -192,7 +192,7 @@ final class CachingDatabaseProbeTest {
   }
 
   @Test
-  void unwrapExecutionFailure_handlesRuntimeErrorAndCheckedCauses() {
+  void unwrapExecutionFailure_runtimeErrorAndCheckedCauses_unwrapsOrWrapsAppropriately() {
     var runtime = new IllegalArgumentException("bad probe arg");
     assertThat(CachingDatabaseProbe.unwrapExecutionFailure(new ExecutionException(runtime)))
         .isSameAs(runtime);

@@ -11,7 +11,8 @@ import org.springframework.mock.web.MockHttpServletResponse;
 
 final class ApiSecurityHeadersFilterTest {
   @Test
-  void doFilterInternal_addsDefenseInDepthSecurityHeaders() throws ServletException, IOException {
+  void doFilterInternal_anyRequest_addsDefenseInDepthSecurityHeaders()
+      throws ServletException, IOException {
     var filter = ApiSecurityHeadersFilter.create();
     var request = new MockHttpServletRequest("GET", "/api/auth/session");
     var response = new MockHttpServletResponse();
@@ -30,7 +31,7 @@ final class ApiSecurityHeadersFilterTest {
   }
 
   @Test
-  void shouldNotFilterErrorDispatch_returnsFalse() {
+  void shouldNotFilterErrorDispatch_byDefault_returnsFalse() {
     var filter = ApiSecurityHeadersFilter.create();
 
     assertThat(filter.shouldNotFilterErrorDispatch()).isFalse();

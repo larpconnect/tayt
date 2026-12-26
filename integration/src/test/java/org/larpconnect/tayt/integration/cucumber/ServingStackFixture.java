@@ -44,12 +44,12 @@ final class ServingStackFixture implements AutoCloseable {
       Pattern.compile("HTTP/1\\.[01]\\s+(\\d{3})");
   private static final Pattern INTERNAL_PATH_PATTERN = Pattern.compile("^/[A-Za-z0-9._/-]*$");
 
-  private static final ReentrantLock LIFECYCLE_LOCK = new ReentrantLock();
+  private static final ReentrantLock lifecycleLock = new ReentrantLock();
 
-  @GuardedBy("LIFECYCLE_LOCK")
+  @GuardedBy("lifecycleLock")
   private static @Nullable ServingStackFixture activeFixture;
 
-  @GuardedBy("LIFECYCLE_LOCK")
+  @GuardedBy("lifecycleLock")
   private static boolean shutdownHookRegistered;
 
   private final Logger logger = LoggerFactory.getLogger(getClass());
@@ -78,7 +78,7 @@ final class ServingStackFixture implements AutoCloseable {
   }
 
   static ServingStackFixture acquire() {
-    LIFECYCLE_LOCK.lock();
+    lifecycleLock.lock();
     try {
       if (activeFixture == null) {
         activeFixture = startNewFixture();
@@ -86,27 +86,27 @@ final class ServingStackFixture implements AutoCloseable {
       }
       return activeFixture;
     } finally {
-      LIFECYCLE_LOCK.unlock();
+      lifecycleLock.unlock();
     }
   }
 
   static boolean isStarted() {
-    LIFECYCLE_LOCK.lock();
+    lifecycleLock.lock();
     try {
       return activeFixture != null;
     } finally {
-      LIFECYCLE_LOCK.unlock();
+      lifecycleLock.unlock();
     }
   }
 
   static void shutdownIfStarted() {
     @Nullable ServingStackFixture toClose;
-    LIFECYCLE_LOCK.lock();
+    lifecycleLock.lock();
     try {
       toClose = activeFixture;
       activeFixture = null;
     } finally {
-      LIFECYCLE_LOCK.unlock();
+      lifecycleLock.unlock();
     }
     if (toClose != null) {
       toClose.close();
@@ -336,14 +336,12 @@ final class ServingStackFixture implements AutoCloseable {
         lastResponse != null
             ? "last status=" + lastResponse.statusCode() + ", body=" + lastResponse.body()
             : "last error=" + (lastError != null ? lastError.getMessage() : "none");
-    throw new AssertionError(
-        "Timed out waiting for "
-            + targetDescription
-            + " status "
-            + expectedStatus
-            + " ("
-            + diagnostics
-            + ")");
+    var prefix = "Timed out waiting for " + targetDescription + " status " + expectedStatus;
+    var message = prefix + " (" + diagnostics + ")";
+    if (lastResponse == null && lastError != null) {
+      throw new AssertionError(message, lastError);
+    }
+    throw new AssertionError(message);
   }
 
   private static void verifyHealthyStatus(HttpProbeResponse response) {
@@ -483,7 +481,7 @@ final class ServingStackFixture implements AutoCloseable {
             + " (checked compose.yaml and ../compose.yaml)");
   }
 
-  @GuardedBy("LIFECYCLE_LOCK")
+  @GuardedBy("lifecycleLock")
   private static void registerShutdownHookIfNeeded() {
     if (!shutdownHookRegistered) {
       Runtime.getRuntime()

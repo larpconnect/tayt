@@ -6,7 +6,7 @@ import org.junit.jupiter.api.Test;
 
 final class TestBootstrapTest {
   @Test
-  void moduleNameReturnsTestIdentifier() {
+  void moduleName_defaultInstance_returnsTestIdentifier() {
     var bootstrap = TestBootstrap.create();
 
     assertThat(bootstrap.moduleName()).isEqualTo("test");

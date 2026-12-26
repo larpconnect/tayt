@@ -91,7 +91,7 @@ final class OidcHttpEndpointsTest {
   }
 
   @Test
-  void discoveryClient_lazyDiscoveryCachesWithinTtlAndRefreshesAfterExpiry() {
+  void discoveryClient_repeatedAndExpiredRequests_cachesWithinTtlAndRefreshesAfterExpiry() {
     var clock = new MutableClock(BASE_TIME);
     var restClient = OidcHttpClientFactory.createRestClient(settingsFor(baseUri));
     var client =
@@ -152,7 +152,7 @@ final class OidcHttpEndpointsTest {
   }
 
   @Test
-  void googleOidcClient_exchangesCodeWithPkceAndDiscardsAccessAndRefreshTokens() {
+  void googleOidcClient_validCodeWithPkce_retainsIdTokenAndDiscardsOtherTokens() {
     tokenBody.set(
         """
         {

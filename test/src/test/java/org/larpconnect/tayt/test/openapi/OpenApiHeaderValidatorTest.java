@@ -220,7 +220,7 @@ final class OpenApiHeaderValidatorTest {
   }
 
   @Test
-  void headerMap_copiesHeaderEntriesIntoDeeplyImmutableMap() {
+  void headerMap_mutableHeaderValueLists_copiesIntoDeeplyImmutableMap() {
     var mutableCookies = new ArrayList<>(List.of("a=1", "b=2"));
     var entries =
         List.<Map.Entry<String, List<String>>>of(

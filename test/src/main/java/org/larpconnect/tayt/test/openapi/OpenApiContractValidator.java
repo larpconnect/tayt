@@ -37,7 +37,7 @@ public final class OpenApiContractValidator {
   private static final String SPEC_BASE_IRI = "https://tayt.local/openapi/openapi.json";
   private static final ImmutableSet<String> HTTP_METHODS =
       ImmutableSet.of("get", "put", "post", "delete", "options", "head", "patch", "trace", "query");
-  private static final JsonMapper JSON_MAPPER = createJsonMapper();
+  private static final JsonMapper jsonMapper = createJsonMapper();
 
   private final ImmutableSet<OpenApiRoute> declaredRoutes;
   private final ImmutableMap<OpenApiRoute, ImmutableSet<String>> declaredStatusCodes;
@@ -65,7 +65,7 @@ public final class OpenApiContractValidator {
 
   /** Builds a validator from raw OpenAPI 3.1 JSON text. */
   public static OpenApiContractValidator fromJson(String rawOpenApiJson) {
-    var root = JSON_MAPPER.readTree(rawOpenApiJson);
+    var root = jsonMapper.readTree(rawOpenApiJson);
     var schemaRegistry = createSchemaRegistry(rawOpenApiJson);
     var parsedSpec = parseSpec(root, schemaRegistry);
     return create(parsedSpec);
@@ -159,7 +159,7 @@ public final class OpenApiContractValidator {
    */
   public static Optional<String> extractJsonStringField(String body, String fieldName) {
     try {
-      var node = JSON_MAPPER.readTree(body);
+      var node = jsonMapper.readTree(body);
       var fieldNode = node.path(fieldName);
       if (!node.isObject() || !fieldNode.isString()) {
         return Optional.empty();
@@ -223,7 +223,7 @@ public final class OpenApiContractValidator {
     if (responseHeaders != null) {
       violations.addAll(
           OpenApiHeaderValidator.validateHeaders(
-              route, statusKey, spec.headerRules(), responseHeaders, JSON_MAPPER));
+              route, statusKey, spec.headerRules(), responseHeaders, jsonMapper));
     }
     return violations.build();
   }
@@ -291,7 +291,7 @@ public final class OpenApiContractValidator {
 
   private static JsonNode parseStrictJsonObject(String body) {
     try {
-      return JSON_MAPPER.readTree(body);
+      return jsonMapper.readTree(body);
     } catch (JacksonException ex) {
       throw new AssertionError("Response body is not valid JSON: " + body, ex);
     }
@@ -343,7 +343,7 @@ public final class OpenApiContractValidator {
     }
     final JsonNode bodyNode;
     try {
-      bodyNode = JSON_MAPPER.readTree(body);
+      bodyNode = jsonMapper.readTree(body);
     } catch (JacksonException ex) {
       return ImmutableList.of("Response body is not valid JSON: " + ex.getOriginalMessage());
     }

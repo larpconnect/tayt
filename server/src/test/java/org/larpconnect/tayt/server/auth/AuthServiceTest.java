@@ -52,7 +52,7 @@ final class AuthServiceTest {
   private static final Clock FIXED_CLOCK = Clock.fixed(NOW, ZoneOffset.UTC);
   private static final URI ISSUER_URI = URI.create("https://accounts.google.com");
   private static final String BINDING_TOKEN = "binding_token_12345678901234567890123456789";
-  private static final byte[] BINDING_HASH = TokenDigests.sha256(BINDING_TOKEN);
+  private static final byte[] bindingHash = TokenDigests.sha256(BINDING_TOKEN);
   private static final OidcProviderMetadata METADATA =
       new OidcProviderMetadata(
           "https://accounts.google.com",
@@ -208,7 +208,7 @@ final class AuthServiceTest {
     verify(adminAuthRepository)
         .saveAuthorizationRequest(
             eq(TokenDigests.sha256(state)),
-            eq(BINDING_HASH),
+            eq(bindingHash),
             eq(providerId),
             eq(nonce),
             eq(pkceVerifier),
@@ -272,7 +272,7 @@ final class AuthServiceTest {
   void completeGoogleCallback_unknownOrMismatchedHandshake_returnsUnauthorizedWithoutTx2() {
     var service = createService(configuredSettings(), defaultHttpSettings());
     when(adminAuthRepository.consumeAuthorizationRequest(
-            TokenDigests.sha256("state-1"), BINDING_HASH, NOW))
+            TokenDigests.sha256("state-1"), bindingHash, NOW))
         .thenReturn(Optional.empty());
 
     var result = service.completeGoogleCallback("code-1", "state-1", BINDING_TOKEN, null, null);
@@ -288,7 +288,7 @@ final class AuthServiceTest {
     var service = createService(configuredSettings(), defaultHttpSettings());
     var handshake = validHandshake(uuidGenerator.nextEntityId());
     when(adminAuthRepository.consumeAuthorizationRequest(
-            TokenDigests.sha256("state-1"), BINDING_HASH, NOW))
+            TokenDigests.sha256("state-1"), bindingHash, NOW))
         .thenReturn(Optional.of(handshake));
     when(discoveryClient.discover(ISSUER_URI))
         .thenReturn(new OidcDiscoveryResult.Failed("discovery down"));
@@ -390,7 +390,7 @@ final class AuthServiceTest {
 
   private void stubHandshakeAndDiscovery(OauthAuthorizationRequestRecord handshake) {
     when(adminAuthRepository.consumeAuthorizationRequest(
-            TokenDigests.sha256("state-1"), BINDING_HASH, NOW))
+            TokenDigests.sha256("state-1"), bindingHash, NOW))
         .thenReturn(Optional.of(handshake));
     when(discoveryClient.discover(ISSUER_URI)).thenReturn(new OidcDiscoveryResult.Found(METADATA));
   }
@@ -411,7 +411,7 @@ final class AuthServiceTest {
       EntityId providerId,
       String rawSessionToken) {
     var order = inOrder(adminAuthRepository, discoveryClient, googleOidcClient, idTokenVerifier);
-    order.verify(adminAuthRepository).consumeAuthorizationRequest(stateHash, BINDING_HASH, NOW);
+    order.verify(adminAuthRepository).consumeAuthorizationRequest(stateHash, bindingHash, NOW);
     order.verify(discoveryClient).discover(ISSUER_URI);
     order
         .verify(googleOidcClient)

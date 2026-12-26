@@ -13,15 +13,15 @@ import tools.jackson.databind.json.JsonMapper;
 final class AuthDtosTest {
   private static final PublicUserId SAMPLE_PUBLIC_ID =
       PublicUserId.parse("f47ac10b-58cc-4372-a567-0e02b2c3d479");
-  private static final JsonMapper JSON_MAPPER = JsonMapper.builder().build();
-  private static final OpenApiContractValidator VALIDATOR =
+  private static final JsonMapper jsonMapper = JsonMapper.builder().build();
+  private static final OpenApiContractValidator contractValidator =
       OpenApiContractValidator.fromDefaultClasspath();
 
   @Test
   void authenticatedUserResponse_validFields_serializesPublicUserIdAsUuidV4String() {
     var user = new AuthenticatedUserResponse(SAMPLE_PUBLIC_ID, "Morgan", "morgan@example.com");
 
-    var json = JSON_MAPPER.writeValueAsString(user);
+    var json = jsonMapper.writeValueAsString(user);
 
     assertThat(json)
         .isEqualTo(
@@ -102,12 +102,13 @@ final class AuthDtosTest {
   void authSessionResponse_unauthenticated_serializesClosedJsonWithoutUserField() {
     AuthSessionResponse response = new AuthSessionResponse.Unauthenticated(true);
 
-    var json = JSON_MAPPER.writeValueAsString(response);
+    var json = jsonMapper.writeValueAsString(response);
 
     assertThat(response.authenticated()).isFalse();
     assertThat(response.googleLoginEnabled()).isTrue();
     assertThat(json).isEqualTo("{\"authenticated\":false,\"googleLoginEnabled\":true}");
-    VALIDATOR.assertValidResponse("GET", "/api/auth/session", 200, "application/json", json);
+    contractValidator.assertValidResponse(
+        "GET", "/api/auth/session", 200, "application/json", json);
   }
 
   @Test
@@ -115,7 +116,7 @@ final class AuthDtosTest {
     var user = new AuthenticatedUserResponse(SAMPLE_PUBLIC_ID, "Morgan", "morgan@example.com");
     AuthSessionResponse response = new AuthSessionResponse.Authenticated(true, user);
 
-    var json = JSON_MAPPER.writeValueAsString(response);
+    var json = jsonMapper.writeValueAsString(response);
 
     assertThat(response.authenticated()).isTrue();
     assertThat(response.googleLoginEnabled()).isTrue();
@@ -124,7 +125,8 @@ final class AuthDtosTest {
             "{\"authenticated\":true,\"googleLoginEnabled\":true,"
                 + "\"user\":{\"id\":\"f47ac10b-58cc-4372-a567-0e02b2c3d479\","
                 + "\"displayName\":\"Morgan\",\"primaryEmail\":\"morgan@example.com\"}}");
-    VALIDATOR.assertValidResponse("GET", "/api/auth/session", 200, "application/json", json);
+    contractValidator.assertValidResponse(
+        "GET", "/api/auth/session", 200, "application/json", json);
   }
 
   @Test
@@ -137,9 +139,9 @@ final class AuthDtosTest {
             "Google OIDC is not configured.",
             URI.create("/api/auth/login/google"));
 
-    var json = JSON_MAPPER.writeValueAsString(problem);
+    var json = jsonMapper.writeValueAsString(problem);
 
-    VALIDATOR.assertValidResponse(
+    contractValidator.assertValidResponse(
         "GET", "/api/auth/login/google", 503, "application/problem+json", json);
   }
 

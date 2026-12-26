@@ -11,7 +11,7 @@ final class EntityIdTest {
   private static final UUID VALID_V4 = UUID.fromString("550e8400-e29b-41d4-a716-446655440000");
 
   @Test
-  void entityId_acceptsUuidV7AndRejectsUuidV4() {
+  void entityId_v7AndV4Inputs_acceptsUuidV7AndRejectsUuidV4() {
     var constructed = new EntityId(VALID_V7);
     var parsed = EntityId.parse(VALID_V7.toString());
 

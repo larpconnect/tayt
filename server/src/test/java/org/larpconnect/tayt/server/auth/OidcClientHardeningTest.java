@@ -279,7 +279,7 @@ final class OidcClientHardeningTest {
   }
 
   @Test
-  void discoveryClient_rejectsUserInfoAndFragmentInEndpoints() {
+  void discoveryClient_userInfoOrFragmentInEndpoints_rejectsDocument() {
     var badUserInfo =
         new DefaultOidcDiscoveryClient.OidcDiscoveryDocument(
             baseUri.toString(),
@@ -297,7 +297,7 @@ final class OidcClientHardeningTest {
   }
 
   @Test
-  void idTokenVerifier_evictsCacheAfterTtlAndRejectsInsecureOrMalformedJwksUri() throws Exception {
+  void idTokenVerifier_afterTtlOrInvalidJwksUri_evictsCacheAndRejects() throws Exception {
     var clock = new MutableClock(BASE_TIME);
     var restClient = createLoopbackRestClient(Duration.ofSeconds(2), Duration.ofSeconds(2));
     var httpVerifier =

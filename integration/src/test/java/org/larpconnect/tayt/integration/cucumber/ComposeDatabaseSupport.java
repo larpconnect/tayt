@@ -31,13 +31,13 @@ final class ComposeDatabaseSupport {
   private static final long COMPOSE_CONFIG_TIMEOUT_SECONDS = 30;
   private static final String COMPOSE_FILE_NAME = "compose.yaml";
   private static final String COMPOSE_ERR_PREFIX = "tayt-compose-config-";
-  private static final SecureRandom SECURE_RANDOM = new SecureRandom();
+  private static final SecureRandom secureRandom = new SecureRandom();
 
   private ComposeDatabaseSupport() {}
 
   static String generateEphemeralPassword() {
     var bytes = new byte[PASSWORD_BYTES];
-    SECURE_RANDOM.nextBytes(bytes);
+    secureRandom.nextBytes(bytes);
     return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
   }
 

@@ -10,7 +10,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 final class TokenDigestsTest {
   @Test
-  void sha256_matchesKnownNistTestVectors() {
+  void sha256_knownNistInputs_matchesExpectedTestVectors() {
     var hex = HexFormat.of();
 
     assertThat(hex.formatHex(TokenDigests.sha256("")))
@@ -21,7 +21,7 @@ final class TokenDigestsTest {
   }
 
   @Test
-  void encodeAndDecodeBase64Url_roundTripsWithoutPadding() {
+  void encodeAndDecodeBase64Url_arbitraryBytes_roundTripsWithoutPadding() {
     var raw = new byte[] {(byte) 0xff, (byte) 0xef, 0x00, 0x01, 0x02};
 
     var encoded = TokenDigests.encodeBase64Url(raw);
@@ -31,7 +31,7 @@ final class TokenDigestsTest {
   }
 
   @Test
-  void pkceS256Challenge_matchesRfc7636TestVector() {
+  void pkceS256Challenge_rfc7636Vector_matchesExpectedChallenge() {
     var verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
     var expectedChallenge = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
 
@@ -56,7 +56,7 @@ final class TokenDigestsTest {
   }
 
   @Test
-  void pkceS256Challenge_accepts128CharsAndRejects129Chars() {
+  void pkceS256Challenge_boundaryLengths_accepts128CharsAndRejects129Chars() {
     var maxVerifier = "a".repeat(128);
     var tooLongVerifier = "a".repeat(129);
 
@@ -66,7 +66,7 @@ final class TokenDigestsTest {
   }
 
   @Test
-  void constantTimeEquals_comparesBytesAndStringsAccurately() {
+  void constantTimeEquals_matchingAndDifferentInputs_returnsExpectedResult() {
     assertThat(TokenDigests.constantTimeEquals("alpha", "alpha")).isTrue();
     assertThat(TokenDigests.constantTimeEquals("alpha", "beta")).isFalse();
     assertThat(TokenDigests.constantTimeEquals(new byte[] {1, 2}, new byte[] {1, 2})).isTrue();

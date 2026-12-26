@@ -11,7 +11,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 final class AuthStepAssertions {
 
-  private static final JsonMapper JSON_MAPPER = JsonMapper.builder().build();
+  private static final JsonMapper jsonMapper = JsonMapper.builder().build();
 
   private AuthStepAssertions() {}
 
@@ -75,7 +75,7 @@ final class AuthStepAssertions {
   }
 
   static void assertUnauthenticatedSessionBody(String body, boolean expectedGoogleLoginEnabled) {
-    var json = JSON_MAPPER.readTree(body);
+    var json = jsonMapper.readTree(body);
     assertThat(json.path("authenticated").asBoolean(true)).isFalse();
     assertThat(json.path("googleLoginEnabled").asBoolean(false))
         .isEqualTo(expectedGoogleLoginEnabled);
@@ -84,7 +84,7 @@ final class AuthStepAssertions {
 
   static void assertAuthenticatedSessionMatchesDatabase(
       ServingStackFixture fixture, String responseBody) {
-    var json = JSON_MAPPER.readTree(responseBody);
+    var json = jsonMapper.readTree(responseBody);
     assertThat(json.path("authenticated").asBoolean(false)).isTrue();
     assertThat(json.path("googleLoginEnabled").asBoolean(false)).isTrue();
     var userNode = json.path("user");
@@ -144,7 +144,7 @@ final class AuthStepAssertions {
   }
 
   static void assertProblemDetailStatus(HttpProbeResponse response, int expectedStatus) {
-    var json = JSON_MAPPER.readTree(response.body());
+    var json = jsonMapper.readTree(response.body());
     assertThat(json.path("status").asInt(-1))
         .as("ProblemDetail JSON status for %s", response.path())
         .isEqualTo(expectedStatus);

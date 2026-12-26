@@ -6,14 +6,14 @@ import org.junit.jupiter.api.Test;
 
 final class CommonBootstrapTest {
   @Test
-  void moduleMarkersReturnsExpectedImmutableTokens() {
+  void moduleMarkers_defaultInstance_returnsExpectedImmutableTokens() {
     var bootstrap = CommonBootstrap.create();
 
     assertThat(bootstrap.moduleMarkers()).containsExactly("tayt", "common");
   }
 
   @Test
-  void logBootstrapCompletesWithoutError() {
+  void logBootstrap_validComponentName_completesWithoutError() {
     var bootstrap = CommonBootstrap.create();
 
     bootstrap.logBootstrap("common");

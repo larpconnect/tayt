@@ -10,7 +10,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 final class OpaqueTokenGeneratorTest {
   @Test
-  void systemGenerator_produces43CharUnpaddedBase64UrlTokensValidForPkce() {
+  void systemGenerator_defaultByteLength_produces43CharUnpaddedBase64UrlTokensValidForPkce() {
     var generator = OpaqueTokenGenerator.system();
 
     var first = generator.nextToken();
@@ -24,7 +24,7 @@ final class OpaqueTokenGeneratorTest {
   }
 
   @Test
-  void createWithCustomSecureRandom_encodesDeterministicBytesAsBase64Url() {
+  void nextToken_customSecureRandom_encodesDeterministicBytesAsBase64Url() {
     var bytes = new byte[] {(byte) 0xfb, (byte) 0xff, (byte) 0xfe, 0x01};
     var generator = OpaqueTokenGenerator.create(new FixedBytesSecureRandom(bytes));
 
