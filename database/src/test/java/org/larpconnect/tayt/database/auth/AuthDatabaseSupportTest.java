@@ -3,6 +3,7 @@ package org.larpconnect.tayt.database.auth;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.google.common.collect.ImmutableList;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -27,6 +28,8 @@ final class AuthDatabaseSupportTest {
       PublicUserId.parse("550e8400-e29b-41d4-a716-446655440000");
   private static final Instant CREATED_AT = Instant.parse("2026-12-25T12:00:00Z");
   private static final Instant EXPIRES_AT = Instant.parse("2026-12-25T13:00:00Z");
+  private static final SessionFactorGrant AUTH_CODE_FACTOR =
+      new SessionFactorGrant("FACTOR_AUTHORIZATION_CODE", CREATED_AT);
 
   @Test
   void normalizeLowercaseKey_paddedAndBlankInputs_trimsLowercasesOrThrows() {
@@ -44,6 +47,30 @@ final class AuthDatabaseSupportTest {
     assertThatThrownBy(() -> AuthDatabaseSupport.requireNonBlankTrimmed("displayName", " \t "))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("displayName");
+  }
+
+  @Test
+  void requireFactorNameAndUniqueFactors_validBoundaryAndInvalidInputs_validateProperly() {
+    var exact100 = "F".repeat(100);
+    assertThat(AuthDatabaseSupport.requireFactorName("factor", "  " + exact100 + "  "))
+        .isEqualTo(exact100);
+    assertThatThrownBy(() -> AuthDatabaseSupport.requireFactorName("factor", "   "))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("factor");
+    assertThatThrownBy(() -> AuthDatabaseSupport.requireFactorName("factor", "F".repeat(101)))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("100");
+
+    AuthDatabaseSupport.requireUniqueFactors(ImmutableList.of());
+    AuthDatabaseSupport.requireUniqueFactors(
+        ImmutableList.of(AUTH_CODE_FACTOR, new SessionFactorGrant("FACTOR_WEBAUTHN", EXPIRES_AT)));
+    assertThatThrownBy(() ->
+            AuthDatabaseSupport.requireUniqueFactors(
+                ImmutableList.of(
+                    AUTH_CODE_FACTOR,
+                    new SessionFactorGrant("FACTOR_AUTHORIZATION_CODE", EXPIRES_AT))))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("duplicate");
   }
 
   @Test
@@ -170,27 +197,67 @@ final class AuthDatabaseSupportTest {
 
   @Test
   void routingHelpers_provisioningBranches_routeWithoutIo() {
+    var identityIds = new AuthDatabaseSupport.UserIdentityIds(USER_ID, PUBLIC_USER_ID);
     assertThat(
             AuthDatabaseSupport.routeIdentityLookup(
-                Optional.of(USER_ID),
-                OidcProvisionOutcome.Provisioned::new,
+                Optional.of(identityIds),
+                ids -> new OidcProvisionOutcome.Provisioned(ids.userId(), ids.publicUserId()),
                 OidcProvisionOutcome.EmailAlreadyRegistered::new))
-        .isEqualTo(new OidcProvisionOutcome.Provisioned(USER_ID));
+        .isEqualTo(new OidcProvisionOutcome.Provisioned(USER_ID, PUBLIC_USER_ID));
     assertThat(
             AuthDatabaseSupport.routeIdentityLookup(
                 Optional.empty(),
-                OidcProvisionOutcome.Provisioned::new,
+                ids -> new OidcProvisionOutcome.Provisioned(ids.userId(), ids.publicUserId()),
                 OidcProvisionOutcome.EmailAlreadyRegistered::new))
         .isEqualTo(new OidcProvisionOutcome.EmailAlreadyRegistered());
 
     assertThat(
             AuthDatabaseSupport.routeEmailAvailability(
-                true, () -> new OidcProvisionOutcome.Provisioned(USER_ID)))
+                true, () -> new OidcProvisionOutcome.Provisioned(USER_ID, PUBLIC_USER_ID)))
         .isEqualTo(new OidcProvisionOutcome.EmailAlreadyRegistered());
     assertThat(
             AuthDatabaseSupport.routeEmailAvailability(
-                false, () -> new OidcProvisionOutcome.Provisioned(USER_ID)))
-        .isEqualTo(new OidcProvisionOutcome.Provisioned(USER_ID));
+                false, () -> new OidcProvisionOutcome.Provisioned(USER_ID, PUBLIC_USER_ID)))
+        .isEqualTo(new OidcProvisionOutcome.Provisioned(USER_ID, PUBLIC_USER_ID));
+  }
+
+  @Test
+  void assembleActiveSession_emptyZeroAndMultipleFactors_assemblesSessionRecord() {
+    var passkeyFactor = new SessionFactorGrant("FACTOR_WEBAUTHN", CREATED_AT.plusSeconds(30));
+    var withoutFactor =
+        new AuthDatabaseSupport.ActiveSessionJoinedRow(
+            USER_ID, PUBLIC_USER_ID, CREATED_AT, EXPIRES_AT, null, null);
+    var firstFactor =
+        new AuthDatabaseSupport.ActiveSessionJoinedRow(
+            USER_ID,
+            PUBLIC_USER_ID,
+            CREATED_AT,
+            EXPIRES_AT,
+            AUTH_CODE_FACTOR.factor(),
+            AUTH_CODE_FACTOR.issuedAt());
+    var secondFactor =
+        new AuthDatabaseSupport.ActiveSessionJoinedRow(
+            USER_ID,
+            PUBLIC_USER_ID,
+            CREATED_AT,
+            EXPIRES_AT,
+            passkeyFactor.factor(),
+            passkeyFactor.issuedAt());
+
+    assertThat(AuthDatabaseSupport.assembleActiveSession(ImmutableList.of())).isEmpty();
+    assertThat(AuthDatabaseSupport.assembleActiveSession(ImmutableList.of(withoutFactor)))
+        .contains(
+            new UserSessionRecord(
+                USER_ID, PUBLIC_USER_ID, CREATED_AT, EXPIRES_AT, ImmutableList.of()));
+    assertThat(
+            AuthDatabaseSupport.assembleActiveSession(ImmutableList.of(firstFactor, secondFactor)))
+        .contains(
+            new UserSessionRecord(
+                USER_ID,
+                PUBLIC_USER_ID,
+                CREATED_AT,
+                EXPIRES_AT,
+                ImmutableList.of(AUTH_CODE_FACTOR, passkeyFactor)));
   }
 
   @Test
@@ -291,9 +358,18 @@ final class AuthDatabaseSupportTest {
         .doesNotContain("pkce-verifier-secret-456")
         .contains("[REDACTED]");
 
-    var session = new UserSessionRecord(USER_ID, CREATED_AT, EXPIRES_AT);
+    var trimmedFactor = new SessionFactorGrant("  FACTOR_AUTHORIZATION_CODE  ", CREATED_AT);
+    assertThat(trimmedFactor.factor()).isEqualTo("FACTOR_AUTHORIZATION_CODE");
+
+    var session =
+        new UserSessionRecord(
+            USER_ID, PUBLIC_USER_ID, CREATED_AT, EXPIRES_AT, ImmutableList.of(AUTH_CODE_FACTOR));
     assertThat(session.userId()).isEqualTo(USER_ID);
-    assertThatThrownBy(() -> new UserSessionRecord(USER_ID, CREATED_AT, CREATED_AT))
+    assertThat(session.publicUserId()).isEqualTo(PUBLIC_USER_ID);
+    assertThat(session.factors()).containsExactly(AUTH_CODE_FACTOR);
+    assertThatThrownBy(() ->
+            new UserSessionRecord(
+                USER_ID, PUBLIC_USER_ID, CREATED_AT, CREATED_AT, ImmutableList.of()))
         .isInstanceOf(IllegalArgumentException.class);
 
     var rawHash = TokenDigests.sha256("raw-cookie-token");
@@ -305,11 +381,13 @@ final class AuthDatabaseSupportTest {
             "  Ada Lovelace  ",
             rawHash,
             CREATED_AT,
-            EXPIRES_AT);
+            EXPIRES_AT,
+            ImmutableList.of(AUTH_CODE_FACTOR));
     assertThat(provisionRequest.subject()).isEqualTo("google-sub-42");
     assertThat(provisionRequest.email()).isEqualTo("ada@example.com");
     assertThat(provisionRequest.displayName()).isEqualTo("Ada Lovelace");
     assertThat(provisionRequest.sessionTokenHashBytes()).isEqualTo(rawHash);
+    assertThat(provisionRequest.factors()).containsExactly(AUTH_CODE_FACTOR);
     assertThat(provisionRequest.toString())
         .doesNotContain(provisionRequest.sessionTokenHashBase64Url())
         .contains("[REDACTED]");

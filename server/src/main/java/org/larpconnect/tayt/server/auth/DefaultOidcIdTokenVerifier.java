@@ -4,6 +4,7 @@ import static java.util.Objects.requireNonNull;
 
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Ticker;
+import com.google.common.base.Throwables;
 import com.nimbusds.jose.RemoteKeySourceException;
 import com.nimbusds.jose.jwk.source.JWKSource;
 import com.nimbusds.jose.jwk.source.JWKSourceBuilder;
@@ -16,8 +17,6 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
 import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
@@ -51,7 +50,6 @@ final class DefaultOidcIdTokenVerifier implements OidcIdTokenVerifier {
           "The azp claim is missing or does not match the configured client_id",
           null);
 
-  private final Logger logger = LoggerFactory.getLogger(DefaultOidcIdTokenVerifier.class);
   private final GoogleOidcSettings settings;
   private final ResourceRetriever resourceRetriever;
   private final Clock clock;
@@ -86,20 +84,31 @@ final class DefaultOidcIdTokenVerifier implements OidcIdTokenVerifier {
   }
 
   @Override
-  public IdTokenVerificationResult verify(String idToken, URI jwksUri, String expectedNonce) {
+  public JwtDecoder decoderFor(URI jwksUri) {
+    return token -> decodeWithClassification(token, jwksUri);
+  }
+
+  private Jwt decodeWithClassification(String idToken, URI jwksUri) {
     try {
       var decoder = resolveDecoder(jwksUri);
-      var jwt = decoder.decode(idToken);
-      return OidcClaimsValidator.validateAndExtract(jwt, expectedNonce);
+      return decoder.decode(idToken);
     } catch (JwtException | IllegalArgumentException ex) {
       if (isRemoteJwksFailure(ex)) {
-        logger.warn("event=auth.oidc.jwks_failed exception={}", ex.getClass().getSimpleName());
-        return new IdTokenVerificationResult.Unavailable(
-            "OIDC identity verification keys are currently unavailable");
+        throw createJwksUnavailableException(ex);
       }
-      logger.warn("event=auth.oidc.id_token_rejected exception={}", ex.getClass().getSimpleName());
-      return new IdTokenVerificationResult.Rejected("Invalid or unverified OIDC ID token");
+      throw toJwtException(ex);
     }
+  }
+
+  private static OidcJwksUnavailableException createJwksUnavailableException(Throwable ex) {
+    return new OidcJwksUnavailableException(
+        "OIDC identity verification keys are currently unavailable", ex);
+  }
+
+  private static JwtException toJwtException(RuntimeException ex) {
+    return ex instanceof JwtException jwtException
+        ? jwtException
+        : new JwtException("Invalid or unverified OIDC ID token", ex);
   }
 
   private JwtDecoder resolveDecoder(URI jwksUri) {
@@ -157,12 +166,10 @@ final class DefaultOidcIdTokenVerifier implements OidcIdTokenVerifier {
   }
 
   static boolean isRemoteJwksFailure(Throwable throwable) {
-    @Nullable Throwable current = throwable;
-    while (current != null) {
+    for (var current : Throwables.getCausalChain(throwable)) {
       if (isRemoteJwksExceptionType(current)) {
         return true;
       }
-      current = current.getCause();
     }
     return false;
   }

@@ -3,18 +3,16 @@ package org.larpconnect.tayt.api.web;
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.net.URI;
 import java.nio.charset.StandardCharsets;
-import java.time.Duration;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.larpconnect.tayt.api.ApiModuleConfiguration;
-import org.larpconnect.tayt.api.auth.AuthService;
-import org.larpconnect.tayt.api.auth.CallbackResult;
-import org.larpconnect.tayt.api.auth.LoginStartResult;
+import org.larpconnect.tayt.api.TestApiSecurityConfiguration;
+import org.larpconnect.tayt.api.auth.AuthSessionService;
 import org.larpconnect.tayt.api.auth.SessionLookupResult;
+import org.larpconnect.tayt.api.auth.TaytAuthenticatedPrincipal;
 import org.larpconnect.tayt.api.profile.ProfileService;
 import org.larpconnect.tayt.api.profile.PronounPresetService;
 import org.larpconnect.tayt.api.profile.TestProfileStubs;
@@ -49,7 +47,7 @@ final class ApiTraceIdWebMvcTest {
   private final RestTestClient restTestClient;
   private final DefaultHealthContributorRegistry healthContributorRegistry;
   private final ApplicationEventPublisher eventPublisher;
-  private final ConfigurableAuthService authService;
+  private final ConfigurableAuthSessionService authSessionService;
   private final OpenApiContractValidator contractValidator =
       OpenApiContractValidator.fromDefaultClasspath();
 
@@ -58,17 +56,17 @@ final class ApiTraceIdWebMvcTest {
       RestTestClient restTestClient,
       DefaultHealthContributorRegistry healthContributorRegistry,
       ApplicationEventPublisher eventPublisher,
-      ConfigurableAuthService authService) {
+      ConfigurableAuthSessionService authSessionService) {
     this.restTestClient = restTestClient;
     this.healthContributorRegistry = healthContributorRegistry;
     this.eventPublisher = eventPublisher;
-    this.authService = authService;
+    this.authSessionService = authSessionService;
   }
 
   @BeforeEach
   void resetSliceState() {
     MDC.clear();
-    authService.reset();
+    authSessionService.reset();
     var registeredNames =
         healthContributorRegistry.stream()
             .map(HealthContributors.Entry::name)
@@ -106,90 +104,49 @@ final class ApiTraceIdWebMvcTest {
   }
 
   @Test
-  void authEndpoints_populatedMdcTraceId_emitValidOpenApiTraceHeaderAcrossAllRoutes() {
+  void authSession_populatedAndAbsentMdcTraceId_emitsOrOmitsValidOpenApiTraceHeader() {
     MDC.put(ApiTraceIdFilter.MDC_TRACE_ID_KEY, VALID_TRACE_ID);
-    authService.sessionResult = new SessionLookupResult.Unauthenticated(true, false);
-    authService.loginResult =
-        new LoginStartResult.Redirect(
-            URI.create("https://accounts.google.com/o/oauth2/v2/auth"),
-            "binding-1",
-            Duration.ofMinutes(10));
-    authService.callbackResult =
-        new CallbackResult.Authenticated("fresh-token", Duration.ofHours(24));
+    authSessionService.sessionResult = new SessionLookupResult.Unauthenticated(true, false);
 
-    var sessionResult =
+    var withTrace =
         restTestClient.get().uri("/api/auth/session").exchange().expectBody().returnResult();
-    assertOpenApiResponseWithTraceId(
-        "GET", "/api/auth/session", 200, sessionResult, VALID_TRACE_ID);
+    assertOpenApiResponseWithTraceId("GET", "/api/auth/session", 200, withTrace, VALID_TRACE_ID);
 
-    var loginResult =
-        restTestClient.get().uri("/api/auth/login/google").exchange().expectBody().returnResult();
-    assertOpenApiResponseWithTraceId(
-        "GET", "/api/auth/login/google", 302, loginResult, VALID_TRACE_ID);
-
-    var callbackResult =
-        restTestClient
-            .get()
-            .uri("/api/auth/callback/google?code=c&state=s")
-            .header(HttpHeaders.COOKIE, "tayt_oauth_state=binding-1")
-            .exchange()
-            .expectBody()
-            .returnResult();
-    assertOpenApiResponseWithTraceId(
-        "GET", "/api/auth/callback/google", 302, callbackResult, VALID_TRACE_ID);
-
-    var logoutResult =
-        restTestClient
-            .post()
-            .uri("/api/auth/logout")
-            .header(HttpHeaders.ORIGIN, "http://localhost:8080")
-            .header("Sec-Fetch-Site", "same-origin")
-            .exchange()
-            .expectBody()
-            .returnResult();
-    assertOpenApiResponseWithTraceId("POST", "/api/auth/logout", 204, logoutResult, VALID_TRACE_ID);
-  }
-
-  @Test
-  void authEndpoints_absentMdcTraceId_omitTraceHeaderAndPassOpenApi() {
-    authService.sessionResult = new SessionLookupResult.Unauthenticated(false, false);
-
-    var sessionResult =
+    MDC.clear();
+    var withoutTrace =
         restTestClient.get().uri("/api/auth/session").exchange().expectBody().returnResult();
-
-    assertOpenApiResponseWithoutTraceId("GET", "/api/auth/session", 200, sessionResult);
+    assertOpenApiResponseWithoutTraceId("GET", "/api/auth/session", 200, withoutTrace);
   }
 
   @Test
   void apiExceptionHandler_500And503ProblemResponses_emitOpenApiValidTraceHeaderWhenMdcPopulated() {
     MDC.put(ApiTraceIdFilter.MDC_TRACE_ID_KEY, VALID_TRACE_ID);
-    authService.throwOnSession = new IllegalStateException("internal-db-error");
-    authService.throwOnLogin = new InvocationRejectedException("busy", authService);
+    authSessionService.throwOnSession = new IllegalStateException("internal-db-error");
 
     var error500 =
         restTestClient.get().uri("/api/auth/session").exchange().expectBody().returnResult();
     assertThat(readUtf8(error500.getResponseBodyContent())).doesNotContain("internal-db-error");
     assertOpenApiResponseWithTraceId("GET", "/api/auth/session", 500, error500, VALID_TRACE_ID);
 
+    authSessionService.throwOnSession = new InvocationRejectedException("busy", authSessionService);
     var error503 =
-        restTestClient.get().uri("/api/auth/login/google").exchange().expectBody().returnResult();
+        restTestClient.get().uri("/api/auth/session").exchange().expectBody().returnResult();
     assertThat(error503.getResponseHeaders().getFirst(HttpHeaders.RETRY_AFTER)).isEqualTo("1");
-    assertOpenApiResponseWithTraceId(
-        "GET", "/api/auth/login/google", 503, error503, VALID_TRACE_ID);
+    assertOpenApiResponseWithTraceId("GET", "/api/auth/session", 503, error503, VALID_TRACE_ID);
   }
 
   @Test
   void apiExceptionHandler_500And503ProblemResponses_omitTraceHeaderWhenMdcAbsent() {
-    authService.throwOnSession = new IllegalStateException("internal-db-error");
-    authService.throwOnLogin = new InvocationRejectedException("busy", authService);
+    authSessionService.throwOnSession = new IllegalStateException("internal-db-error");
 
     var error500 =
         restTestClient.get().uri("/api/auth/session").exchange().expectBody().returnResult();
     assertOpenApiResponseWithoutTraceId("GET", "/api/auth/session", 500, error500);
 
+    authSessionService.throwOnSession = new InvocationRejectedException("busy", authSessionService);
     var error503 =
-        restTestClient.get().uri("/api/auth/login/google").exchange().expectBody().returnResult();
-    assertOpenApiResponseWithoutTraceId("GET", "/api/auth/login/google", 503, error503);
+        restTestClient.get().uri("/api/auth/session").exchange().expectBody().returnResult();
+    assertOpenApiResponseWithoutTraceId("GET", "/api/auth/session", 503, error503);
   }
 
   private void assertOpenApiResponseWithTraceId(
@@ -233,7 +190,7 @@ final class ApiTraceIdWebMvcTest {
   }
 
   @Configuration(proxyBeanMethods = false)
-  @Import(ApiModuleConfiguration.class)
+  @Import({ApiModuleConfiguration.class, TestApiSecurityConfiguration.class})
   static final class SliceConfiguration {
     @Bean
     DefaultHealthContributorRegistry healthContributorRegistry() {
@@ -246,8 +203,8 @@ final class ApiTraceIdWebMvcTest {
     }
 
     @Bean
-    ConfigurableAuthService authService() {
-      return new ConfigurableAuthService();
+    ConfigurableAuthSessionService authSessionService() {
+      return new ConfigurableAuthSessionService();
     }
 
     @Bean
@@ -257,53 +214,27 @@ final class ApiTraceIdWebMvcTest {
 
     @Bean
     PronounPresetService pronounPresetService() {
-      return TestProfileStubs.unauthorizedPronounPresetService();
+      return TestProfileStubs.emptyPronounPresetService();
     }
   }
 
-  static final class ConfigurableAuthService implements AuthService {
+  static final class ConfigurableAuthSessionService implements AuthSessionService {
     private SessionLookupResult sessionResult =
         new SessionLookupResult.Unauthenticated(false, false);
-    private LoginStartResult loginResult = new LoginStartResult.Unavailable("Unconfigured");
-    private CallbackResult callbackResult = new CallbackResult.Unavailable("Unconfigured", false);
     private @Nullable RuntimeException throwOnSession;
-    private @Nullable RuntimeException throwOnLogin;
 
     void reset() {
       sessionResult = new SessionLookupResult.Unauthenticated(false, false);
-      loginResult = new LoginStartResult.Unavailable("Unconfigured");
-      callbackResult = new CallbackResult.Unavailable("Unconfigured", false);
       throwOnSession = null;
-      throwOnLogin = null;
     }
 
     @Override
-    public SessionLookupResult inspectSession(@Nullable String rawSessionToken) {
+    public SessionLookupResult inspectSession(
+        @Nullable TaytAuthenticatedPrincipal principal, boolean staleSessionCookiePresent) {
       if (throwOnSession != null) {
         throw throwOnSession;
       }
       return sessionResult;
     }
-
-    @Override
-    public LoginStartResult initiateGoogleLogin() {
-      if (throwOnLogin != null) {
-        throw throwOnLogin;
-      }
-      return loginResult;
-    }
-
-    @Override
-    public CallbackResult completeGoogleCallback(
-        @Nullable String code,
-        @Nullable String state,
-        @Nullable String rawBindingToken,
-        @Nullable String error,
-        @Nullable String errorDescription) {
-      return callbackResult;
-    }
-
-    @Override
-    public void logout(@Nullable String rawSessionToken) {}
   }
 }

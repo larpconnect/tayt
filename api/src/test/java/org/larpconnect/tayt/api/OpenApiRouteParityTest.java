@@ -1,13 +1,15 @@
 package org.larpconnect.tayt.api;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
+import static com.google.common.collect.ImmutableSet.toImmutableSet;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.Sets;
 import org.junit.jupiter.api.Test;
-import org.larpconnect.tayt.api.auth.AuthService;
+import org.larpconnect.tayt.api.auth.AuthCeremonyRoutes;
+import org.larpconnect.tayt.api.auth.AuthSessionService;
 import org.larpconnect.tayt.api.profile.ProfileService;
 import org.larpconnect.tayt.api.profile.PronounPresetService;
 import org.larpconnect.tayt.test.openapi.OpenApiContractValidator;
@@ -39,9 +41,10 @@ final class OpenApiRouteParityTest {
   }
 
   @Test
-  void assertRouteParity_springRoutesMatchOpenApi_succeedsOneToOne() {
+  void assertRouteParity_springMvcRoutesMatchNonCeremonyOpenApiRoutesOneToOne() {
     var openApiRoutes = contractValidator.declaredRoutes();
-    var springRoutes = extractSpringRoutes(handlerMapping);
+    var ceremonyRoutes = extractCeremonyRoutes();
+    var springMvcRoutes = extractSpringRoutes(handlerMapping);
 
     assertThat(openApiRoutes)
         .containsExactlyInAnyOrder(
@@ -55,12 +58,17 @@ final class OpenApiRouteParityTest {
             new OpenApiRoute("POST", "/api/v1/users/{user}:completeOnboarding"),
             new OpenApiRoute("GET", "/api/v1/pronounPresets"),
             new OpenApiRoute("GET", "/api/v1/pronounPresets/{pronounPreset}"));
-    assertRouteParity(openApiRoutes, springRoutes);
+    assertThat(Sets.difference(ceremonyRoutes, openApiRoutes)).isEmpty();
+    assertThat(Sets.intersection(springMvcRoutes, ceremonyRoutes)).isEmpty();
+    var expectedMvcRoutes = Sets.difference(openApiRoutes, ceremonyRoutes).immutableCopy();
+    assertRouteParity(expectedMvcRoutes, springMvcRoutes);
   }
 
   @Test
   void assertRouteParity_undocumentedSpringRoute_throwsAssertionError() {
-    var openApiRoutes = contractValidator.declaredRoutes();
+    var expectedMvcRoutes =
+        Sets.difference(contractValidator.declaredRoutes(), extractCeremonyRoutes())
+            .immutableCopy();
     try (var context = new AnnotationConfigApplicationContext()) {
       context.register(SliceConfiguration.class, UndocumentedController.class);
       context.refresh();
@@ -69,7 +77,7 @@ final class OpenApiRouteParityTest {
       extraMapping.afterPropertiesSet();
       var springRoutes = extractSpringRoutes(extraMapping);
 
-      assertThatThrownBy(() -> assertRouteParity(openApiRoutes, springRoutes))
+      assertThatThrownBy(() -> assertRouteParity(expectedMvcRoutes, springRoutes))
           .isInstanceOf(AssertionError.class)
           .hasMessageContaining("GET /undocumented");
     }
@@ -96,6 +104,12 @@ final class OpenApiRouteParityTest {
         .hasMessageContaining("POST /missing");
   }
 
+  private static ImmutableSet<OpenApiRoute> extractCeremonyRoutes() {
+    return AuthCeremonyRoutes.ALL.stream()
+        .map(route -> new OpenApiRoute(route.method(), route.path()))
+        .collect(toImmutableSet());
+  }
+
   private ImmutableSet<OpenApiRoute> extractSpringRoutes(RequestMappingHandlerMapping mapping) {
     var routes = ImmutableSet.<OpenApiRoute>builder();
     for (var entry : mapping.getHandlerMethods().entrySet()) {
@@ -118,14 +132,14 @@ final class OpenApiRouteParityTest {
   }
 
   private void assertRouteParity(
-      ImmutableSet<OpenApiRoute> openApiRoutes, ImmutableSet<OpenApiRoute> springRoutes) {
+      ImmutableSet<OpenApiRoute> expectedMvcRoutes, ImmutableSet<OpenApiRoute> springRoutes) {
     var missingFromSpring =
-        Sets.difference(openApiRoutes, springRoutes).stream()
+        Sets.difference(expectedMvcRoutes, springRoutes).stream()
             .map(OpenApiRoute::format)
             .sorted()
             .collect(toImmutableList());
     var undocumentedInOpenApi =
-        Sets.difference(springRoutes, openApiRoutes).stream()
+        Sets.difference(springRoutes, expectedMvcRoutes).stream()
             .map(OpenApiRoute::format)
             .sorted()
             .collect(toImmutableList());
@@ -151,7 +165,7 @@ final class OpenApiRouteParityTest {
     }
 
     @Bean
-    AuthService authService() {
+    AuthSessionService authSessionService() {
       return new StubAuthService();
     }
 

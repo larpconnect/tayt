@@ -8,7 +8,7 @@ import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.larpconnect.tayt.api.auth.AuthService;
+import org.larpconnect.tayt.api.auth.AuthSessionService;
 import org.larpconnect.tayt.api.profile.ProfileService;
 import org.larpconnect.tayt.api.profile.PronounPresetService;
 import org.larpconnect.tayt.test.openapi.OpenApiContractValidator;
@@ -231,7 +231,7 @@ final class HealthzWebMvcTest {
   }
 
   @Configuration(proxyBeanMethods = false)
-  @Import(ApiModuleConfiguration.class)
+  @Import({ApiModuleConfiguration.class, TestApiSecurityConfiguration.class})
   static final class SliceConfiguration {
     @Bean
     DefaultHealthContributorRegistry healthContributorRegistry() {
@@ -244,7 +244,7 @@ final class HealthzWebMvcTest {
     }
 
     @Bean
-    AuthService authService() {
+    AuthSessionService authSessionService() {
       return new StubAuthService();
     }
 

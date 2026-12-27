@@ -30,6 +30,7 @@ import org.larpconnect.tayt.database.auth.AdminAuthRepository;
 import org.larpconnect.tayt.database.auth.OauthProviderResolution;
 import org.larpconnect.tayt.server.auth.GoogleOidcClient;
 import org.larpconnect.tayt.server.auth.IdTokenVerificationResult;
+import org.larpconnect.tayt.server.auth.OidcClaimsValidator;
 import org.larpconnect.tayt.server.auth.OidcDiscoveryClient;
 import org.larpconnect.tayt.server.auth.OidcDiscoveryResult;
 import org.larpconnect.tayt.server.auth.OidcIdTokenVerifier;
@@ -262,9 +263,11 @@ final class ServerObservabilityTest {
                       "obs-verifier",
                       "http://localhost:8080/api/auth/callback/google"))
               .isInstanceOf(OidcTokenExchangeResult.Exchanged.class);
-          assertThat(
-                  oidcIdTokenVerifier.verify(
-                      signedJwt, URI.create(oidcStub.issuerUri() + "/jwks"), "obs-nonce"))
+          var decoded =
+              oidcIdTokenVerifier
+                  .decoderFor(URI.create(oidcStub.issuerUri() + "/jwks"))
+                  .decode(signedJwt);
+          assertThat(OidcClaimsValidator.extractVerifiedIdentity(decoded))
               .isInstanceOf(IdTokenVerificationResult.Verified.class);
         });
 

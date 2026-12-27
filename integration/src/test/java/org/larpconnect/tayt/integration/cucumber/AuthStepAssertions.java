@@ -74,6 +74,11 @@ final class AuthStepAssertions {
     var matchingRows =
         ComposeAuthDatabaseInspector.countSessionsMatchingRawToken(fixture, cookie.value());
     assertThat(matchingRows).as("matching hashed session rows").isEqualTo(1);
+    var factors =
+        ComposeAuthDatabaseInspector.findSessionFactorsForRawToken(fixture, cookie.value());
+    assertThat(factors)
+        .as("persisted authentication factors in tayt_admin.user_session_factors")
+        .containsExactly("FACTOR_AUTHORIZATION_CODE");
   }
 
   static void assertValidOpenApiJson(
@@ -149,7 +154,7 @@ final class AuthStepAssertions {
 
   static void assertAdminTablesDenied(
       ImmutableList<ComposeAuthDatabaseInspector.AdminTableAccessResult> results) {
-    assertThat(results).hasSize(4);
+    assertThat(results).hasSize(5);
     for (var access : results) {
       assertThat(access.exitCode())
           .as("tayt_user exit code querying %s", access.tableName())

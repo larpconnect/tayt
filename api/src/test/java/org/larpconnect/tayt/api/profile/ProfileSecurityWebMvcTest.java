@@ -2,24 +2,27 @@ package org.larpconnect.tayt.api.profile;
 
 import static com.google.common.collect.ImmutableMap.toImmutableMap;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import java.nio.charset.StandardCharsets;
-import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.larpconnect.tayt.api.ApiModuleConfiguration;
-import org.larpconnect.tayt.api.auth.AuthService;
+import org.larpconnect.tayt.api.TestApiSecurityConfiguration;
+import org.larpconnect.tayt.api.auth.AuthSessionService;
+import org.larpconnect.tayt.api.auth.TaytAuthenticatedPrincipal;
 import org.larpconnect.tayt.test.openapi.OpenApiContractValidator;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.availability.ApplicationAvailabilityBean;
 import org.springframework.boot.health.registry.DefaultHealthContributorRegistry;
-import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureRestTestClient;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -31,11 +34,8 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.RequestBuilder;
-import org.springframework.test.web.servlet.client.EntityExchangeResult;
-import org.springframework.test.web.servlet.client.RestTestClient;
 
 @WebMvcTest
-@AutoConfigureRestTestClient
 @ContextConfiguration(classes = ProfileSecurityWebMvcTest.SliceConfiguration.class)
 final class ProfileSecurityWebMvcTest {
   private static final String MDC_TRACE_ID_KEY = "traceId";
@@ -44,16 +44,13 @@ final class ProfileSecurityWebMvcTest {
   private static final String PROFILE_ME_URI = "/api/v1/users/me/profile";
   private static final String ONBOARDING_ME_URI = "/api/v1/users/me:completeOnboarding";
 
-  private final RestTestClient restTestClient;
   private final MockMvc mockMvc;
   private final RecordingProfileService profileService;
   private final OpenApiContractValidator contractValidator =
       OpenApiContractValidator.fromDefaultClasspath();
 
   @Autowired
-  ProfileSecurityWebMvcTest(
-      RestTestClient restTestClient, MockMvc mockMvc, RecordingProfileService profileService) {
-    this.restTestClient = restTestClient;
+  ProfileSecurityWebMvcTest(MockMvc mockMvc, RecordingProfileService profileService) {
     this.mockMvc = mockMvc;
     this.profileService = profileService;
   }
@@ -72,170 +69,80 @@ final class ProfileSecurityWebMvcTest {
   @ParameterizedTest
   @ValueSource(strings = {MediaType.TEXT_PLAIN_VALUE, MediaType.APPLICATION_FORM_URLENCODED_VALUE})
   void patchProfile_nonJsonContentType_returnsOpenApiValid415WithoutInvokingService(
-      String rawMediaType) {
+      String rawMediaType) throws Exception {
     MDC.put(MDC_TRACE_ID_KEY, VALID_TRACE_ID);
 
-    var result =
-        restTestClient
-            .patch()
-            .uri(PROFILE_ME_URI)
-            .header(HttpHeaders.ORIGIN, "http://localhost:8080")
-            .header("Sec-Fetch-Site", "same-origin")
-            .contentType(MediaType.parseMediaType(rawMediaType))
-            .body("displayName=Alice")
-            .exchange()
-            .expectBody()
-            .returnResult();
+    var response =
+        mockMvc
+            .perform(
+                patch(PROFILE_ME_URI)
+                    .contentType(MediaType.parseMediaType(rawMediaType))
+                    .content("displayName=Alice")
+                    .with(authentication(TestApiSecurityConfiguration.sampleAuthentication())))
+            .andReturn()
+            .getResponse();
 
-    assertOpenApiWithTraceAndSecurityHeaders("PATCH", PROFILE_ME_URI, 415, result);
+    assertMockMvcOpenApiWithTraceAndSecurityHeaders("PATCH", PROFILE_ME_URI, 415, response);
     assertThat(profileService.invocations).isZero();
   }
 
   @ParameterizedTest
   @ValueSource(strings = {MediaType.TEXT_PLAIN_VALUE, MediaType.APPLICATION_FORM_URLENCODED_VALUE})
   void completeOnboarding_nonJsonContentType_returnsOpenApiValid415WithoutInvokingService(
-      String rawMediaType) {
+      String rawMediaType) throws Exception {
     MDC.put(MDC_TRACE_ID_KEY, VALID_TRACE_ID);
 
-    var result =
-        restTestClient
-            .post()
-            .uri(ONBOARDING_ME_URI)
-            .header(HttpHeaders.ORIGIN, "http://localhost:8080")
-            .header("Sec-Fetch-Site", "same-origin")
-            .contentType(MediaType.parseMediaType(rawMediaType))
-            .body("displayName=Alice")
-            .exchange()
-            .expectBody()
-            .returnResult();
+    var response =
+        mockMvc
+            .perform(
+                post(ONBOARDING_ME_URI)
+                    .contentType(MediaType.parseMediaType(rawMediaType))
+                    .content("displayName=Alice")
+                    .with(authentication(TestApiSecurityConfiguration.sampleAuthentication())))
+            .andReturn()
+            .getResponse();
 
-    assertOpenApiWithTraceAndSecurityHeaders("POST", ONBOARDING_ME_URI, 415, result);
-    assertThat(profileService.invocations).isZero();
-  }
-
-  @ParameterizedTest
-  @ValueSource(strings = {"same-site", "none"})
-  void patchProfile_disallowedSecFetchSite_rejects403BeforeReadingBodyOrInvokingService(
-      String fetchSite) {
-    MDC.put(MDC_TRACE_ID_KEY, VALID_TRACE_ID);
-
-    var result =
-        restTestClient
-            .patch()
-            .uri(PROFILE_ME_URI)
-            .header(HttpHeaders.ORIGIN, "http://localhost:8080")
-            .header("Sec-Fetch-Site", fetchSite)
-            .contentType(MediaType.APPLICATION_JSON)
-            .body("{{{unparseable-body-must-never-be-read")
-            .exchange()
-            .expectBody()
-            .returnResult();
-
-    assertOpenApiWithTraceAndSecurityHeaders("PATCH", PROFILE_ME_URI, 403, result);
-    assertThat(profileService.invocations).isZero();
-  }
-
-  @ParameterizedTest
-  @ValueSource(strings = {"same-site", "none"})
-  void completeOnboarding_disallowedSecFetchSite_rejects403BeforeReadingBodyOrInvokingService(
-      String fetchSite) {
-    MDC.put(MDC_TRACE_ID_KEY, VALID_TRACE_ID);
-
-    var result =
-        restTestClient
-            .post()
-            .uri(ONBOARDING_ME_URI)
-            .header(HttpHeaders.ORIGIN, "http://localhost:8080")
-            .header("Sec-Fetch-Site", fetchSite)
-            .contentType(MediaType.APPLICATION_JSON)
-            .body("{{{unparseable-body-must-never-be-read")
-            .exchange()
-            .expectBody()
-            .returnResult();
-
-    assertOpenApiWithTraceAndSecurityHeaders("POST", ONBOARDING_ME_URI, 403, result);
+    assertMockMvcOpenApiWithTraceAndSecurityHeaders("POST", ONBOARDING_ME_URI, 415, response);
     assertThat(profileService.invocations).isZero();
   }
 
   @Test
-  void patchProfile_duplicateOriginHeaders_rejects403BeforeReadingBodyOrInvokingService() {
-    MDC.put(MDC_TRACE_ID_KEY, VALID_TRACE_ID);
-
-    var result =
-        restTestClient
-            .patch()
-            .uri(PROFILE_ME_URI)
-            .header(HttpHeaders.ORIGIN, "http://localhost:8080", "http://localhost:8080")
-            .header("Sec-Fetch-Site", "same-origin")
-            .contentType(MediaType.APPLICATION_JSON)
-            .body("{{{unparseable-body")
-            .exchange()
-            .expectBody()
-            .returnResult();
-
-    assertOpenApiWithTraceAndSecurityHeaders("PATCH", PROFILE_ME_URI, 403, result);
-    assertThat(profileService.invocations).isZero();
-  }
-
-  @Test
-  void completeOnboarding_duplicateSecFetchSiteHeaders_rejects403BeforeReadingBody() {
-    MDC.put(MDC_TRACE_ID_KEY, VALID_TRACE_ID);
-
-    var result =
-        restTestClient
-            .post()
-            .uri(ONBOARDING_ME_URI)
-            .header(HttpHeaders.ORIGIN, "http://localhost:8080")
-            .header("Sec-Fetch-Site", "same-origin", "same-origin")
-            .contentType(MediaType.APPLICATION_JSON)
-            .body("{{{unparseable-body")
-            .exchange()
-            .expectBody()
-            .returnResult();
-
-    assertOpenApiWithTraceAndSecurityHeaders("POST", ONBOARDING_ME_URI, 403, result);
-    assertThat(profileService.invocations).isZero();
-  }
-
-  @Test
-  void patchProfile_oversizedContentLength_returnsOpenApiValid413WithTraceAndSecurityHeaders() {
+  void patchProfile_oversizedContentLength_returnsOpenApiValid413WithTraceAndSecurityHeaders()
+      throws Exception {
     MDC.put(MDC_TRACE_ID_KEY, VALID_TRACE_ID);
     var oversizedJson = "{\"background\":\"" + "a".repeat(33_000) + "\"}";
 
-    var result =
-        restTestClient
-            .patch()
-            .uri(PROFILE_ME_URI)
-            .header(HttpHeaders.ORIGIN, "http://localhost:8080")
-            .header("Sec-Fetch-Site", "same-origin")
-            .contentType(MediaType.APPLICATION_JSON)
-            .body(oversizedJson)
-            .exchange()
-            .expectBody()
-            .returnResult();
+    var response =
+        mockMvc
+            .perform(
+                patch(PROFILE_ME_URI)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(oversizedJson)
+                    .with(authentication(TestApiSecurityConfiguration.sampleAuthentication())))
+            .andReturn()
+            .getResponse();
 
-    assertOpenApiWithTraceAndSecurityHeaders("PATCH", PROFILE_ME_URI, 413, result);
+    assertMockMvcOpenApiWithTraceAndSecurityHeaders("PATCH", PROFILE_ME_URI, 413, response);
     assertThat(profileService.invocations).isZero();
   }
 
   @Test
-  void completeOnboarding_oversizedContentLength_returnsOpenApiValid413WithHeaders() {
+  void completeOnboarding_oversizedContentLength_returnsOpenApiValid413WithHeaders()
+      throws Exception {
     MDC.put(MDC_TRACE_ID_KEY, VALID_TRACE_ID);
     var oversizedJson = "{\"profile\":{\"background\":\"" + "a".repeat(33_000) + "\"}}";
 
-    var result =
-        restTestClient
-            .post()
-            .uri(ONBOARDING_ME_URI)
-            .header(HttpHeaders.ORIGIN, "http://localhost:8080")
-            .header("Sec-Fetch-Site", "same-origin")
-            .contentType(MediaType.APPLICATION_JSON)
-            .body(oversizedJson)
-            .exchange()
-            .expectBody()
-            .returnResult();
+    var response =
+        mockMvc
+            .perform(
+                post(ONBOARDING_ME_URI)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(oversizedJson)
+                    .with(authentication(TestApiSecurityConfiguration.sampleAuthentication())))
+            .andReturn()
+            .getResponse();
 
-    assertOpenApiWithTraceAndSecurityHeaders("POST", ONBOARDING_ME_URI, 413, result);
+    assertMockMvcOpenApiWithTraceAndSecurityHeaders("POST", ONBOARDING_ME_URI, 413, response);
     assertThat(profileService.invocations).isZero();
   }
 
@@ -268,42 +175,40 @@ final class ProfileSecurityWebMvcTest {
   }
 
   @Test
-  void patchProfile_trailingJsonTokens_returnsOpenApiValid400WithoutInvokingService() {
+  void patchProfile_trailingJsonTokens_returnsOpenApiValid400WithoutInvokingService()
+      throws Exception {
     MDC.put(MDC_TRACE_ID_KEY, VALID_TRACE_ID);
 
-    var result =
-        restTestClient
-            .patch()
-            .uri(PROFILE_ME_URI)
-            .header(HttpHeaders.ORIGIN, "http://localhost:8080")
-            .header("Sec-Fetch-Site", "same-origin")
-            .contentType(MediaType.APPLICATION_JSON)
-            .body("{\"displayName\":\"Alice\"} trailing")
-            .exchange()
-            .expectBody()
-            .returnResult();
+    var response =
+        mockMvc
+            .perform(
+                patch(PROFILE_ME_URI)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"displayName\":\"Alice\"} trailing")
+                    .with(authentication(TestApiSecurityConfiguration.sampleAuthentication())))
+            .andReturn()
+            .getResponse();
 
-    assertOpenApiWithTraceAndSecurityHeaders("PATCH", PROFILE_ME_URI, 400, result);
+    assertMockMvcOpenApiWithTraceAndSecurityHeaders("PATCH", PROFILE_ME_URI, 400, response);
     assertThat(profileService.invocations).isZero();
   }
 
   @Test
-  void completeOnboarding_trailingJsonTokens_returnsOpenApiValid400WithoutInvokingService() {
+  void completeOnboarding_trailingJsonTokens_returnsOpenApiValid400WithoutInvokingService()
+      throws Exception {
     MDC.put(MDC_TRACE_ID_KEY, VALID_TRACE_ID);
 
-    var result =
-        restTestClient
-            .post()
-            .uri(ONBOARDING_ME_URI)
-            .header(HttpHeaders.ORIGIN, "http://localhost:8080")
-            .header("Sec-Fetch-Site", "same-origin")
-            .contentType(MediaType.APPLICATION_JSON)
-            .body("{\"profile\":{\"displayName\":\"Alice\"}} trailing")
-            .exchange()
-            .expectBody()
-            .returnResult();
+    var response =
+        mockMvc
+            .perform(
+                post(ONBOARDING_ME_URI)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"profile\":{\"displayName\":\"Alice\"}} trailing")
+                    .with(authentication(TestApiSecurityConfiguration.sampleAuthentication())))
+            .andReturn()
+            .getResponse();
 
-    assertOpenApiWithTraceAndSecurityHeaders("POST", ONBOARDING_ME_URI, 400, result);
+    assertMockMvcOpenApiWithTraceAndSecurityHeaders("POST", ONBOARDING_ME_URI, 400, response);
     assertThat(profileService.invocations).isZero();
   }
 
@@ -315,56 +220,32 @@ final class ProfileSecurityWebMvcTest {
         "{\"background\":\"Line 1\\n\\u202ESpoofed\"}"
       })
   void patchProfile_unicodeBidiOverrideCharacter_returnsOpenApiValid400WithoutInvokingService(
-      String jsonBody) {
+      String jsonBody) throws Exception {
     MDC.put(MDC_TRACE_ID_KEY, VALID_TRACE_ID);
 
-    var result =
-        restTestClient
-            .patch()
-            .uri(PROFILE_ME_URI)
-            .header(HttpHeaders.ORIGIN, "http://localhost:8080")
-            .header("Sec-Fetch-Site", "same-origin")
-            .contentType(MediaType.APPLICATION_JSON)
-            .body(jsonBody)
-            .exchange()
-            .expectBody()
-            .returnResult();
+    var response =
+        mockMvc
+            .perform(
+                patch(PROFILE_ME_URI)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(jsonBody)
+                    .with(authentication(TestApiSecurityConfiguration.sampleAuthentication())))
+            .andReturn()
+            .getResponse();
 
-    assertOpenApiWithTraceAndSecurityHeaders("PATCH", PROFILE_ME_URI, 400, result);
+    assertMockMvcOpenApiWithTraceAndSecurityHeaders("PATCH", PROFILE_ME_URI, 400, response);
     assertThat(profileService.invocations).isZero();
   }
 
   private static RequestBuilder chunkedJsonRequest(String method, String uri, String body) {
+    var postProcessor = authentication(TestApiSecurityConfiguration.sampleAuthentication());
     return servletContext -> {
       var request = new ChunkedMockHttpServletRequest(method, uri);
       request.setContentType(MediaType.APPLICATION_JSON_VALUE);
       request.addHeader(HttpHeaders.TRANSFER_ENCODING, "chunked");
-      request.addHeader(HttpHeaders.ORIGIN, "http://localhost:8080");
-      request.addHeader("Sec-Fetch-Site", "same-origin");
       request.setContent(body.getBytes(StandardCharsets.UTF_8));
-      return request;
+      return postProcessor.postProcessRequest(request);
     };
-  }
-
-  private void assertOpenApiWithTraceAndSecurityHeaders(
-      String method, String path, int expectedStatus, EntityExchangeResult<byte[]> result) {
-    assertThat(result.getStatus().value()).isEqualTo(expectedStatus);
-    var headers = result.getResponseHeaders();
-    assertThat(headers.getFirst(X_TRACE_ID)).isEqualTo(VALID_TRACE_ID);
-    assertThat(headers.getCacheControl()).isEqualTo("no-store");
-    assertThat(headers.getFirst("X-Content-Type-Options")).isEqualTo("nosniff");
-    assertThat(headers.getFirst("Referrer-Policy")).isEqualTo("no-referrer");
-    assertThat(headers.getFirst("Content-Security-Policy"))
-        .isEqualTo("default-src 'none'; frame-ancestors 'none'");
-    assertThat(headers.getFirst("Permissions-Policy")).contains("camera=()");
-    var mediaType = headers.getContentType();
-    contractValidator.assertValidResponse(
-        method,
-        path,
-        expectedStatus,
-        mediaType == null ? null : mediaType.toString(),
-        readUtf8(result.getResponseBodyContent()),
-        OpenApiContractValidator.headerMap(headers.headerSet()));
   }
 
   private void assertMockMvcOpenApiWithTraceAndSecurityHeaders(
@@ -392,10 +273,6 @@ final class ProfileSecurityWebMvcTest {
         headerMap);
   }
 
-  private static String readUtf8(byte @Nullable [] bytes) {
-    return bytes == null ? "" : new String(bytes, StandardCharsets.UTF_8);
-  }
-
   private static final class ChunkedMockHttpServletRequest extends MockHttpServletRequest {
     ChunkedMockHttpServletRequest(String method, String requestUri) {
       super(method, requestUri);
@@ -413,7 +290,7 @@ final class ProfileSecurityWebMvcTest {
   }
 
   @Configuration(proxyBeanMethods = false)
-  @Import(ApiModuleConfiguration.class)
+  @Import({ApiModuleConfiguration.class, TestApiSecurityConfiguration.class})
   static final class SliceConfiguration {
     @Bean
     DefaultHealthContributorRegistry healthContributorRegistry() {
@@ -426,7 +303,7 @@ final class ProfileSecurityWebMvcTest {
     }
 
     @Bean
-    AuthService authService() {
+    AuthSessionService authSessionService() {
       return TestProfileStubs.unauthenticatedAuthService();
     }
 
@@ -437,7 +314,7 @@ final class ProfileSecurityWebMvcTest {
 
     @Bean
     PronounPresetService pronounPresetService() {
-      return TestProfileStubs.unauthorizedPronounPresetService();
+      return TestProfileStubs.emptyPronounPresetService();
     }
   }
 
@@ -449,21 +326,22 @@ final class ProfileSecurityWebMvcTest {
     }
 
     @Override
-    public ProfileResult fetchProfile(@Nullable String rawSessionToken, UserResourceTarget target) {
+    public ProfileResult fetchProfile(
+        TaytAuthenticatedPrincipal principal, UserResourceTarget target) {
       invocations++;
       return new ProfileResult.Unauthorized("No auth.", false);
     }
 
     @Override
     public ProfileResult updateProfile(
-        @Nullable String rawSessionToken, UserResourceTarget target, ProfileMutation mutation) {
+        TaytAuthenticatedPrincipal principal, UserResourceTarget target, ProfileMutation mutation) {
       invocations++;
       return new ProfileResult.Unauthorized("No auth.", false);
     }
 
     @Override
     public CompleteOnboardingResult completeOnboarding(
-        @Nullable String rawSessionToken, UserResourceTarget target, ProfileMutation mutation) {
+        TaytAuthenticatedPrincipal principal, UserResourceTarget target, ProfileMutation mutation) {
       invocations++;
       return new CompleteOnboardingResult.Unauthorized("No auth.", false);
     }

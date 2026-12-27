@@ -31,6 +31,10 @@ public final class AuthProtocolStepDefinitions {
   private @Nullable HttpProbeResponse lastCallbackResponse;
   private @Nullable HttpProbeResponse missingCookieCallbackResponse;
   private @Nullable HttpProbeResponse mismatchedCookieCallbackResponse;
+  private @Nullable HttpProbeResponse missingCsrfLogoutResponse;
+  private @Nullable HttpProbeResponse mismatchedCsrfLogoutResponse;
+  private @Nullable String linkedSessionToken;
+  private @Nullable String linkedXsrfToken;
   private @Nullable UUID linkedInternalUserId;
   private @Nullable String linkedOriginalSubject;
   private boolean googleIssuerMutated;
@@ -102,7 +106,9 @@ public final class AuthProtocolStepDefinitions {
     var callbackResponse =
         AuthHttpFlowSupport.sendCallbackWithOauthStateCookie(
             fixture, initiated.callbackPathWithQuery(), initiated.oauthStateCookieValue());
-    AuthHttpFlowSupport.assertSuccessfulCallbackAndExtractSessionToken(callbackResponse);
+    linkedSessionToken =
+        AuthHttpFlowSupport.assertSuccessfulCallbackAndExtractSessionToken(callbackResponse);
+    linkedXsrfToken = AuthHttpFlowSupport.fetchXsrfToken(fixture, linkedSessionToken);
     var normalizedEmail = email.trim().toLowerCase(Locale.ROOT);
     var persisted =
         ComposeAuthDatabaseInspector.inspectPersistedUserByEmail(fixture, normalizedEmail);
@@ -335,9 +341,7 @@ public final class AuthProtocolStepDefinitions {
     assertThat(response.header("location"))
         .as("no redirect Location may be emitted on issuer mismatch")
         .isNull();
-    assertThat(response.headerValues("set-cookie"))
-        .as("no Set-Cookie headers may be emitted on issuer mismatch")
-        .isEmpty();
+    AuthHttpFlowSupport.assertUncorrelatedCallbackFailureCookies(response);
     var fixture = ServingStackFixture.acquire();
     assertThat(
             ComposeAuthDatabaseInspector.countTableRowsAsAdmin(
@@ -347,6 +351,63 @@ public final class AuthProtocolStepDefinitions {
     assertThat(ComposeAuthDatabaseInspector.readGoogleProviderIssuerUri(fixture))
         .as("tayt_admin.oauth_providers.issuer_uri must remain immutable")
         .isEqualTo(ComposeAuthDatabaseInspector.MISMATCHED_ISSUER_URI);
+  }
+
+  /** Sends same-origin POST /api/auth/logout without X-XSRF-TOKEN and with a mismatched token. */
+  @When(
+      "a same-origin HTTP client posts to logout without X-XSRF-TOKEN and with a mismatched"
+          + " X-XSRF-TOKEN")
+  public void sameOriginClientPostsLogoutWithInvalidCsrf() {
+    var fixture = ServingStackFixture.acquire();
+    var token = requireRecorded(linkedSessionToken, "linked session token");
+    var xsrf = requireRecorded(linkedXsrfToken, "linked XSRF token");
+    missingCsrfLogoutResponse = AuthHttpFlowSupport.postLogoutWithCsrf(fixture, token, xsrf, null);
+    mismatchedCsrfLogoutResponse =
+        AuthHttpFlowSupport.postLogoutWithCsrf(fixture, token, xsrf, "mismatched-xsrf-token");
+  }
+
+  /** Asserts missing and mismatched CSRF logout requests return 403 and keep session/factors. */
+  @Then(
+      "both invalid CSRF logout attempts fail with OpenAPI-valid status 403 problem details leaving"
+          + " the session and factors intact")
+  public void invalidCsrfLogoutAttemptsReturn403KeepingSessionAndFactors() {
+    var missing = requireRecorded(missingCsrfLogoutResponse, "missing-CSRF logout response");
+    var mismatched =
+        requireRecorded(mismatchedCsrfLogoutResponse, "mismatched-CSRF logout response");
+    AuthStepAssertions.assertValidOpenApiJson(validator(), missing, 403, PROBLEM_JSON_MEDIA_TYPE);
+    AuthStepAssertions.assertProblemDetailStatus(missing, 403);
+    AuthStepAssertions.assertValidOpenApiJson(
+        validator(), mismatched, 403, PROBLEM_JSON_MEDIA_TYPE);
+    AuthStepAssertions.assertProblemDetailStatus(mismatched, 403);
+    var fixture = ServingStackFixture.acquire();
+    var token = requireRecorded(linkedSessionToken, "linked session token");
+    assertThat(ComposeAuthDatabaseInspector.countSessionsMatchingRawToken(fixture, token))
+        .isEqualTo(1);
+    assertThat(ComposeAuthDatabaseInspector.findSessionFactorsForRawToken(fixture, token))
+        .containsExactly("FACTOR_AUTHORIZATION_CODE");
+  }
+
+  /** Posts logout with valid XSRF-TOKEN cookie and X-XSRF-TOKEN header and verifies cascade. */
+  @Then(
+      "posting to logout with the matching XSRF-TOKEN cookie and X-XSRF-TOKEN header succeeds with"
+          + " 204 and cascades factor deletion")
+  public void validCsrfLogoutSucceedsWith204AndCascadesFactorDeletion() {
+    var fixture = ServingStackFixture.acquire();
+    var token = requireRecorded(linkedSessionToken, "linked session token");
+    var xsrf = requireRecorded(linkedXsrfToken, "linked XSRF token");
+    var logoutResponse = AuthHttpFlowSupport.postLogoutWithCsrf(fixture, token, xsrf, xsrf);
+    assertThat(logoutResponse.statusCode()).isEqualTo(204);
+    validator()
+        .assertValidResponse(
+            logoutResponse.method(),
+            logoutResponse.path(),
+            logoutResponse.statusCode(),
+            logoutResponse.contentType(),
+            logoutResponse.body(),
+            logoutResponse.headers());
+    assertThat(ComposeAuthDatabaseInspector.countSessionsMatchingRawToken(fixture, token)).isZero();
+    assertThat(ComposeAuthDatabaseInspector.findSessionFactorsForRawToken(fixture, token))
+        .isEmpty();
   }
 
   private void assertUncorrelatedCallbackProblemResponse(
@@ -375,55 +436,45 @@ public final class AuthProtocolStepDefinitions {
     assertThat(
             ComposeAuthDatabaseInspector.countTableRowsAsAdmin(fixture, "tayt_admin.user_sessions"))
         .isZero();
+    assertThat(
+            ComposeAuthDatabaseInspector.countTableRowsAsAdmin(
+                fixture, "tayt_admin.user_session_factors"))
+        .isZero();
+  }
+
+  private static <T> T requireRecorded(@Nullable T value, String label) {
+    if (value == null) {
+      throw new AssertionError("No " + label + " recorded");
+    }
+    return value;
   }
 
   private AuthHttpFlowSupport.InitiatedOidcCallback requireInitiatedCallback() {
-    if (initiatedCallback == null) {
-      throw new AssertionError("No initiated OIDC callback recorded");
-    }
-    return initiatedCallback;
+    return requireRecorded(initiatedCallback, "initiated OIDC callback");
   }
 
   private HttpProbeResponse requireLastLoginResponse() {
-    if (lastLoginResponse == null) {
-      throw new AssertionError("No OIDC login response recorded");
-    }
-    return lastLoginResponse;
+    return requireRecorded(lastLoginResponse, "OIDC login response");
   }
 
   private HttpProbeResponse requireLastCallbackResponse() {
-    if (lastCallbackResponse == null) {
-      throw new AssertionError("No OIDC callback response recorded");
-    }
-    return lastCallbackResponse;
+    return requireRecorded(lastCallbackResponse, "OIDC callback response");
   }
 
   private HttpProbeResponse requireMissingCookieCallbackResponse() {
-    if (missingCookieCallbackResponse == null) {
-      throw new AssertionError("No missing-cookie callback response recorded");
-    }
-    return missingCookieCallbackResponse;
+    return requireRecorded(missingCookieCallbackResponse, "missing-cookie callback response");
   }
 
   private HttpProbeResponse requireMismatchedCookieCallbackResponse() {
-    if (mismatchedCookieCallbackResponse == null) {
-      throw new AssertionError("No mismatched-cookie callback response recorded");
-    }
-    return mismatchedCookieCallbackResponse;
+    return requireRecorded(mismatchedCookieCallbackResponse, "mismatched-cookie callback response");
   }
 
   private UUID requireLinkedInternalUserId() {
-    if (linkedInternalUserId == null) {
-      throw new AssertionError("No linked internal user ID recorded");
-    }
-    return linkedInternalUserId;
+    return requireRecorded(linkedInternalUserId, "linked internal user ID");
   }
 
   private String requireLinkedOriginalSubject() {
-    if (linkedOriginalSubject == null) {
-      throw new AssertionError("No original OIDC subject recorded");
-    }
-    return linkedOriginalSubject;
+    return requireRecorded(linkedOriginalSubject, "original OIDC subject");
   }
 
   private OpenApiContractValidator validator() {

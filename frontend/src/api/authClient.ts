@@ -1,3 +1,4 @@
+import { xsrfHeaders } from "./csrfToken.ts";
 import type { components, paths } from "./openapi-schema.d.ts";
 
 export type AuthSessionResponse =
@@ -179,6 +180,7 @@ export async function logoutSession(
     credentials: "same-origin",
     headers: {
       Accept: "application/json, application/problem+json",
+      ...xsrfHeaders(),
     },
     ...(signal !== undefined ? { signal } : {}),
   };

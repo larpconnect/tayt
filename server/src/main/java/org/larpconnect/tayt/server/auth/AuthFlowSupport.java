@@ -1,88 +1,52 @@
 package org.larpconnect.tayt.server.auth;
 
 import java.net.URI;
-import java.nio.charset.StandardCharsets;
 import java.util.Optional;
 import java.util.concurrent.ExecutionException;
-import java.util.function.BiFunction;
-import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
-import org.larpconnect.tayt.api.auth.AuthController;
+import org.larpconnect.tayt.api.auth.AuthCeremonyRoutes;
 import org.larpconnect.tayt.api.auth.AuthenticatedUserResponse;
 import org.larpconnect.tayt.api.auth.SessionLookupResult;
+import org.larpconnect.tayt.api.auth.TaytAuthenticatedPrincipal;
 import org.larpconnect.tayt.database.auth.OauthProviderRecord;
 import org.larpconnect.tayt.database.auth.OauthProviderResolution;
-import org.larpconnect.tayt.database.auth.OidcProvisionOutcome;
 import org.larpconnect.tayt.database.user.UserAccountSnapshot;
-import org.springframework.web.util.UriComponentsBuilder;
 
 /**
- * Pure logic operations supporting {@link DefaultAuthService} routing, callback parameter
- * validation, maxLength enforcement, OIDC URI construction, and sealed result mapping without I/O.
+ * Pure logic operations supporting {@link DefaultAuthSessionService} and {@code :server} Spring
+ * Security OAuth2 adapters (principal routing, callback query-bound checks, provider cache error
+ * mapping, and canonical callback URI resolution) without I/O.
  */
-final class AuthFlowSupport {
-  static final int MAX_CODE_LENGTH = 2048;
-  static final int MAX_STATE_LENGTH = 512;
-  static final int MAX_ERROR_LENGTH = 128;
-  static final int MAX_ERROR_DESCRIPTION_LENGTH = 1024;
+public final class AuthFlowSupport {
+  /** Maximum accepted OAuth 2.0 authorization {@code code} query parameter length. */
+  public static final int MAX_CODE_LENGTH = 2048;
 
-  private static final String OIDC_SCOPE = "openid email profile";
-  private static final String RESPONSE_TYPE_CODE = "code";
-  private static final String PKCE_METHOD_S256 = "S256";
+  /** Maximum accepted OAuth 2.0 {@code state} query parameter length. */
+  public static final int MAX_STATE_LENGTH = 512;
+
+  /** Maximum accepted OAuth 2.0 {@code error} query parameter length. */
+  public static final int MAX_ERROR_LENGTH = 128;
+
+  /** Maximum accepted OAuth 2.0 {@code error_description} query parameter length. */
+  public static final int MAX_ERROR_DESCRIPTION_LENGTH = 1024;
 
   private AuthFlowSupport() {}
 
-  /** Continuation receiving validated callback {@code code}, {@code state}, and binding token. */
-  @FunctionalInterface
-  interface ValidCallbackHandler<R> {
-    R handle(String code, String state, String rawBindingToken);
-  }
-
-  /** Routes a nullable raw session cookie token to missing, blank, or present continuations. */
-  static <T> T routeSessionToken(
-      @Nullable String rawSessionToken,
-      Supplier<T> onMissing,
-      Supplier<T> onBlank,
-      Function<String, T> onPresent) {
-    if (rawSessionToken == null) {
-      return onMissing.get();
+  /** Routes a nullable {@link TaytAuthenticatedPrincipal} to authenticated or anonymous paths. */
+  public static <R> R routePrincipal(
+      @Nullable TaytAuthenticatedPrincipal principal,
+      Function<TaytAuthenticatedPrincipal, R> onAuthenticated,
+      Supplier<R> onUnauthenticated) {
+    if (principal == null) {
+      return onUnauthenticated.get();
     }
-    if (rawSessionToken.isBlank()) {
-      return onBlank.get();
-    }
-    return onPresent.apply(rawSessionToken);
-  }
-
-  /** Routes an {@link Optional} to present or absent continuations. */
-  static <V, R> R routeOptional(Optional<V> value, Function<V, R> onPresent, Supplier<R> onAbsent) {
-    if (value.isPresent()) {
-      return onPresent.apply(value.orElseThrow());
-    }
-    return onAbsent.get();
-  }
-
-  /** Routes a boolean configuration check to enabled or disabled continuations. */
-  static <R> R routeConfigured(boolean configured, Supplier<R> onConfigured, Supplier<R> onAbsent) {
-    return configured ? onConfigured.get() : onAbsent.get();
-  }
-
-  /** Routes an {@link OauthProviderResolution} to resolved, issuer mismatch, or unavailable. */
-  static <R> R routeProviderResolution(
-      OauthProviderResolution resolution,
-      Function<OauthProviderRecord, R> onResolved,
-      Supplier<R> onIssuerMismatch,
-      Supplier<R> onUnavailable) {
-    return switch (resolution) {
-      case OauthProviderResolution.Resolved(var provider) -> onResolved.apply(provider);
-      case OauthProviderResolution.IssuerMismatch ignored -> onIssuerMismatch.get();
-      case OauthProviderResolution.Unavailable ignored -> onUnavailable.get();
-    };
+    return onAuthenticated.apply(principal);
   }
 
   /** Extracts a cacheable provider or throws an uncacheable failure for {@code AsyncCache}. */
-  static OauthProviderRecord requireResolvedProvider(OauthProviderResolution resolution) {
+  public static OauthProviderRecord requireResolvedProvider(OauthProviderResolution resolution) {
     return switch (resolution) {
       case OauthProviderResolution.Resolved(var provider) -> provider;
       case OauthProviderResolution.IssuerMismatch(var persisted, var configured) ->
@@ -95,7 +59,7 @@ final class AuthFlowSupport {
   /**
    * Unwraps a failed provider {@code AsyncCache} computation into a sealed resolution or throws.
    */
-  static OauthProviderResolution mapProviderCacheFailure(ExecutionException ex) {
+  public static OauthProviderResolution mapProviderCacheFailure(ExecutionException ex) {
     var cause = ex.getCause();
     if (cause instanceof ProviderResolutionException failed) {
       return failed.toResolution();
@@ -106,109 +70,97 @@ final class AuthFlowSupport {
     throw new IllegalStateException("Unexpected error resolving OAuth provider", cause);
   }
 
-  /** Routes an {@link OidcDiscoveryResult} to success or failure continuations. */
-  static <R> R routeDiscovery(
-      OidcDiscoveryResult result,
-      Function<OidcProviderMetadata, R> onFound,
-      Function<String, R> onFailed) {
-    return switch (result) {
-      case OidcDiscoveryResult.Found(var metadata) -> onFound.apply(metadata);
-      case OidcDiscoveryResult.Failed(var reason) -> onFailed.apply(reason);
-    };
-  }
+  /** Classified outcome of pure OAuth 2.0 callback parameter and cookie-presence validation. */
+  public sealed interface CallbackValidation
+      permits CallbackValidation.Valid,
+          CallbackValidation.InvalidParams,
+          CallbackValidation.UpstreamError,
+          CallbackValidation.MissingCookie {
+    /** Parameters and binding cookie presence are valid for TX 1 handshake consumption. */
+    record Valid() implements CallbackValidation {}
 
-  /** Routes an {@link OidcTokenExchangeResult} to success, client failure, or outage handlers. */
-  static <R> R routeTokenExchange(
-      OidcTokenExchangeResult result,
-      Function<String, R> onExchanged,
-      Function<String, R> onFailed,
-      Function<String, R> onUnavailable) {
-    return switch (result) {
-      case OidcTokenExchangeResult.Exchanged(var idToken) -> onExchanged.apply(idToken);
-      case OidcTokenExchangeResult.Failed(var reason) -> onFailed.apply(reason);
-      case OidcTokenExchangeResult.Unavailable(var detail) -> onUnavailable.apply(detail);
-    };
-  }
+    /** Callback query parameters are duplicated, oversized, missing, or blank. */
+    record InvalidParams(String detail) implements CallbackValidation {}
 
-  /** Routes an {@link IdTokenVerificationResult} to verified, rejected, or outage handlers. */
-  static <R> R routeIdTokenVerification(
-      IdTokenVerificationResult result,
-      Function<VerifiedOidcIdentity, R> onVerified,
-      Function<String, R> onRejected,
-      Function<String, R> onUnavailable) {
-    return switch (result) {
-      case IdTokenVerificationResult.Verified(var identity) -> onVerified.apply(identity);
-      case IdTokenVerificationResult.Rejected(var reason) -> onRejected.apply(reason);
-      case IdTokenVerificationResult.Unavailable(var detail) -> onUnavailable.apply(detail);
-    };
-  }
+    /** Identity provider redirected back with a non-blank {@code error} parameter. */
+    record UpstreamError(@Nullable String state) implements CallbackValidation {}
 
-  /** Routes an {@link OidcProvisionOutcome} to provisioned or email-conflict continuations. */
-  static <R> R routeProvisionOutcome(
-      OidcProvisionOutcome outcome, Supplier<R> onProvisioned, Supplier<R> onEmailConflict) {
-    return switch (outcome) {
-      case OidcProvisionOutcome.Provisioned ignored -> onProvisioned.get();
-      case OidcProvisionOutcome.EmailAlreadyRegistered ignored -> onEmailConflict.get();
-    };
-  }
-
-  /** Invokes {@code action} iff {@code condition} is {@code true}. */
-  static void ifTrue(boolean condition, Runnable action) {
-    if (condition) {
-      action.run();
-    }
+    /** Required {@code tayt_oauth_state} browser-binding cookie is absent or blank. */
+    record MissingCookie() implements CallbackValidation {}
   }
 
   /**
-   * Validates raw OAuth 2.0 callback query parameters (including OpenAPI {@code maxLength} bounds)
-   * and browser correlation cookie token before touching persistence.
+   * Validates raw multi-valued OAuth callback query parameters and browser-binding cookie presence,
+   * rejecting duplicate query parameters before inspecting single values.
    */
-  static <R> R routeCallbackParameters(
+  public static CallbackValidation validateCallbackParameters(
+      @Nullable String @Nullable [] codes,
+      @Nullable String @Nullable [] states,
+      @Nullable String @Nullable [] errors,
+      @Nullable String @Nullable [] errorDescriptions,
+      @Nullable String rawBindingToken) {
+    if (hasDuplicateParam(codes)
+        || hasDuplicateParam(states)
+        || hasDuplicateParam(errors)
+        || hasDuplicateParam(errorDescriptions)) {
+      return new CallbackValidation.InvalidParams("Duplicate OAuth callback parameter");
+    }
+    return classifySingleCallbackParameters(
+        firstOrNull(codes),
+        firstOrNull(states),
+        firstOrNull(errors),
+        firstOrNull(errorDescriptions),
+        rawBindingToken);
+  }
+
+  private static CallbackValidation classifySingleCallbackParameters(
       @Nullable String code,
       @Nullable String state,
-      @Nullable String rawBindingToken,
       @Nullable String error,
       @Nullable String errorDescription,
-      ValidCallbackHandler<R> onValid,
-      BiFunction<String, String, R> onUpstreamErrorWithHandshake,
-      Function<String, R> onBadRequest,
-      Function<String, R> onUnauthorized) {
-    if (exceedsBounds(code, state, error, errorDescription)) {
-      return onBadRequest.apply("Invalid OAuth callback parameters");
+      @Nullable String rawBindingToken) {
+    if (exceedsCallbackBounds(code, state, error, errorDescription)) {
+      return new CallbackValidation.InvalidParams(
+          "OAuth callback parameter exceeds maximum length");
     }
-    if (isNonBlank(error) || isNonBlank(errorDescription)) {
-      return routeUpstreamError(state, rawBindingToken, onUpstreamErrorWithHandshake, onBadRequest);
+    if (error != null && !error.isBlank()) {
+      return new CallbackValidation.UpstreamError(state);
     }
-    if (code == null || code.isBlank() || state == null || state.isBlank()) {
-      return onBadRequest.apply("Missing required OAuth callback parameters");
+    if (isBlank(code) || isBlank(state)) {
+      return new CallbackValidation.InvalidParams("OAuth callback requires code and state");
     }
-    return routeBindingToken(
-        rawBindingToken, token -> onValid.handle(code, state, token), onUnauthorized);
+    if (isBlank(rawBindingToken)) {
+      return new CallbackValidation.MissingCookie();
+    }
+    return new CallbackValidation.Valid();
   }
 
-  private static <R> R routeUpstreamError(
+  private static boolean hasDuplicateParam(@Nullable String @Nullable [] values) {
+    return values != null && values.length > 1;
+  }
+
+  private static @Nullable String firstOrNull(@Nullable String @Nullable [] values) {
+    return values == null || values.length == 0 ? null : values[0];
+  }
+
+  private static boolean isBlank(@Nullable String value) {
+    return value == null || value.isBlank();
+  }
+
+  /** Returns {@code true} when any OAuth callback query parameter exceeds OpenAPI bounds. */
+  public static boolean exceedsCallbackBounds(
+      @Nullable String code,
       @Nullable String state,
-      @Nullable String rawBindingToken,
-      BiFunction<String, String, R> onUpstreamErrorWithHandshake,
-      Function<String, R> onBadRequest) {
-    if (state != null
-        && !state.isBlank()
-        && rawBindingToken != null
-        && !rawBindingToken.isBlank()) {
-      return onUpstreamErrorWithHandshake.apply(state, rawBindingToken);
-    }
-    return onBadRequest.apply("Google authentication was cancelled or failed");
-  }
-
-  /** Invokes {@code consumer} iff {@code value} is non-null and non-blank. */
-  static void ifNonBlank(@Nullable String value, Consumer<String> consumer) {
-    if (value != null && !value.isBlank()) {
-      consumer.accept(value);
-    }
+      @Nullable String error,
+      @Nullable String errorDescription) {
+    return exceedsLength(code, MAX_CODE_LENGTH)
+        || exceedsLength(state, MAX_STATE_LENGTH)
+        || exceedsLength(error, MAX_ERROR_LENGTH)
+        || exceedsLength(errorDescription, MAX_ERROR_DESCRIPTION_LENGTH);
   }
 
   /** Maps an optional userland RLS snapshot to an authenticated or stale-cookie session result. */
-  static SessionLookupResult toSessionLookupResult(
+  public static SessionLookupResult toSessionLookupResult(
       Optional<UserAccountSnapshot> snapshot, boolean googleLoginEnabled) {
     if (snapshot.isEmpty()) {
       return new SessionLookupResult.Unauthenticated(googleLoginEnabled, true);
@@ -227,60 +179,13 @@ final class AuthFlowSupport {
    * Resolves the canonical callback redirect URI ({@code <publicBaseUrl>/api/auth/callback/google})
    * without introducing duplicate path slashes.
    */
-  static String resolveCallbackRedirectUri(URI publicBaseUrl) {
+  public static String resolveCallbackRedirectUri(URI publicBaseUrl) {
     var base = stripTrailingSlashes(publicBaseUrl.toString());
-    return base + AuthController.GOOGLE_CALLBACK_PATH;
-  }
-
-  /** Builds the Google OIDC authorization redirect URI with PKCE {@code S256} and {@code nonce}. */
-  static URI buildAuthorizationUri(
-      URI authorizationEndpoint,
-      String clientId,
-      String redirectUri,
-      String state,
-      String nonce,
-      String codeChallenge) {
-    return UriComponentsBuilder.fromUri(authorizationEndpoint)
-        .queryParam("response_type", RESPONSE_TYPE_CODE)
-        .queryParam("scope", OIDC_SCOPE)
-        .queryParam("client_id", clientId)
-        .queryParam("redirect_uri", redirectUri)
-        .queryParam("state", state)
-        .queryParam("nonce", nonce)
-        .queryParam("code_challenge", codeChallenge)
-        .queryParam("code_challenge_method", PKCE_METHOD_S256)
-        .encode(StandardCharsets.UTF_8)
-        .build()
-        .toUri();
-  }
-
-  private static boolean exceedsBounds(
-      @Nullable String code,
-      @Nullable String state,
-      @Nullable String error,
-      @Nullable String errorDescription) {
-    return exceedsLength(code, MAX_CODE_LENGTH)
-        || exceedsLength(state, MAX_STATE_LENGTH)
-        || exceedsLength(error, MAX_ERROR_LENGTH)
-        || exceedsLength(errorDescription, MAX_ERROR_DESCRIPTION_LENGTH);
+    return base + AuthCeremonyRoutes.GOOGLE_CALLBACK_PATH;
   }
 
   private static boolean exceedsLength(@Nullable String value, int maxLength) {
     return value != null && value.length() > maxLength;
-  }
-
-  private static <R> R routeBindingToken(
-      @Nullable String rawBindingToken,
-      Function<String, R> onPresent,
-      Function<String, R> onUnauthorized) {
-    if (rawBindingToken == null || rawBindingToken.isBlank()) {
-      return onUnauthorized.apply("Missing authentication correlation cookie");
-    }
-    return onPresent.apply(rawBindingToken);
-  }
-
-  private static boolean isNonBlank(@Nullable String value) {
-    return value != null && !value.isBlank();
   }
 
   private static String stripTrailingSlashes(String value) {

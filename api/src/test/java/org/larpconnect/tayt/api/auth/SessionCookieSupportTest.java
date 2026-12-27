@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.net.URI;
 import java.time.Duration;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
 
@@ -94,6 +95,14 @@ final class SessionCookieSupportTest {
     headers.add(HttpHeaders.COOKIE, "tayt_session=sid; __Secure-custom_oauth_state=bind-xyz");
 
     assertThat(httpsCookies.extractOauthStateToken(headers)).isEqualTo("bind-xyz");
+    assertThat(httpsCookies.extractOauthStateToken(List.of("__Secure-custom_oauth_state=b1")))
+        .isEqualTo("b1");
+    assertThat(httpCookies.extractSessionToken(List.of("tayt_session=list-tok")))
+        .isEqualTo("list-tok");
+    assertThat(httpCookies.hasSessionCookie(headers)).isTrue();
+    assertThat(httpCookies.hasSessionCookie(new HttpHeaders())).isFalse();
+    assertThat(httpCookies.hasSessionCookie(List.of("other=1; tayt_session=stale"))).isTrue();
+    assertThat(httpCookies.hasSessionCookie(List.of("other=1"))).isFalse();
   }
 
   @Test

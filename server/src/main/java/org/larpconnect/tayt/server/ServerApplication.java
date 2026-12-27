@@ -5,7 +5,7 @@ import java.nio.file.Path;
 import java.time.Clock;
 import org.larpconnect.tayt.api.ApiModuleConfiguration;
 import org.larpconnect.tayt.api.auth.AuthHttpSettings;
-import org.larpconnect.tayt.api.auth.AuthService;
+import org.larpconnect.tayt.api.auth.AuthSessionService;
 import org.larpconnect.tayt.api.profile.ProfileService;
 import org.larpconnect.tayt.api.profile.PronounPresetService;
 import org.larpconnect.tayt.common.crypto.OpaqueTokenGenerator;
@@ -13,8 +13,9 @@ import org.larpconnect.tayt.database.DatabaseModuleConfiguration;
 import org.larpconnect.tayt.database.auth.AdminAuthRepository;
 import org.larpconnect.tayt.database.user.PronounPresetRepository;
 import org.larpconnect.tayt.database.user.UserAccountRepository;
+import org.larpconnect.tayt.server.auth.AdminAuthBulkhead;
 import org.larpconnect.tayt.server.auth.AuthExpiredRecordCleanupJob;
-import org.larpconnect.tayt.server.auth.DefaultAuthService;
+import org.larpconnect.tayt.server.auth.DefaultAuthSessionService;
 import org.larpconnect.tayt.server.auth.GoogleOidcClient;
 import org.larpconnect.tayt.server.auth.GoogleOidcSettings;
 import org.larpconnect.tayt.server.auth.OidcDiscoveryClient;
@@ -22,6 +23,7 @@ import org.larpconnect.tayt.server.auth.OidcIdTokenVerifier;
 import org.larpconnect.tayt.server.health.DrainFileHealthIndicator;
 import org.larpconnect.tayt.server.profile.DefaultProfileService;
 import org.larpconnect.tayt.server.profile.DefaultPronounPresetService;
+import org.larpconnect.tayt.server.security.TaytSecurityConfiguration;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -36,7 +38,11 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 @SpringBootApplication(proxyBeanMethods = false)
 @EnableResilientMethods(proxyTargetClass = false)
 @EnableScheduling
-@Import({ApiModuleConfiguration.class, DatabaseModuleConfiguration.class})
+@Import({
+  ApiModuleConfiguration.class,
+  DatabaseModuleConfiguration.class,
+  TaytSecurityConfiguration.class
+})
 public final class ServerApplication {
   private final Logger logger = LoggerFactory.getLogger(ServerApplication.class);
 
@@ -175,76 +181,63 @@ public final class ServerApplication {
   }
 
   /**
-   * Registers the {@link AuthService} bridging {@code :api} controllers, OIDC verification, and
-   * dual-schema {@code :database} repositories.
+   * Registers the {@link AuthSessionService} projecting {@code @AuthenticationPrincipal} snapshots
+   * for {@code GET /api/auth/session}.
    *
    * @param settings immutable Google OIDC settings
    * @param authHttpSettings immutable HTTP authentication settings from {@code :api}
-   * @param oidcDiscoveryClient lazy OIDC discovery client
-   * @param googleOidcClient OIDC token exchange client
-   * @param oidcIdTokenVerifier RS256 JWKS ID-token verifier
-   * @param adminAuthRepository {@code tayt_admin} auth repository
    * @param userAccountRepository {@code tayt_user} RLS account repository
-   * @param opaqueTokenGenerator cryptographic opaque token generator
-   * @param clock UTC clock
-   * @return configured {@link AuthService}
+   * @return configured {@link AuthSessionService}
    */
   @Bean
-  public AuthService authService(
+  public AuthSessionService authSessionService(
       GoogleOidcSettings settings,
       AuthHttpSettings authHttpSettings,
-      OidcDiscoveryClient oidcDiscoveryClient,
-      GoogleOidcClient googleOidcClient,
-      OidcIdTokenVerifier oidcIdTokenVerifier,
-      AdminAuthRepository adminAuthRepository,
-      UserAccountRepository userAccountRepository,
-      OpaqueTokenGenerator opaqueTokenGenerator,
-      Clock clock) {
+      UserAccountRepository userAccountRepository) {
     logAuthHttpConfigurationWarnings(authHttpSettings);
-    return DefaultAuthService.create(
-        settings,
-        authHttpSettings,
-        oidcDiscoveryClient,
-        googleOidcClient,
-        oidcIdTokenVerifier,
-        adminAuthRepository,
-        userAccountRepository,
-        opaqueTokenGenerator,
-        clock);
+    return DefaultAuthSessionService.create(settings, userAccountRepository);
+  }
+
+  /**
+   * Registers the shared request-path {@link AdminAuthBulkhead} bounding {@code tayt_admin}
+   * concurrency strictly below the 5-connection {@code adminDataSource} pool.
+   *
+   * @param adminAuthRepository {@code tayt_admin} auth repository
+   * @return configured {@link AdminAuthBulkhead}
+   */
+  @Bean
+  public AdminAuthBulkhead adminAuthBulkhead(AdminAuthRepository adminAuthRepository) {
+    return AdminAuthBulkhead.create(adminAuthRepository);
   }
 
   /**
    * Registers the {@link ProfileService} bridging {@code :api} singleton Profile and onboarding
    * controllers with dual-schema {@code :database} repositories.
    *
-   * @param adminAuthRepository {@code tayt_admin} session and onboarding completion repository
+   * @param adminAuthBulkhead shared {@code tayt_admin} bulkhead for onboarding completion
    * @param userAccountRepository {@code tayt_user} RLS account and profile repository
    * @param clock UTC clock
    * @return configured {@link ProfileService}
    */
   @Bean
   public ProfileService profileService(
-      AdminAuthRepository adminAuthRepository,
+      AdminAuthBulkhead adminAuthBulkhead,
       UserAccountRepository userAccountRepository,
       Clock clock) {
-    return DefaultProfileService.create(adminAuthRepository, userAccountRepository, clock);
+    return DefaultProfileService.create(adminAuthBulkhead, userAccountRepository, clock);
   }
 
   /**
    * Registers the {@link PronounPresetService} serving curated {@code tayt_admin.pronoun_presets}
    * rows backed by a bounded Caffeine cache.
    *
-   * @param adminAuthRepository {@code tayt_admin} session lookup repository
    * @param pronounPresetRepository {@code tayt_user} read-only pronoun preset repository
-   * @param clock UTC clock
    * @return configured {@link PronounPresetService}
    */
   @Bean
   public PronounPresetService pronounPresetService(
-      AdminAuthRepository adminAuthRepository,
-      PronounPresetRepository pronounPresetRepository,
-      Clock clock) {
-    return DefaultPronounPresetService.create(adminAuthRepository, pronounPresetRepository, clock);
+      PronounPresetRepository pronounPresetRepository) {
+    return DefaultPronounPresetService.create(pronounPresetRepository);
   }
 
   /**

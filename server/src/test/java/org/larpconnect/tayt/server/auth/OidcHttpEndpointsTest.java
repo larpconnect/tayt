@@ -31,6 +31,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.larpconnect.tayt.server.auth.OidcTestServerSupport.MutableClock;
 import org.springframework.http.MediaType;
+import org.springframework.security.oauth2.jwt.JwtException;
 
 final class OidcHttpEndpointsTest {
   private static final Instant BASE_TIME = Instant.parse("2026-12-25T12:00:00Z");
@@ -226,8 +227,8 @@ final class OidcHttpEndpointsTest {
                 baseUri.toString(), "test-client-id", "nonce-1", BASE_TIME.plusSeconds(300)));
     var jwksUri = URI.create(baseUri + "/jwks");
 
-    var first = verifier.verify(token, jwksUri, "nonce-1");
-    var second = verifier.verify(token, jwksUri, "nonce-1");
+    var first = decodeAndExtract(verifier, token, jwksUri);
+    var second = decodeAndExtract(verifier, token, jwksUri);
 
     var expected =
         new IdTokenVerificationResult.Verified(
@@ -253,7 +254,7 @@ final class OidcHttpEndpointsTest {
             .build();
 
     var result =
-        verifier.verify(signRs256(signingKey, claims), URI.create(baseUri + "/jwks"), "nonce-1");
+        decodeAndExtract(verifier, signRs256(signingKey, claims), URI.create(baseUri + "/jwks"));
 
     assertThat(result)
         .isEqualTo(
@@ -347,7 +348,7 @@ final class OidcHttpEndpointsTest {
   }
 
   @Test
-  void idTokenVerifier_wrongIssuerAudienceNonceOrUnverifiedEmail_failsClosed() throws Exception {
+  void idTokenVerifier_wrongIssuerAudienceOrUnverifiedEmail_failsClosed() throws Exception {
     var verifier = newVerifier();
     var jwksUri = URI.create(baseUri + "/jwks");
     var issuer = baseUri.toString();
@@ -362,10 +363,6 @@ final class OidcHttpEndpointsTest {
     assertRejected(
         verifier,
         signRs256(signingKey, validVerifiedClaims(issuer, "other-client", "nonce-1", validExp)),
-        jwksUri);
-    assertRejected(
-        verifier,
-        signRs256(signingKey, validVerifiedClaims(issuer, "test-client-id", "wrong", validExp)),
         jwksUri);
     assertRejected(
         verifier,
@@ -399,7 +396,7 @@ final class OidcHttpEndpointsTest {
     jwksStatus.set(200);
     jwksContentType.set("");
     jwksBody.set(new JWKSet(signingKey.toPublicJWK()).toString());
-    assertThat(verifier.verify(token, URI.create(baseUri + "/jwks?case=no-ct"), "nonce-1"))
+    assertThat(decodeAndExtract(verifier, token, URI.create(baseUri + "/jwks?case=no-ct")))
         .isInstanceOf(IdTokenVerificationResult.Verified.class);
   }
 
@@ -412,14 +409,26 @@ final class OidcHttpEndpointsTest {
         tokenEndpoint, "code", "verifier", "http://localhost/cb");
   }
 
+  private static IdTokenVerificationResult decodeAndExtract(
+      OidcIdTokenVerifier verifier, String token, URI jwksUri) {
+    var jwt = verifier.decoderFor(jwksUri).decode(token);
+    return OidcClaimsValidator.extractVerifiedIdentity(jwt);
+  }
+
   private static void assertRejected(OidcIdTokenVerifier verifier, String token, URI jwksUri) {
-    assertThat(verifier.verify(token, jwksUri, "nonce-1"))
-        .isInstanceOf(IdTokenVerificationResult.Rejected.class);
+    try {
+      var result = decodeAndExtract(verifier, token, jwksUri);
+      assertThat(result).isInstanceOf(IdTokenVerificationResult.Rejected.class);
+    } catch (OidcJwksUnavailableException ex) {
+      throw new AssertionError("Expected rejection, got JWKS unavailable", ex);
+    } catch (JwtException expected) {
+      assertThat(expected).isNotNull();
+    }
   }
 
   private static void assertUnavailable(OidcIdTokenVerifier verifier, String token, URI jwksUri) {
-    assertThat(verifier.verify(token, jwksUri, "nonce-1"))
-        .isInstanceOf(IdTokenVerificationResult.Unavailable.class);
+    assertThatThrownBy(() -> verifier.decoderFor(jwksUri).decode(token))
+        .isInstanceOf(OidcJwksUnavailableException.class);
   }
 
   private static GoogleOidcSettings settingsFor(URI issuerUri) {

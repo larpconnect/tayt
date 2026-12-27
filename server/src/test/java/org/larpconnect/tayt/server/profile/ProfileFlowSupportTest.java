@@ -31,19 +31,6 @@ final class ProfileFlowSupportTest {
   private final UuidGenerator uuidGenerator = UuidGenerator.system();
 
   @Test
-  void routeSessionToken_nullBlankAndPresent_routesToExpectedContinuation() {
-    assertThat(ProfileFlowSupport.routeSessionToken(null, () -> "missing", token -> "ok:" + token))
-        .isEqualTo("missing");
-    assertThat(ProfileFlowSupport.routeSessionToken("", () -> "missing", token -> "ok:" + token))
-        .isEqualTo("missing");
-    assertThat(ProfileFlowSupport.routeSessionToken("   ", () -> "missing", token -> "ok:" + token))
-        .isEqualTo("missing");
-    assertThat(
-            ProfileFlowSupport.routeSessionToken("tok-1", () -> "missing", token -> "ok:" + token))
-        .isEqualTo("ok:tok-1");
-  }
-
-  @Test
   void routeOptional_presentAndAbsent_routesToExpectedContinuation() {
     assertThat(ProfileFlowSupport.routeOptional(Optional.of("v"), v -> "hit:" + v, () -> "miss"))
         .isEqualTo("hit:v");

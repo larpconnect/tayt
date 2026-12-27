@@ -2,6 +2,7 @@ package org.larpconnect.tayt.server.auth;
 
 import java.net.URI;
 import java.time.Clock;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
 
 /**
  * Cryptographic OIDC ID-token verifier validating {@code RS256} JWKS signatures, {@code iss},
@@ -24,15 +25,12 @@ public interface OidcIdTokenVerifier {
   }
 
   /**
-   * Verifies {@code idToken} against the {@code RS256} JWKS at {@code jwksUri} and validates all
-   * required OIDC claims including {@code azp}, {@code expectedNonce}, and {@code email_verified =
-   * true}.
+   * Returns a cached, {@code RS256}-hardened {@link JwtDecoder} for {@code jwksUri} validating
+   * {@code iss}, {@code aud}, multi-audience {@code azp}, and {@code exp}, wrapping upstream JWKS
+   * network or server errors in {@link OidcJwksUnavailableException}.
    *
-   * @param idToken compact serialized OIDC ID token JWT
    * @param jwksUri discovered provider JWKS URI
-   * @param expectedNonce nonce persisted in the consumed authorization request
-   * @return {@link IdTokenVerificationResult.Verified}, {@link IdTokenVerificationResult.Rejected},
-   *     or {@link IdTokenVerificationResult.Unavailable}
+   * @return configured {@link JwtDecoder}
    */
-  IdTokenVerificationResult verify(String idToken, URI jwksUri, String expectedNonce);
+  JwtDecoder decoderFor(URI jwksUri);
 }

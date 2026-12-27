@@ -1,7 +1,14 @@
 package org.larpconnect.tayt.api.profile;
 
+import static com.google.common.collect.ImmutableMap.toImmutableMap;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
+import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableMap;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Optional;
@@ -10,7 +17,9 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.larpconnect.tayt.api.ApiModuleConfiguration;
-import org.larpconnect.tayt.api.auth.AuthService;
+import org.larpconnect.tayt.api.TestApiSecurityConfiguration;
+import org.larpconnect.tayt.api.auth.AuthSessionService;
+import org.larpconnect.tayt.api.auth.TaytAuthenticatedPrincipal;
 import org.larpconnect.tayt.common.id.EntityId;
 import org.larpconnect.tayt.common.id.PublicUserId;
 import org.larpconnect.tayt.test.openapi.OpenApiContractValidator;
@@ -18,38 +27,36 @@ import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.availability.ApplicationAvailabilityBean;
 import org.springframework.boot.health.registry.DefaultHealthContributorRegistry;
-import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureRestTestClient;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.resilience.InvocationRejectedException;
 import org.springframework.test.context.ContextConfiguration;
-import org.springframework.test.web.servlet.client.EntityExchangeResult;
-import org.springframework.test.web.servlet.client.RestTestClient;
+import org.springframework.test.web.servlet.MockMvc;
 
 @WebMvcTest
-@AutoConfigureRestTestClient
 @ContextConfiguration(classes = ProfileWebMvcTest.SliceConfiguration.class)
 final class ProfileWebMvcTest {
   private static final String MDC_TRACE_ID_KEY = "traceId";
   private static final String X_TRACE_ID = "X-Trace-Id";
   private static final PublicUserId PUBLIC_USER_ID =
-      PublicUserId.parse("f47ac10b-58cc-4372-a567-0e02b2c3d479");
+      TestApiSecurityConfiguration.SAMPLE_PUBLIC_USER_ID;
   private static final EntityId UUID_V7_ID = EntityId.parse("01a2afa5-ac00-7000-8000-000000000001");
   private static final Instant SAMPLE_TIME = Instant.parse("2026-12-26T12:00:00Z");
   private static final String VALID_TRACE_ID = "4bf92f3577b34da6a3ce929d0e0e4736";
 
-  private final RestTestClient restTestClient;
+  private final MockMvc mockMvc;
   private final ConfigurableProfileService profileService;
   private final OpenApiContractValidator contractValidator =
       OpenApiContractValidator.fromDefaultClasspath();
 
   @Autowired
-  ProfileWebMvcTest(RestTestClient restTestClient, ConfigurableProfileService profileService) {
-    this.restTestClient = restTestClient;
+  ProfileWebMvcTest(MockMvc mockMvc, ConfigurableProfileService profileService) {
+    this.mockMvc = mockMvc;
     this.profileService = profileService;
   }
 
@@ -65,96 +72,89 @@ final class ProfileWebMvcTest {
   }
 
   @Test
-  void getProfile_meAlias_returnsOpenApiValid200WithTraceHeader() {
+  void getProfile_meAlias_returnsOpenApiValid200WithTraceHeaderAndInjectedPrincipal()
+      throws Exception {
     MDC.put(MDC_TRACE_ID_KEY, VALID_TRACE_ID);
     profileService.fetchResult = new ProfileResult.Found(sampleProfile());
 
-    var result =
-        restTestClient
-            .get()
-            .uri("/api/v1/users/me/profile")
-            .header(HttpHeaders.COOKIE, "tayt_session=live-tok")
-            .exchange()
-            .expectBody()
-            .returnResult();
+    var response = performGet("/api/v1/users/me/profile");
 
-    assertOpenApi("GET", "/api/v1/users/me/profile", 200, result);
-    assertThat(profileService.lastToken).isEqualTo("live-tok");
+    assertOpenApi("GET", "/api/v1/users/me/profile", 200, response);
+    assertThat(profileService.lastPrincipal)
+        .isEqualTo(TestApiSecurityConfiguration.SAMPLE_PRINCIPAL);
     assertThat(profileService.lastTarget).isEqualTo(new UserResourceTarget.Me());
-    assertThat(result.getResponseHeaders().getFirst(X_TRACE_ID)).isEqualTo(VALID_TRACE_ID);
+    assertThat(response.getHeader(X_TRACE_ID)).isEqualTo(VALID_TRACE_ID);
   }
 
   @Test
-  void getProfile_uuidV4Target_returnsOpenApiValid200() {
+  void getProfile_uuidV4Target_returnsOpenApiValid200() throws Exception {
     profileService.fetchResult = new ProfileResult.Found(sampleProfile());
     var uuidPath = "/api/v1/users/" + PUBLIC_USER_ID.value() + "/profile";
 
-    var result = restTestClient.get().uri(uuidPath).exchange().expectBody().returnResult();
+    var response = performGet(uuidPath);
 
-    assertOpenApi("GET", uuidPath, 200, result);
+    assertOpenApi("GET", uuidPath, 200, response);
     assertThat(profileService.lastTarget)
         .isEqualTo(new UserResourceTarget.ByPublicId(PUBLIC_USER_ID));
   }
 
   @Test
-  void getProfile_uuidV7UserParameter_returnsOpenApiValid400() {
+  void getProfile_uuidV7UserParameter_returnsOpenApiValid400() throws Exception {
     var badPath = "/api/v1/users/" + UUID_V7_ID.value() + "/profile";
 
-    var result = restTestClient.get().uri(badPath).exchange().expectBody().returnResult();
+    var response = performGet(badPath);
 
-    assertOpenApi("GET", badPath, 400, result);
+    assertOpenApi("GET", badPath, 400, response);
   }
 
   @Test
-  void getProfile_expiredSession_returnsOpenApiValid401AndClearsSessionCookie() {
+  void getProfile_stalePrincipalDeletedUser_returnsOpenApiValid401AndClearsSessionCookie()
+      throws Exception {
     profileService.fetchResult = new ProfileResult.Unauthorized("Session expired.", true);
 
-    var result =
-        restTestClient.get().uri("/api/v1/users/me/profile").exchange().expectBody().returnResult();
+    var response = performGet("/api/v1/users/me/profile");
 
-    assertOpenApi("GET", "/api/v1/users/me/profile", 401, result);
-    assertThat(result.getResponseHeaders().getFirst(HttpHeaders.SET_COOKIE))
-        .contains("tayt_session=", "Max-Age=0");
+    assertOpenApi("GET", "/api/v1/users/me/profile", 401, response);
+    assertThat(response.getHeader(HttpHeaders.SET_COOKIE)).contains("tayt_session=", "Max-Age=0");
   }
 
   @Test
-  void getProfile_otherUserUuid_returnsOpenApiValid403() {
+  void getProfile_otherUserUuid_returnsOpenApiValid403() throws Exception {
     var uuidPath = "/api/v1/users/" + PUBLIC_USER_ID.value() + "/profile";
     profileService.fetchResult = new ProfileResult.Forbidden("Cross-user access denied.");
 
-    var result = restTestClient.get().uri(uuidPath).exchange().expectBody().returnResult();
+    var response = performGet(uuidPath);
 
-    assertOpenApi("GET", uuidPath, 403, result);
+    assertOpenApi("GET", uuidPath, 403, response);
   }
 
   @Test
-  void getProfile_unexpectedFailure_returnsOpenApiValid500WithoutLeakingDetails() {
+  void getProfile_unexpectedFailure_returnsOpenApiValid500WithoutLeakingDetails() throws Exception {
     profileService.throwOnFetch = new IllegalStateException("secret-db-failure");
 
-    var result =
-        restTestClient.get().uri("/api/v1/users/me/profile").exchange().expectBody().returnResult();
+    var response = performGet("/api/v1/users/me/profile");
 
-    assertOpenApi("GET", "/api/v1/users/me/profile", 500, result);
-    assertThat(readUtf8(result.getResponseBodyContent())).doesNotContain("secret-db-failure");
+    assertOpenApi("GET", "/api/v1/users/me/profile", 500, response);
+    assertThat(response.getContentAsString(StandardCharsets.UTF_8))
+        .doesNotContain("secret-db-failure");
   }
 
   @Test
-  void getProfile_invocationRejected_returnsOpenApiValid503WithRetryAfter() {
+  void getProfile_invocationRejected_returnsOpenApiValid503WithRetryAfter() throws Exception {
     MDC.put(MDC_TRACE_ID_KEY, VALID_TRACE_ID);
     profileService.throwOnFetch = new InvocationRejectedException("busy", profileService);
 
-    var result =
-        restTestClient.get().uri("/api/v1/users/me/profile").exchange().expectBody().returnResult();
+    var response = performGet("/api/v1/users/me/profile");
 
-    assertOpenApi("GET", "/api/v1/users/me/profile", 503, result);
-    assertThat(result.getResponseHeaders().getFirst(HttpHeaders.RETRY_AFTER)).isEqualTo("1");
-    assertThat(result.getResponseHeaders().getFirst(X_TRACE_ID)).isEqualTo(VALID_TRACE_ID);
-    assertThat(readUtf8(result.getResponseBodyContent()))
+    assertOpenApi("GET", "/api/v1/users/me/profile", 503, response);
+    assertThat(response.getHeader(HttpHeaders.RETRY_AFTER)).isEqualTo("1");
+    assertThat(response.getHeader(X_TRACE_ID)).isEqualTo(VALID_TRACE_ID);
+    assertThat(response.getContentAsString(StandardCharsets.UTF_8))
         .contains("\"detail\":\"Service is temporarily busy; please retry\"");
   }
 
   @Test
-  void patchProfile_maskedClear_returnsOpenApiValid200() {
+  void patchProfile_maskedClear_returnsOpenApiValid200() throws Exception {
     var updated =
         new ProfileResponse(
             ProfileResponse.canonicalName(PUBLIC_USER_ID),
@@ -164,20 +164,14 @@ final class ProfileWebMvcTest {
             SAMPLE_TIME);
     profileService.updateResult = new ProfileResult.Found(updated);
 
-    var result =
-        restTestClient
-            .patch()
-            .uri("/api/v1/users/me/profile?updateMask=pronouns,background")
-            .header(HttpHeaders.ORIGIN, "http://localhost:8080")
-            .header("Sec-Fetch-Site", "same-origin")
-            .header(HttpHeaders.COOKIE, "tayt_session=tok-1")
-            .contentType(MediaType.APPLICATION_JSON)
-            .body("{\"pronouns\":\"they/them\",\"background\":\"\"}")
-            .exchange()
-            .expectBody()
-            .returnResult();
+    var response =
+        performPatch(
+            "/api/v1/users/me/profile?updateMask=pronouns,background",
+            "{\"pronouns\":\"they/them\",\"background\":\"\"}");
 
-    assertOpenApi("PATCH", "/api/v1/users/me/profile", 200, result);
+    assertOpenApi("PATCH", "/api/v1/users/me/profile", 200, response);
+    assertThat(profileService.lastPrincipal)
+        .isEqualTo(TestApiSecurityConfiguration.SAMPLE_PRINCIPAL);
     assertThat(profileService.lastMutation)
         .isEqualTo(
             new ProfileMutation(
@@ -187,68 +181,40 @@ final class ProfileWebMvcTest {
   }
 
   @Test
-  void patchProfile_crossSiteOrigin_returnsOpenApiValid403WithoutInvokingService() {
-    var result =
-        restTestClient
-            .patch()
-            .uri("/api/v1/users/me/profile")
-            .header(HttpHeaders.ORIGIN, "https://attacker.example")
-            .header("Sec-Fetch-Site", "cross-site")
-            .contentType(MediaType.APPLICATION_JSON)
-            .body("{\"displayName\":\"Hacked\"}")
-            .exchange()
-            .expectBody()
-            .returnResult();
+  void patchProfile_unknownFieldOrInvalidMaskOrServiceBadRequest_returnsOpenApiValid400()
+      throws Exception {
+    assertOpenApi(
+        "PATCH",
+        "/api/v1/users/me/profile",
+        400,
+        performPatch("/api/v1/users/me/profile", "{\"displayName\":\"A\",\"x\":\"1\"}"));
+    assertOpenApi(
+        "PATCH",
+        "/api/v1/users/me/profile",
+        400,
+        performPatch("/api/v1/users/me/profile?updateMask=nope", "{}"));
 
-    assertOpenApi("PATCH", "/api/v1/users/me/profile", 403, result);
-    assertThat(profileService.lastMutation).isNull();
-  }
-
-  @Test
-  void patchProfile_unknownField_returnsOpenApiValid400() {
-    var result = patchJson("/api/v1/users/me/profile", "{\"displayName\":\"A\",\"x\":\"1\"}");
-
-    assertOpenApi("PATCH", "/api/v1/users/me/profile", 400, result);
-  }
-
-  @Test
-  void patchProfile_invalidUpdateMask_returnsOpenApiValid400() {
-    var result = patchJson("/api/v1/users/me/profile?updateMask=nope", "{}");
-
-    assertOpenApi("PATCH", "/api/v1/users/me/profile", 400, result);
-  }
-
-  @Test
-  void patchProfile_serviceBadRequest_returnsOpenApiValid400() {
     profileService.updateResult = new ProfileResult.BadRequest("Semantic rejection.");
-
-    var result = patchJson("/api/v1/users/me/profile", "{}");
-
-    assertOpenApi("PATCH", "/api/v1/users/me/profile", 400, result);
+    assertOpenApi(
+        "PATCH", "/api/v1/users/me/profile", 400, performPatch("/api/v1/users/me/profile", "{}"));
   }
 
   @Test
-  void patchProfile_unauthenticatedWithoutCookie_returnsOpenApiValid401WithoutSetCookie() {
+  void patchProfile_unauthorizedWithoutClearOrInvocationRejected_returnsOpenApiValid401And503()
+      throws Exception {
     profileService.updateResult = new ProfileResult.Unauthorized("No session.", false);
+    var r401 = performPatch("/api/v1/users/me/profile", "{}");
+    assertOpenApi("PATCH", "/api/v1/users/me/profile", 401, r401);
+    assertThat(r401.getHeaders(HttpHeaders.SET_COOKIE)).isEmpty();
 
-    var result = patchJson("/api/v1/users/me/profile", "{}");
-
-    assertOpenApi("PATCH", "/api/v1/users/me/profile", 401, result);
-    assertThat(result.getResponseHeaders().get(HttpHeaders.SET_COOKIE)).isNull();
-  }
-
-  @Test
-  void patchProfile_invocationRejected_returnsOpenApiValid503WithRetryAfter() {
     profileService.throwOnUpdate = new InvocationRejectedException("busy", profileService);
-
-    var result = patchJson("/api/v1/users/me/profile", "{\"displayName\":\"Alice\"}");
-
-    assertOpenApi("PATCH", "/api/v1/users/me/profile", 503, result);
-    assertThat(result.getResponseHeaders().getFirst(HttpHeaders.RETRY_AFTER)).isEqualTo("1");
+    var r503 = performPatch("/api/v1/users/me/profile", "{\"displayName\":\"Alice\"}");
+    assertOpenApi("PATCH", "/api/v1/users/me/profile", 503, r503);
+    assertThat(r503.getHeader(HttpHeaders.RETRY_AFTER)).isEqualTo("1");
   }
 
   @Test
-  void completeOnboarding_validPayload_normalizesCrlfAndReturnsOpenApiValid200() {
+  void completeOnboarding_validPayload_normalizesCrlfAndReturnsOpenApiValid200() throws Exception {
     var profile =
         new ProfileResponse(
             ProfileResponse.canonicalName(PUBLIC_USER_ID),
@@ -260,22 +226,15 @@ final class ProfileWebMvcTest {
         new CompleteOnboardingResult.Completed(
             new CompleteOnboardingResponse(profile, SAMPLE_TIME));
 
-    var result =
-        restTestClient
-            .post()
-            .uri("/api/v1/users/me:completeOnboarding")
-            .header(HttpHeaders.ORIGIN, "http://localhost:8080")
-            .header("Sec-Fetch-Site", "same-origin")
-            .header(HttpHeaders.COOKIE, "tayt_session=tok-2")
-            .contentType(MediaType.APPLICATION_JSON)
-            .body(
-                "{\"profile\":{\"displayName\":\"Rowan Vale\",\"pronouns\":\"xe/xem/xyr\","
-                    + "\"background\":\"Blackbox.\\r\\nHappy to NPC.\"}}")
-            .exchange()
-            .expectBody()
-            .returnResult();
+    var response =
+        performPost(
+            "/api/v1/users/me:completeOnboarding",
+            "{\"profile\":{\"displayName\":\"Rowan Vale\",\"pronouns\":\"xe/xem/xyr\","
+                + "\"background\":\"Blackbox.\\r\\nHappy to NPC.\"}}");
 
-    assertOpenApi("POST", "/api/v1/users/me:completeOnboarding", 200, result);
+    assertOpenApi("POST", "/api/v1/users/me:completeOnboarding", 200, response);
+    assertThat(profileService.lastPrincipal)
+        .isEqualTo(TestApiSecurityConfiguration.SAMPLE_PRINCIPAL);
     assertThat(profileService.lastMutation)
         .isEqualTo(
             new ProfileMutation(
@@ -285,71 +244,67 @@ final class ProfileWebMvcTest {
   }
 
   @Test
-  void completeOnboarding_mismatchedOrigin_returnsOpenApiValid403WithoutInvokingService() {
-    var result =
-        restTestClient
-            .post()
-            .uri("/api/v1/users/me:completeOnboarding")
-            .header(HttpHeaders.ORIGIN, "https://evil.example")
-            .header("Sec-Fetch-Site", "same-origin")
-            .contentType(MediaType.APPLICATION_JSON)
-            .body("{\"profile\":{\"displayName\":\"Rowan\"}}")
-            .exchange()
-            .expectBody()
-            .returnResult();
+  void completeOnboarding_validationErrorsAndOutcomes_returnOpenApiValidResponses()
+      throws Exception {
+    assertOpenApi(
+        "POST",
+        "/api/v1/users/me:completeOnboarding",
+        400,
+        performPost("/api/v1/users/me:completeOnboarding", "{\"profile\":{}}"));
 
-    assertOpenApi("POST", "/api/v1/users/me:completeOnboarding", 403, result);
-    assertThat(profileService.lastMutation).isNull();
-  }
-
-  @Test
-  void completeOnboarding_missingDisplayName_returnsOpenApiValid400() {
-    var result = postJson("/api/v1/users/me:completeOnboarding", "{\"profile\":{}}");
-
-    assertOpenApi("POST", "/api/v1/users/me:completeOnboarding", 400, result);
-  }
-
-  @Test
-  void completeOnboarding_serviceBadRequest_returnsOpenApiValid400() {
     profileService.onboardingResult = new CompleteOnboardingResult.BadRequest("Invalid state.");
+    assertOpenApi(
+        "POST",
+        "/api/v1/users/me:completeOnboarding",
+        400,
+        performPost(
+            "/api/v1/users/me:completeOnboarding", "{\"profile\":{\"displayName\":\"R\"}}"));
 
-    var result =
-        postJson("/api/v1/users/me:completeOnboarding", "{\"profile\":{\"displayName\":\"R\"}}");
-
-    assertOpenApi("POST", "/api/v1/users/me:completeOnboarding", 400, result);
-  }
-
-  @Test
-  void completeOnboarding_staleCookie_returnsOpenApiValid401AndClearsSessionCookie() {
     profileService.onboardingResult = new CompleteOnboardingResult.Unauthorized("Stale.", true);
+    var r401 =
+        performPost("/api/v1/users/me:completeOnboarding", "{\"profile\":{\"displayName\":\"R\"}}");
+    assertOpenApi("POST", "/api/v1/users/me:completeOnboarding", 401, r401);
+    assertThat(r401.getHeader(HttpHeaders.SET_COOKIE)).contains("tayt_session=", "Max-Age=0");
 
-    var result =
-        postJson("/api/v1/users/me:completeOnboarding", "{\"profile\":{\"displayName\":\"R\"}}");
-
-    assertOpenApi("POST", "/api/v1/users/me:completeOnboarding", 401, result);
-    assertThat(result.getResponseHeaders().getFirst(HttpHeaders.SET_COOKIE))
-        .contains("tayt_session=", "Max-Age=0");
-  }
-
-  @Test
-  void completeOnboarding_otherUserUuid_returnsOpenApiValid403() {
     var uuidPath = "/api/v1/users/" + PUBLIC_USER_ID.value() + ":completeOnboarding";
     profileService.onboardingResult = new CompleteOnboardingResult.Forbidden("Other user.");
+    assertOpenApi(
+        "POST", uuidPath, 403, performPost(uuidPath, "{\"profile\":{\"displayName\":\"R\"}}"));
 
-    var result = postJson(uuidPath, "{\"profile\":{\"displayName\":\"R\"}}");
-
-    assertOpenApi("POST", uuidPath, 403, result);
+    profileService.throwOnOnboarding = new InvocationRejectedException("busy", profileService);
+    var r503 =
+        performPost("/api/v1/users/me:completeOnboarding", "{\"profile\":{\"displayName\":\"R\"}}");
+    assertOpenApi("POST", "/api/v1/users/me:completeOnboarding", 503, r503);
+    assertThat(r503.getHeader(HttpHeaders.RETRY_AFTER)).isEqualTo("1");
   }
 
-  @Test
-  void completeOnboarding_invocationRejected_returnsOpenApiValid503WithRetryAfter() {
-    profileService.throwOnOnboarding = new InvocationRejectedException("busy", profileService);
+  private MockHttpServletResponse performGet(String uri) throws Exception {
+    return mockMvc
+        .perform(get(uri).with(authentication(TestApiSecurityConfiguration.sampleAuthentication())))
+        .andReturn()
+        .getResponse();
+  }
 
-    var result =
-        postJson("/api/v1/users/me:completeOnboarding", "{\"profile\":{\"displayName\":\"R\"}}");
+  private MockHttpServletResponse performPatch(String uri, String body) throws Exception {
+    return mockMvc
+        .perform(
+            patch(uri)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body)
+                .with(authentication(TestApiSecurityConfiguration.sampleAuthentication())))
+        .andReturn()
+        .getResponse();
+  }
 
-    assertOpenApi("POST", "/api/v1/users/me:completeOnboarding", 503, result);
-    assertThat(result.getResponseHeaders().getFirst(HttpHeaders.RETRY_AFTER)).isEqualTo("1");
+  private MockHttpServletResponse performPost(String uri, String body) throws Exception {
+    return mockMvc
+        .perform(
+            post(uri)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body)
+                .with(authentication(TestApiSecurityConfiguration.sampleAuthentication())))
+        .andReturn()
+        .getResponse();
   }
 
   private static ProfileResponse sampleProfile() {
@@ -361,47 +316,26 @@ final class ProfileWebMvcTest {
         SAMPLE_TIME);
   }
 
-  private EntityExchangeResult<byte[]> patchJson(String uri, String body) {
-    return restTestClient
-        .patch()
-        .uri(uri)
-        .contentType(MediaType.APPLICATION_JSON)
-        .body(body)
-        .exchange()
-        .expectBody()
-        .returnResult();
-  }
-
-  private EntityExchangeResult<byte[]> postJson(String uri, String body) {
-    return restTestClient
-        .post()
-        .uri(uri)
-        .contentType(MediaType.APPLICATION_JSON)
-        .body(body)
-        .exchange()
-        .expectBody()
-        .returnResult();
-  }
-
   private void assertOpenApi(
-      String method, String path, int expectedStatus, EntityExchangeResult<byte[]> result) {
-    assertThat(result.getStatus().value()).isEqualTo(expectedStatus);
-    var mediaType = result.getResponseHeaders().getContentType();
+      String method, String path, int expectedStatus, MockHttpServletResponse response)
+      throws Exception {
+    assertThat(response.getStatus()).isEqualTo(expectedStatus);
+    ImmutableMap<String, ImmutableList<String>> headerMap =
+        response.getHeaderNames().stream()
+            .collect(
+                toImmutableMap(
+                    name -> name, name -> ImmutableList.copyOf(response.getHeaders(name))));
     contractValidator.assertValidResponse(
         method,
         path,
         expectedStatus,
-        mediaType == null ? null : mediaType.toString(),
-        readUtf8(result.getResponseBodyContent()),
-        OpenApiContractValidator.headerMap(result.getResponseHeaders().headerSet()));
-  }
-
-  private static String readUtf8(byte @Nullable [] bytes) {
-    return bytes == null ? "" : new String(bytes, StandardCharsets.UTF_8);
+        response.getContentType(),
+        response.getContentAsString(StandardCharsets.UTF_8),
+        headerMap);
   }
 
   @Configuration(proxyBeanMethods = false)
-  @Import(ApiModuleConfiguration.class)
+  @Import({ApiModuleConfiguration.class, TestApiSecurityConfiguration.class})
   static final class SliceConfiguration {
     @Bean
     DefaultHealthContributorRegistry healthContributorRegistry() {
@@ -414,7 +348,7 @@ final class ProfileWebMvcTest {
     }
 
     @Bean
-    AuthService authService() {
+    AuthSessionService authSessionService() {
       return TestProfileStubs.unauthenticatedAuthService();
     }
 
@@ -425,12 +359,12 @@ final class ProfileWebMvcTest {
 
     @Bean
     PronounPresetService pronounPresetService() {
-      return TestProfileStubs.unauthorizedPronounPresetService();
+      return TestProfileStubs.emptyPronounPresetService();
     }
   }
 
   static final class ConfigurableProfileService implements ProfileService {
-    private @Nullable String lastToken;
+    private @Nullable TaytAuthenticatedPrincipal lastPrincipal;
     private @Nullable UserResourceTarget lastTarget;
     private @Nullable ProfileMutation lastMutation;
     private ProfileResult fetchResult = new ProfileResult.Unauthorized("No auth.", false);
@@ -442,7 +376,7 @@ final class ProfileWebMvcTest {
     private @Nullable RuntimeException throwOnOnboarding;
 
     void reset() {
-      lastToken = null;
+      lastPrincipal = null;
       lastTarget = null;
       lastMutation = null;
       fetchResult = new ProfileResult.Unauthorized("No auth.", false);
@@ -454,8 +388,9 @@ final class ProfileWebMvcTest {
     }
 
     @Override
-    public ProfileResult fetchProfile(@Nullable String rawSessionToken, UserResourceTarget target) {
-      lastToken = rawSessionToken;
+    public ProfileResult fetchProfile(
+        TaytAuthenticatedPrincipal principal, UserResourceTarget target) {
+      lastPrincipal = principal;
       lastTarget = target;
       if (throwOnFetch != null) {
         throw throwOnFetch;
@@ -465,8 +400,8 @@ final class ProfileWebMvcTest {
 
     @Override
     public ProfileResult updateProfile(
-        @Nullable String rawSessionToken, UserResourceTarget target, ProfileMutation mutation) {
-      lastToken = rawSessionToken;
+        TaytAuthenticatedPrincipal principal, UserResourceTarget target, ProfileMutation mutation) {
+      lastPrincipal = principal;
       lastTarget = target;
       lastMutation = mutation;
       if (throwOnUpdate != null) {
@@ -477,8 +412,8 @@ final class ProfileWebMvcTest {
 
     @Override
     public CompleteOnboardingResult completeOnboarding(
-        @Nullable String rawSessionToken, UserResourceTarget target, ProfileMutation mutation) {
-      lastToken = rawSessionToken;
+        TaytAuthenticatedPrincipal principal, UserResourceTarget target, ProfileMutation mutation) {
+      lastPrincipal = principal;
       lastTarget = target;
       lastMutation = mutation;
       if (throwOnOnboarding != null) {

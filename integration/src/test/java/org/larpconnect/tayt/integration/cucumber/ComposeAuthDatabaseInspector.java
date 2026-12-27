@@ -30,6 +30,7 @@ final class ComposeAuthDatabaseInspector {
           "tayt_admin.oauth_identities",
           "tayt_admin.oauth_authorization_requests",
           "tayt_admin.user_sessions",
+          "tayt_admin.user_session_factors",
           "tayt_admin.user_onboarding_completions",
           "tayt_admin.pronoun_presets");
   private static final ImmutableList<String> ADMIN_TABLES =
@@ -37,7 +38,8 @@ final class ComposeAuthDatabaseInspector {
           "tayt_admin.oauth_providers",
           "tayt_admin.oauth_identities",
           "tayt_admin.oauth_authorization_requests",
-          "tayt_admin.user_sessions");
+          "tayt_admin.user_sessions",
+          "tayt_admin.user_session_factors");
   private static final String SET_MISMATCHED_GOOGLE_ISSUER_SQL =
       "UPDATE tayt_admin.oauth_providers SET issuer_uri = '"
           + MISMATCHED_ISSUER_URI
@@ -160,6 +162,22 @@ final class ComposeAuthDatabaseInspector {
             + digestHex
             + "', 'hex');";
     return Integer.parseInt(queryAsAdmin(fixture, sql));
+  }
+
+  static ImmutableList<String> findSessionFactorsForRawToken(
+      ServingStackFixture fixture, String rawSessionToken) {
+    var digestHex = HexFormat.of().formatHex(TokenDigests.sha256(rawSessionToken));
+    var sql =
+        "SELECT coalesce(string_agg(factor, ',' ORDER BY factor), '') "
+            + "FROM tayt_admin.user_session_factors "
+            + "WHERE token_hash = decode('"
+            + digestHex
+            + "', 'hex') AND issued_at IS NOT NULL;";
+    var raw = queryAsAdmin(fixture, sql);
+    if (raw.isBlank()) {
+      return ImmutableList.of();
+    }
+    return ImmutableList.copyOf(Splitter.on(',').omitEmptyStrings().trimResults().split(raw));
   }
 
   static int countTableRowsAsAdmin(ServingStackFixture fixture, String qualifiedTable) {

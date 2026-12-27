@@ -1,5 +1,6 @@
 package org.larpconnect.tayt.database.auth;
 
+import com.google.common.collect.ImmutableList;
 import java.time.Instant;
 import java.util.Optional;
 import org.larpconnect.tayt.common.id.EntityId;
@@ -131,6 +132,20 @@ final class DefaultAdminAuthRepository implements AdminAuthRepository {
   }
 
   @Override
+  public void createSession(
+      byte[] tokenHash,
+      UserId userId,
+      Instant createdAt,
+      Instant expiresAt,
+      ImmutableList<SessionFactorGrant> factors) {
+    var validatedHash = AuthDatabaseSupport.requireSha256Hash("tokenHash", tokenHash);
+    AuthDatabaseSupport.requireExpiryAfterCreated(createdAt, expiresAt);
+    AuthDatabaseSupport.requireUniqueFactors(factors);
+    adminTransactionRunner.executeWithoutResult(
+        () -> insertSessionAndFactors(validatedHash, userId, createdAt, expiresAt, factors));
+  }
+
+  @Override
   public Optional<OnboardingCompletionRecord> completeOnboarding(
       UserId userId, ProfileUpdateCommand command, Instant now) {
     return adminTransactionRunner.execute(
@@ -154,7 +169,7 @@ final class DefaultAdminAuthRepository implements AdminAuthRepository {
   @Override
   public Optional<UserSessionRecord> findActiveSession(byte[] tokenHash, Instant now) {
     var validatedHash = AuthDatabaseSupport.requireSha256Hash("tokenHash", tokenHash);
-    return adminTransactionRunner.execute(() -> queries.findActiveSession(validatedHash, now));
+    return adminTransactionRunner.execute(() -> findActiveSessionInTransaction(validatedHash, now));
   }
 
   @Override
@@ -200,10 +215,10 @@ final class DefaultAdminAuthRepository implements AdminAuthRepository {
 
   private OidcProvisionOutcome provisionAndCreateSessionInTransaction(
       OidcProvisionRequest request) {
-    var existingIdentity = queries.findIdentityUserId(request.providerId(), request.subject());
+    var existingIdentity = queries.findIdentityIds(request.providerId(), request.subject());
     return AuthDatabaseSupport.routeIdentityLookup(
         existingIdentity,
-        userId -> insertSessionAndReturn(userId, request),
+        identity -> insertSessionAndReturn(identity, request),
         () -> provisionNewIdentityIfEmailAvailable(request));
   }
 
@@ -214,18 +229,33 @@ final class DefaultAdminAuthRepository implements AdminAuthRepository {
   }
 
   private OidcProvisionOutcome createUserAndSession(OidcProvisionRequest request) {
-    var userId = createNewUserWithIdentity(request);
-    return insertSessionAndReturn(userId, request);
+    var identity = createNewUserWithIdentity(request);
+    return insertSessionAndReturn(identity, request);
   }
 
   private OidcProvisionOutcome.Provisioned insertSessionAndReturn(
-      UserId userId, OidcProvisionRequest request) {
-    queries.insertUserSession(
-        request.sessionTokenHashBytes(), userId, request.createdAt(), request.sessionExpiresAt());
-    return new OidcProvisionOutcome.Provisioned(userId);
+      AuthDatabaseSupport.UserIdentityIds identity, OidcProvisionRequest request) {
+    insertSessionAndFactors(
+        request.sessionTokenHashBytes(),
+        identity.userId(),
+        request.createdAt(),
+        request.sessionExpiresAt(),
+        request.factors());
+    return new OidcProvisionOutcome.Provisioned(identity.userId(), identity.publicUserId());
   }
 
-  private UserId createNewUserWithIdentity(OidcProvisionRequest request) {
+  private void insertSessionAndFactors(
+      byte[] tokenHash,
+      UserId userId,
+      Instant createdAt,
+      Instant expiresAt,
+      ImmutableList<SessionFactorGrant> factors) {
+    queries.insertUserSession(tokenHash, userId, createdAt, expiresAt);
+    queries.insertUserSessionFactors(tokenHash, factors);
+  }
+
+  private AuthDatabaseSupport.UserIdentityIds createNewUserWithIdentity(
+      OidcProvisionRequest request) {
     var userId = uuidGenerator.nextUserId();
     var publicUserId = uuidGenerator.nextPublicUserId();
     var emailId = uuidGenerator.nextEntityId();
@@ -238,7 +268,13 @@ final class DefaultAdminAuthRepository implements AdminAuthRepository {
     queries.insertUserPrimaryEmail(userId, emailId);
     queries.insertOauthIdentity(
         identityId, userId, request.providerId(), request.subject(), createdAt);
-    return userId;
+    return new AuthDatabaseSupport.UserIdentityIds(userId, publicUserId);
+  }
+
+  private Optional<UserSessionRecord> findActiveSessionInTransaction(
+      byte[] tokenHash, Instant now) {
+    var rows = queries.findActiveSessionRows(tokenHash, now);
+    return AuthDatabaseSupport.assembleActiveSession(rows);
   }
 
   private Optional<OnboardingCompletionRecord> completeOnboardingInTransaction(

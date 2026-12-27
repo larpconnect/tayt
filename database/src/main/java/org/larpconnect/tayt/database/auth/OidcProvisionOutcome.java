@@ -1,6 +1,7 @@
 package org.larpconnect.tayt.database.auth;
 
 import com.google.errorprone.annotations.Immutable;
+import org.larpconnect.tayt.common.id.PublicUserId;
 import org.larpconnect.tayt.common.id.UserId;
 
 /** Sealed outcome of atomic OIDC user resolution/provisioning and session creation (TX 2). */
@@ -12,9 +13,10 @@ public sealed interface OidcProvisionOutcome
    * Existing identity was resolved or a new User was created along with a fresh browser session.
    *
    * @param userId internal UUIDv7 identifier of the authenticated User
+   * @param publicUserId external UUIDv4 identifier of the authenticated User
    */
   @Immutable
-  record Provisioned(UserId userId) implements OidcProvisionOutcome {}
+  record Provisioned(UserId userId, PublicUserId publicUserId) implements OidcProvisionOutcome {}
 
   /**
    * Unseen {@code (provider_id, subject)} presented an email already registered in {@code

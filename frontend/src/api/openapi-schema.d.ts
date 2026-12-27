@@ -256,7 +256,10 @@ export interface components {
     TraceId: string;
   };
   responses: never;
-  parameters: never;
+  parameters: {
+    /** @description SPA CSRF double-submit token matching the non-HttpOnly XSRF-TOKEN cookie issued by Spring Security csrf.spa(). */
+    XXsrfToken: string;
+  };
   requestBodies: never;
   headers: {
     /** @description Prevents browser and intermediary caching of /healthz, /api/auth/*, and /api/v1/* API responses. */
@@ -341,7 +344,7 @@ export interface operations {
           "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
           "Permissions-Policy": components["headers"]["PermissionsPolicy"];
           "X-Trace-Id": components["headers"]["XTraceId"];
-          /** @description Optional expired HttpOnly SameSite=Lax session cookie header (tayt_session, prefixed with __Host- and marked Secure when publicBaseUrl uses https://; Path=/; Max-Age=0) emitted when clearing a stale or revoked cookie. */
+          /** @description Optional non-HttpOnly SameSite=Lax SPA CSRF cookie (XSRF-TOKEN; Path=/; marked Secure when publicBaseUrl uses https://) and optional expired HttpOnly SameSite=Lax session cookie header (tayt_session, prefixed with __Host- and marked Secure when publicBaseUrl uses https://; Path=/; Max-Age=0) emitted when clearing a stale or revoked cookie. */
           "Set-Cookie"?: string;
           [name: string]: unknown;
         };
@@ -358,6 +361,23 @@ export interface operations {
           "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
           "Permissions-Policy": components["headers"]["PermissionsPolicy"];
           "X-Trace-Id": components["headers"]["XTraceId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+      /** @description Session verification is temporarily throttled or unavailable. */
+      503: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          /** @description Optional retry delay hint in seconds (or HTTP-date) before retrying a temporarily throttled request. */
+          "Retry-After"?: string;
           [name: string]: unknown;
         };
         content: {
@@ -455,7 +475,7 @@ export interface operations {
           "X-Trace-Id": components["headers"]["XTraceId"];
           /** @description Application root redirect target (/). */
           Location: "/";
-          /** @description HttpOnly SameSite=Lax session cookie (tayt_session, prefixed with __Host- and marked Secure when publicBaseUrl uses https://; Path=/) containing the opaque session token and expired login correlation cookie (tayt_oauth_state, prefixed with __Secure- and marked Secure when publicBaseUrl uses https://; Path=/api/auth/callback/google; Max-Age=0). */
+          /** @description HttpOnly SameSite=Lax session cookie (tayt_session, prefixed with __Host- and marked Secure when publicBaseUrl uses https://; Path=/) containing the opaque session token, expired login correlation cookie (tayt_oauth_state, prefixed with __Secure- and marked Secure when publicBaseUrl uses https://; Path=/api/auth/callback/google; Max-Age=0), and optional cleared/rotated SPA CSRF cookie (XSRF-TOKEN). */
           "Set-Cookie": string;
           [name: string]: unknown;
         };
@@ -540,6 +560,8 @@ export interface operations {
           "X-Trace-Id": components["headers"]["XTraceId"];
           /** @description Optional expired HttpOnly SameSite=Lax login correlation cookie (tayt_oauth_state, prefixed with __Secure- and marked Secure when publicBaseUrl uses https://; Path=/api/auth/callback/google; Max-Age=0) emitted only when the initiating handshake was consumed. */
           "Set-Cookie"?: string;
+          /** @description Optional retry delay hint in seconds (or HTTP-date) before retrying a temporarily throttled request. */
+          "Retry-After"?: string;
           [name: string]: unknown;
         };
         content: {
@@ -551,7 +573,10 @@ export interface operations {
   logoutSession: {
     parameters: {
       query?: never;
-      header?: never;
+      header: {
+        /** @description SPA CSRF double-submit token matching the non-HttpOnly XSRF-TOKEN cookie issued by Spring Security csrf.spa(). */
+        "X-XSRF-TOKEN": components["parameters"]["XXsrfToken"];
+      };
       path?: never;
       cookie?: never;
     };
@@ -566,13 +591,13 @@ export interface operations {
           "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
           "Permissions-Policy": components["headers"]["PermissionsPolicy"];
           "X-Trace-Id": components["headers"]["XTraceId"];
-          /** @description Expired HttpOnly SameSite=Lax session cookie (tayt_session, prefixed with __Host- and marked Secure when publicBaseUrl uses https://; Path=/; Max-Age=0). */
+          /** @description Expired HttpOnly SameSite=Lax session cookie (tayt_session, prefixed with __Host- and marked Secure when publicBaseUrl uses https://; Path=/; Max-Age=0) and cleared/rotated SPA CSRF cookie (XSRF-TOKEN). */
           "Set-Cookie": string;
           [name: string]: unknown;
         };
         content?: never;
       };
-      /** @description Cross-site, non-same-origin, or duplicate-header request rejected by Origin or Sec-Fetch-Site protection. */
+      /** @description Missing or invalid SPA CSRF token (XSRF-TOKEN / X-XSRF-TOKEN), or cross-site, non-same-origin, or duplicate-header request rejected by CSRF or Origin / Sec-Fetch-Site protection. */
       403: {
         headers: {
           "Cache-Control": components["headers"]["CacheControlNoStore"];
@@ -602,6 +627,23 @@ export interface operations {
           "application/problem+json": components["schemas"]["ProblemDetail"];
         };
       };
+      /** @description Session revocation is temporarily throttled or unavailable. */
+      503: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          /** @description Optional retry delay hint in seconds (or HTTP-date) before retrying a temporarily throttled request. */
+          "Retry-After"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
     };
   };
   getProfile: {
@@ -625,6 +667,8 @@ export interface operations {
           "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
           "Permissions-Policy": components["headers"]["PermissionsPolicy"];
           "X-Trace-Id": components["headers"]["XTraceId"];
+          /** @description Optional non-HttpOnly SameSite=Lax SPA CSRF cookie (XSRF-TOKEN; Path=/; marked Secure when publicBaseUrl uses https://) emitted when issuing or rotating the SPA CSRF token. */
+          "Set-Cookie"?: string;
           [name: string]: unknown;
         };
         content: {
@@ -655,7 +699,7 @@ export interface operations {
           "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
           "Permissions-Policy": components["headers"]["PermissionsPolicy"];
           "X-Trace-Id": components["headers"]["XTraceId"];
-          /** @description Optional expired HttpOnly SameSite=Lax session cookie header (tayt_session, prefixed with __Host- and marked Secure when publicBaseUrl uses https://; Path=/; Max-Age=0) emitted when clearing a stale or revoked cookie. */
+          /** @description Optional non-HttpOnly SameSite=Lax SPA CSRF cookie (XSRF-TOKEN; Path=/; marked Secure when publicBaseUrl uses https://) and optional expired HttpOnly SameSite=Lax session cookie header (tayt_session, prefixed with __Host- and marked Secure when publicBaseUrl uses https://; Path=/; Max-Age=0) emitted when clearing a stale or revoked cookie. */
           "Set-Cookie"?: string;
           [name: string]: unknown;
         };
@@ -718,7 +762,10 @@ export interface operations {
         /** @description Optional comma-separated AIP-161 camelCase field paths to update (displayName, pronouns, background, or *). When omitted, populated non-empty fields in the request body are updated; when empty, the request is a no-op; listing an optional field with an omitted or blank value clears it. */
         updateMask?: string;
       };
-      header?: never;
+      header: {
+        /** @description SPA CSRF double-submit token matching the non-HttpOnly XSRF-TOKEN cookie issued by Spring Security csrf.spa(). */
+        "X-XSRF-TOKEN": components["parameters"]["XXsrfToken"];
+      };
       path: {
         /** @description Target User resource identifier: either the programmatic alias 'me' or the authenticated User's external RFC 9562 UUIDv4 public_id. */
         user: string;
@@ -779,7 +826,7 @@ export interface operations {
           "application/problem+json": components["schemas"]["ProblemDetail"];
         };
       };
-      /** @description Cross-site, non-same-origin, or duplicate-header request rejected by Origin or Sec-Fetch-Site protection, or caller attempted to update another User's Profile. */
+      /** @description Missing or invalid SPA CSRF token (XSRF-TOKEN / X-XSRF-TOKEN), cross-site / non-same-origin / duplicate-header request rejected by CSRF or Origin / Sec-Fetch-Site protection, or caller attempted to update another User's Profile. */
       403: {
         headers: {
           "Cache-Control": components["headers"]["CacheControlNoStore"];
@@ -861,7 +908,10 @@ export interface operations {
   completeOnboarding: {
     parameters: {
       query?: never;
-      header?: never;
+      header: {
+        /** @description SPA CSRF double-submit token matching the non-HttpOnly XSRF-TOKEN cookie issued by Spring Security csrf.spa(). */
+        "X-XSRF-TOKEN": components["parameters"]["XXsrfToken"];
+      };
       path: {
         /** @description Target User resource identifier: either the programmatic alias 'me' or the authenticated User's external RFC 9562 UUIDv4 public_id. */
         user: string;
@@ -922,7 +972,7 @@ export interface operations {
           "application/problem+json": components["schemas"]["ProblemDetail"];
         };
       };
-      /** @description Cross-site, non-same-origin, or duplicate-header request rejected by Origin or Sec-Fetch-Site protection, or caller attempted to complete onboarding for another User. */
+      /** @description Missing or invalid SPA CSRF token (XSRF-TOKEN / X-XSRF-TOKEN), cross-site / non-same-origin / duplicate-header request rejected by CSRF or Origin / Sec-Fetch-Site protection, or caller attempted to complete onboarding for another User. */
       403: {
         headers: {
           "Cache-Control": components["headers"]["CacheControlNoStore"];
@@ -1024,6 +1074,8 @@ export interface operations {
           "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
           "Permissions-Policy": components["headers"]["PermissionsPolicy"];
           "X-Trace-Id": components["headers"]["XTraceId"];
+          /** @description Optional non-HttpOnly SameSite=Lax SPA CSRF cookie (XSRF-TOKEN; Path=/; marked Secure when publicBaseUrl uses https://) emitted when issuing or rotating the SPA CSRF token. */
+          "Set-Cookie"?: string;
           [name: string]: unknown;
         };
         content: {
@@ -1054,7 +1106,7 @@ export interface operations {
           "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
           "Permissions-Policy": components["headers"]["PermissionsPolicy"];
           "X-Trace-Id": components["headers"]["XTraceId"];
-          /** @description Optional expired HttpOnly SameSite=Lax session cookie header (tayt_session, prefixed with __Host- and marked Secure when publicBaseUrl uses https://; Path=/; Max-Age=0) emitted when clearing a stale or revoked cookie. */
+          /** @description Optional non-HttpOnly SameSite=Lax SPA CSRF cookie (XSRF-TOKEN; Path=/; marked Secure when publicBaseUrl uses https://) and optional expired HttpOnly SameSite=Lax session cookie header (tayt_session, prefixed with __Host- and marked Secure when publicBaseUrl uses https://; Path=/; Max-Age=0) emitted when clearing a stale or revoked cookie. */
           "Set-Cookie"?: string;
           [name: string]: unknown;
         };
@@ -1117,6 +1169,8 @@ export interface operations {
           "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
           "Permissions-Policy": components["headers"]["PermissionsPolicy"];
           "X-Trace-Id": components["headers"]["XTraceId"];
+          /** @description Optional non-HttpOnly SameSite=Lax SPA CSRF cookie (XSRF-TOKEN; Path=/; marked Secure when publicBaseUrl uses https://) emitted when issuing or rotating the SPA CSRF token. */
+          "Set-Cookie"?: string;
           [name: string]: unknown;
         };
         content: {
@@ -1147,7 +1201,7 @@ export interface operations {
           "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
           "Permissions-Policy": components["headers"]["PermissionsPolicy"];
           "X-Trace-Id": components["headers"]["XTraceId"];
-          /** @description Optional expired HttpOnly SameSite=Lax session cookie header (tayt_session, prefixed with __Host- and marked Secure when publicBaseUrl uses https://; Path=/; Max-Age=0) emitted when clearing a stale or revoked cookie. */
+          /** @description Optional non-HttpOnly SameSite=Lax SPA CSRF cookie (XSRF-TOKEN; Path=/; marked Secure when publicBaseUrl uses https://) and optional expired HttpOnly SameSite=Lax session cookie header (tayt_session, prefixed with __Host- and marked Secure when publicBaseUrl uses https://; Path=/; Max-Age=0) emitted when clearing a stale or revoked cookie. */
           "Set-Cookie"?: string;
           [name: string]: unknown;
         };

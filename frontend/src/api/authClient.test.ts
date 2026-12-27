@@ -253,24 +253,34 @@ describe("fetchAuthSession", () => {
 });
 
 describe("logoutSession", () => {
-  it("posts to /api/auth/logout with same-origin credentials and succeeds on HTTP 204", async () => {
+  it("posts to /api/auth/logout with same-origin credentials and echoes XSRF-TOKEN in X-XSRF-TOKEN", async () => {
     const controller = new AbortController();
     const fetchMock = vi.fn<typeof fetch>(async () => new Response(null, { status: 204 }));
+    const cookieSpy = vi
+      .spyOn(document, "cookie", "get")
+      .mockReturnValue("XSRF-TOKEN=csrf-logout-token%2B1");
 
-    const result = await logoutSession(fetchMock, controller.signal);
+    try {
+      const result = await logoutSession(fetchMock, controller.signal);
 
-    expect(fetchMock).toHaveBeenCalledWith("/api/auth/logout", {
-      method: "POST",
-      cache: "no-store",
-      credentials: "same-origin",
-      headers: { Accept: "application/json, application/problem+json" },
-      signal: controller.signal,
-    });
-    expect(result).toEqual({
-      ok: true,
-      httpStatus: 204,
-      errorDetail: null,
-    });
+      expect(fetchMock).toHaveBeenCalledWith("/api/auth/logout", {
+        method: "POST",
+        cache: "no-store",
+        credentials: "same-origin",
+        headers: {
+          Accept: "application/json, application/problem+json",
+          "X-XSRF-TOKEN": "csrf-logout-token+1",
+        },
+        signal: controller.signal,
+      });
+      expect(result).toEqual({
+        ok: true,
+        httpStatus: 204,
+        errorDetail: null,
+      });
+    } finally {
+      cookieSpy.mockRestore();
+    }
   });
 
   it("returns ProblemDetail error text on HTTP 403 rejection", async () => {

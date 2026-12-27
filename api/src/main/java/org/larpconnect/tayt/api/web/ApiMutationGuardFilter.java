@@ -1,19 +1,11 @@
 package org.larpconnect.tayt.api.web;
 
-import com.google.common.collect.ImmutableList;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
-import java.net.URI;
-import java.util.Enumeration;
-import java.util.Optional;
 import org.jspecify.annotations.Nullable;
-import org.larpconnect.tayt.api.auth.AuthController;
-import org.larpconnect.tayt.api.auth.AuthHttpSettings;
-import org.larpconnect.tayt.api.auth.AuthProblemResponse;
-import org.larpconnect.tayt.api.auth.SameOriginRequestValidator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.Ordered;
@@ -22,52 +14,45 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.InvalidMediaTypeException;
 import org.springframework.http.MediaType;
 import org.springframework.web.filter.OncePerRequestFilter;
-import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Servlet filter ordered immediately after {@link ApiSecurityHeadersFilter} and {@link
- * ApiTraceIdFilter} that enforces pre-body same-origin request validation on mutating {@code POST}
- * and {@code PATCH} endpoints ({@code /api/auth/logout} and {@code /api/v1/*}), requires {@code
- * application/json} media type on mutating {@code /api/v1/*} payloads, and bounds mutating {@code
- * /api/v1/*} request bodies to {@code 32_768} bytes before Spring MVC reads {@code RequestBody}
- * streams.
+ * Servlet filter ordered after Spring Security's {@code SecurityFilterChain} ({@code -100}) and
+ * before Spring MVC reads {@code @RequestBody} streams. Requires {@code application/json} media
+ * type ({@code 415}) and bounds request bodies to {@code 32_768} bytes ({@code 413}) on mutating
+ * {@code POST} and {@code PATCH} requests under {@code /api/v1/*}.
+ *
+ * <p>Same-origin ({@code Origin} / {@code Sec-Fetch-Site}) and SPA CSRF ({@code XSRF-TOKEN} /
+ * {@code X-XSRF-TOKEN}) enforcement occur earlier inside {@code :server}'s {@code
+ * SecurityFilterChain}.
  */
 public final class ApiMutationGuardFilter extends OncePerRequestFilter implements Ordered {
   /**
-   * Filter order executing after {@link ApiSecurityHeadersFilter#FILTER_ORDER} and {@link
-   * ApiTraceIdFilter#FILTER_ORDER}, and before Spring Boot's {@code OrderedFormContentFilter}.
+   * Filter order executing after {@link ApiSecurityHeadersFilter#FILTER_ORDER}, {@link
+   * ApiTraceIdFilter#FILTER_ORDER}, and Spring Security's filter chain ({@code -100}), and before
+   * {@code DispatcherServlet}.
    */
-  public static final int FILTER_ORDER = -19_980;
+  public static final int FILTER_ORDER = 0;
 
-  private static final String SEC_FETCH_SITE_HEADER = "Sec-Fetch-Site";
   private static final String V1_ROOT_PATH = "/api/v1";
   private static final String V1_PREFIX_PATH = "/api/v1/";
-  private static final String NO_STORE_CACHE_CONTROL = "no-store";
+  private static final String INVALID_PATH_DETAIL = "Invalid request path.";
   private static final String UNSUPPORTED_MEDIA_TYPE_DETAIL =
       "Request Content-Type must be application/json.";
-  private static final JsonMapper JSON_MAPPER = JsonMapper.builder().build();
 
   private final Logger guardLogger = LoggerFactory.getLogger(ApiMutationGuardFilter.class);
-  private final SameOriginRequestValidator originValidator;
   private final long maxBodyBytes;
 
-  private ApiMutationGuardFilter(SameOriginRequestValidator originValidator, long maxBodyBytes) {
-    this.originValidator = originValidator;
+  private ApiMutationGuardFilter(long maxBodyBytes) {
     this.maxBodyBytes = maxBodyBytes;
   }
 
-  /**
-   * Creates an {@link ApiMutationGuardFilter} bound to {@code settings} and the default {@code
-   * 32_768}-byte mutation payload limit.
-   */
-  public static ApiMutationGuardFilter create(AuthHttpSettings settings) {
-    var validator = SameOriginRequestValidator.create(settings);
-    return create(validator, ApiProblemSupport.MAX_MUTATION_BODY_BYTES);
+  /** Creates an {@link ApiMutationGuardFilter} with the default {@code 32_768}-byte limit. */
+  public static ApiMutationGuardFilter create() {
+    return create(ApiProblemSupport.MAX_MUTATION_BODY_BYTES);
   }
 
-  static ApiMutationGuardFilter create(
-      SameOriginRequestValidator originValidator, long maxBodyBytes) {
-    return new ApiMutationGuardFilter(originValidator, maxBodyBytes);
+  static ApiMutationGuardFilter create(long maxBodyBytes) {
+    return new ApiMutationGuardFilter(maxBodyBytes);
   }
 
   @Override
@@ -79,35 +64,23 @@ public final class ApiMutationGuardFilter extends OncePerRequestFilter implement
   protected void doFilterInternal(
       HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
       throws ServletException, IOException {
-    var scope = classifyRequest(request);
-    if (scope == MutationScope.SAME_ORIGIN_ONLY) {
-      guardSameOriginOnly(request, response, filterChain);
-    } else if (scope == MutationScope.SAME_ORIGIN_AND_BOUNDED_BODY) {
-      guardSameOriginAndBody(request, response, filterChain);
+    boolean guardRequired;
+    try {
+      guardRequired = requiresBoundedJsonBody(request);
+    } catch (InvalidRequestPathException ex) {
+      writeInvalidPathProblem(request, response);
+      return;
+    }
+    if (guardRequired) {
+      guardJsonBody(request, response, filterChain);
     } else {
       filterChain.doFilter(request, response);
     }
   }
 
-  private void guardSameOriginOnly(
+  private void guardJsonBody(
       HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
       throws ServletException, IOException {
-    var rejection = findSameOriginRejection(request);
-    if (rejection.isPresent()) {
-      writeForbiddenProblem(request, response, rejection.orElseThrow());
-      return;
-    }
-    filterChain.doFilter(request, response);
-  }
-
-  private void guardSameOriginAndBody(
-      HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
-      throws ServletException, IOException {
-    var rejection = findSameOriginRejection(request);
-    if (rejection.isPresent()) {
-      writeForbiddenProblem(request, response, rejection.orElseThrow());
-      return;
-    }
     if (isDeclaredContentTooLarge(request, maxBodyBytes)) {
       writePayloadTooLargeProblem(request, response);
       return;
@@ -142,17 +115,19 @@ public final class ApiMutationGuardFilter extends OncePerRequestFilter implement
     }
   }
 
-  private void writeForbiddenProblem(
-      HttpServletRequest request, HttpServletResponse response, String detail) throws IOException {
+  private void writeInvalidPathProblem(HttpServletRequest request, HttpServletResponse response)
+      throws IOException {
     var instance = ApiProblemSupport.resolveSafeInstance(request);
-    writeProblemResponse(response, HttpStatus.FORBIDDEN, detail, instance);
+    guardLogger.debug("event=api.request.client_error status=400 path={}", instance);
+    ApiProblemSupport.writeProblemResponse(
+        response, HttpStatus.BAD_REQUEST, INVALID_PATH_DETAIL, instance);
   }
 
   private void writeUnsupportedMediaTypeProblem(
       HttpServletRequest request, HttpServletResponse response) throws IOException {
     var instance = ApiProblemSupport.resolveSafeInstance(request);
     guardLogger.debug("event=api.request.client_error status=415 path={}", instance);
-    writeProblemResponse(
+    ApiProblemSupport.writeProblemResponse(
         response, HttpStatus.UNSUPPORTED_MEDIA_TYPE, UNSUPPORTED_MEDIA_TYPE_DETAIL, instance);
   }
 
@@ -160,48 +135,19 @@ public final class ApiMutationGuardFilter extends OncePerRequestFilter implement
       throws IOException {
     var instance = ApiProblemSupport.resolveSafeInstance(request);
     guardLogger.warn("event=api.request.rejected reason=payload_too_large path={}", instance);
-    writeProblemResponse(
+    ApiProblemSupport.writeProblemResponse(
         response,
         HttpStatus.CONTENT_TOO_LARGE,
         ApiProblemSupport.PAYLOAD_TOO_LARGE_DETAIL,
         instance);
   }
 
-  private Optional<String> findSameOriginRejection(HttpServletRequest request) {
-    var originHeaders = extractHeaderValues(request, HttpHeaders.ORIGIN);
-    var secFetchSiteHeaders = extractHeaderValues(request, SEC_FETCH_SITE_HEADER);
-    return originValidator.routeHeaders(
-        originHeaders, secFetchSiteHeaders, Optional::empty, Optional::of);
-  }
-
-  private static void writeProblemResponse(
-      HttpServletResponse response, HttpStatus status, String detail, URI instance)
-      throws IOException {
-    response.setStatus(status.value());
-    response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
-    response.setHeader(HttpHeaders.CACHE_CONTROL, NO_STORE_CACHE_CONTROL);
-    var payload =
-        new AuthProblemResponse(
-            ApiProblemSupport.ABOUT_BLANK_TYPE,
-            status.getReasonPhrase(),
-            status.value(),
-            detail,
-            instance);
-    JSON_MAPPER.writeValue(response.getOutputStream(), payload);
-  }
-
-  private static MutationScope classifyRequest(HttpServletRequest request) {
+  private static boolean requiresBoundedJsonBody(HttpServletRequest request) {
     if (!isMutatingMethod(request.getMethod())) {
-      return MutationScope.UNCONSTRAINED;
+      return false;
     }
     var normalizedPath = ApiProblemSupport.normalizeGuardPath(request);
-    if (AuthController.LOGOUT_PATH.equals(normalizedPath)) {
-      return MutationScope.SAME_ORIGIN_ONLY;
-    }
-    if (V1_ROOT_PATH.equals(normalizedPath) || normalizedPath.startsWith(V1_PREFIX_PATH)) {
-      return MutationScope.SAME_ORIGIN_AND_BOUNDED_BODY;
-    }
-    return MutationScope.UNCONSTRAINED;
+    return V1_ROOT_PATH.equals(normalizedPath) || normalizedPath.startsWith(V1_PREFIX_PATH);
   }
 
   private static boolean isMutatingMethod(@Nullable String method) {
@@ -209,7 +155,7 @@ public final class ApiMutationGuardFilter extends OncePerRequestFilter implement
   }
 
   private static boolean hasSingleJsonContentType(HttpServletRequest request) {
-    if (extractHeaderValues(request, HttpHeaders.CONTENT_TYPE).size() > 1) {
+    if (ApiProblemSupport.extractHeaderValues(request, HttpHeaders.CONTENT_TYPE).size() > 1) {
       return false;
     }
     var rawContentType = request.getContentType();
@@ -228,7 +174,8 @@ public final class ApiMutationGuardFilter extends OncePerRequestFilter implement
     if (request.getContentLengthLong() > maxBytes) {
       return true;
     }
-    for (var rawLength : extractHeaderValues(request, HttpHeaders.CONTENT_LENGTH)) {
+    for (var rawLength :
+        ApiProblemSupport.extractHeaderValues(request, HttpHeaders.CONTENT_LENGTH)) {
       if (parseDeclaredLength(rawLength) > maxBytes) {
         return true;
       }
@@ -256,27 +203,5 @@ public final class ApiMutationGuardFilter extends OncePerRequestFilter implement
       }
     }
     return true;
-  }
-
-  private static ImmutableList<String> extractHeaderValues(
-      HttpServletRequest request, String headerName) {
-    @Nullable Enumeration<String> values = request.getHeaders(headerName);
-    if (values == null || !values.hasMoreElements()) {
-      return ImmutableList.of();
-    }
-    var builder = ImmutableList.<String>builder();
-    while (values.hasMoreElements()) {
-      @Nullable String value = values.nextElement();
-      if (value != null) {
-        builder.add(value);
-      }
-    }
-    return builder.build();
-  }
-
-  private enum MutationScope {
-    UNCONSTRAINED,
-    SAME_ORIGIN_ONLY,
-    SAME_ORIGIN_AND_BOUNDED_BODY
   }
 }

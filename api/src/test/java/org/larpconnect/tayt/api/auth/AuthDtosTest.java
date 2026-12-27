@@ -4,18 +4,39 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.net.URI;
-import java.time.Duration;
 import org.junit.jupiter.api.Test;
 import org.larpconnect.tayt.common.id.PublicUserId;
+import org.larpconnect.tayt.common.id.UserId;
 import org.larpconnect.tayt.test.openapi.OpenApiContractValidator;
 import tools.jackson.databind.json.JsonMapper;
 
 final class AuthDtosTest {
+  private static final UserId SAMPLE_USER_ID = UserId.parse("01960b6a-7e20-7c10-8000-000000000010");
   private static final PublicUserId SAMPLE_PUBLIC_ID =
       PublicUserId.parse("f47ac10b-58cc-4372-a567-0e02b2c3d479");
   private static final JsonMapper jsonMapper = JsonMapper.builder().build();
   private static final OpenApiContractValidator contractValidator =
       OpenApiContractValidator.fromDefaultClasspath();
+
+  @Test
+  void taytAuthenticatedPrincipal_getName_returnsExternalUuidV4NeverInternalUserId() {
+    var principal = new TaytAuthenticatedPrincipal(SAMPLE_USER_ID, SAMPLE_PUBLIC_ID);
+
+    assertThat(principal.userId()).isEqualTo(SAMPLE_USER_ID);
+    assertThat(principal.publicId()).isEqualTo(SAMPLE_PUBLIC_ID);
+    assertThat(principal.getName())
+        .isEqualTo("f47ac10b-58cc-4372-a567-0e02b2c3d479")
+        .doesNotContain(SAMPLE_USER_ID.value().toString());
+  }
+
+  @Test
+  void authCeremonyRoutes_all_listsFilterOwnedOidcAndLogoutRoutes() {
+    assertThat(AuthCeremonyRoutes.ALL)
+        .containsExactlyInAnyOrder(
+            new AuthCeremonyRoutes.CeremonyRoute("GET", "/api/auth/login/google"),
+            new AuthCeremonyRoutes.CeremonyRoute("GET", "/api/auth/callback/google"),
+            new AuthCeremonyRoutes.CeremonyRoute("POST", "/api/auth/logout"));
+  }
 
   @Test
   void authenticatedUserResponse_validFields_serializesPublicUserIdAsUuidV4String() {
@@ -152,137 +173,6 @@ final class AuthDtosTest {
             () -> new AuthProblemResponse(type, "a".repeat(129), 400, "detail", instance))
         .isInstanceOf(IllegalArgumentException.class);
     assertThatThrownBy(() -> new AuthProblemResponse(type, "Bad\r\nTitle", 400, "detail", instance))
-        .isInstanceOf(IllegalArgumentException.class);
-  }
-
-  @Test
-  void loginStartResult_validRedirect_redactsBindingTokenAndQueryStringInToString() {
-    var redirect =
-        new LoginStartResult.Redirect(
-            URI.create("https://accounts.google.com/o/oauth2/v2/auth?state=secret&nonce=n1"),
-            "secret-binding-token",
-            Duration.ofMinutes(10));
-    var plainRedirect =
-        new LoginStartResult.Redirect(
-            URI.create("https://accounts.google.com/o/oauth2/v2/auth"),
-            "secret-binding-token",
-            Duration.ofMinutes(10));
-
-    assertThat(redirect.authorizationUri().getHost()).isEqualTo("accounts.google.com");
-    assertThat(redirect.browserBindingToken()).isEqualTo("secret-binding-token");
-    assertThat(redirect.browserBindingTtl()).isEqualTo(Duration.ofMinutes(10));
-    assertThat(redirect.toString())
-        .contains("https://accounts.google.com/o/oauth2/v2/auth?[REDACTED]")
-        .contains("browserBindingToken=[REDACTED]")
-        .contains("PT10M")
-        .doesNotContain("secret-binding-token")
-        .doesNotContain("state=secret")
-        .doesNotContain("nonce=n1");
-    assertThat(plainRedirect.toString())
-        .contains("https://accounts.google.com/o/oauth2/v2/auth,")
-        .doesNotContain("?[REDACTED]");
-  }
-
-  @Test
-  void loginStartResult_validation_enforcesHttpUriBindingTokenPositiveTtlAndNonBlankDetail() {
-    var httpRedirect =
-        new LoginStartResult.Redirect(
-            URI.create("http://oidc-stub:8080/authorize"),
-            "binding-token-1",
-            Duration.ofMinutes(5));
-    var unavailable = new LoginStartResult.Unavailable("Not configured");
-
-    assertThat(httpRedirect.authorizationUri().getHost()).isEqualTo("oidc-stub");
-    assertThat(unavailable.detail()).isEqualTo("Not configured");
-
-    assertThatThrownBy(() ->
-            new LoginStartResult.Redirect(
-                URI.create("/relative"), "binding-token", Duration.ofMinutes(5)))
-        .isInstanceOf(IllegalArgumentException.class);
-    assertThatThrownBy(() ->
-            new LoginStartResult.Redirect(
-                URI.create("ftp://accounts.google.com"), "binding-token", Duration.ofMinutes(5)))
-        .isInstanceOf(IllegalArgumentException.class);
-    assertThatThrownBy(() ->
-            new LoginStartResult.Redirect(
-                URI.create("https:///no-host"), "binding-token", Duration.ofMinutes(5)))
-        .isInstanceOf(IllegalArgumentException.class);
-    assertThatThrownBy(() ->
-            new LoginStartResult.Redirect(
-                URI.create("https://accounts.google.com/o/oauth2/v2/auth"),
-                "  ",
-                Duration.ofMinutes(5)))
-        .isInstanceOf(IllegalArgumentException.class);
-    assertThatThrownBy(() ->
-            new LoginStartResult.Redirect(
-                URI.create("https://accounts.google.com/o/oauth2/v2/auth"),
-                "binding-token",
-                Duration.ZERO))
-        .isInstanceOf(IllegalArgumentException.class);
-    assertThatThrownBy(() ->
-            new LoginStartResult.Redirect(
-                URI.create("https://accounts.google.com/o/oauth2/v2/auth"),
-                "binding-token",
-                Duration.ofSeconds(-1)))
-        .isInstanceOf(IllegalArgumentException.class);
-    assertThatThrownBy(() -> new LoginStartResult.Unavailable("   "))
-        .isInstanceOf(IllegalArgumentException.class);
-  }
-
-  @Test
-  void callbackResult_authenticatedValidation_enforcesTokenTtlBoundsAndRedaction() {
-    var authenticated =
-        new CallbackResult.Authenticated("opaque-token", AuthHttpSettings.MAX_SESSION_TTL);
-
-    assertThat(authenticated.rawSessionToken()).isEqualTo("opaque-token");
-    assertThat(authenticated.sessionTtl()).isEqualTo(AuthHttpSettings.MAX_SESSION_TTL);
-    assertThat(authenticated.toString())
-        .contains("[REDACTED]", "PT720H")
-        .doesNotContain("opaque-token");
-
-    assertThatThrownBy(() -> new CallbackResult.Authenticated(" ", Duration.ofHours(1)))
-        .isInstanceOf(IllegalArgumentException.class);
-    assertThatThrownBy(() -> new CallbackResult.Authenticated("tok", Duration.ZERO))
-        .isInstanceOf(IllegalArgumentException.class);
-    assertThatThrownBy(() -> new CallbackResult.Authenticated("tok", Duration.ofMillis(999)))
-        .isInstanceOf(IllegalArgumentException.class);
-    assertThatThrownBy(() -> new CallbackResult.Authenticated("tok", Duration.ofDays(31)))
-        .isInstanceOf(IllegalArgumentException.class);
-  }
-
-  @Test
-  void callbackResult_errorDetailValidation_enforcesNonBlankMaxLengthAndControlChars() {
-    var maxDetail = "d".repeat(AuthProblemResponse.MAX_DETAIL_LENGTH);
-    var tooLong = "d".repeat(AuthProblemResponse.MAX_DETAIL_LENGTH + 1);
-
-    assertThat(new CallbackResult.BadRequest(maxDetail, false).detail()).hasSize(1024);
-    assertThat(new CallbackResult.Unauthorized(maxDetail, true).detail()).hasSize(1024);
-    assertThat(new CallbackResult.Conflict(maxDetail, true).detail()).hasSize(1024);
-    assertThat(new CallbackResult.Unavailable(maxDetail, false).detail()).hasSize(1024);
-
-    assertThatThrownBy(() -> new CallbackResult.BadRequest(" ", false))
-        .isInstanceOf(IllegalArgumentException.class);
-    assertThatThrownBy(() -> new CallbackResult.BadRequest(tooLong, false))
-        .isInstanceOf(IllegalArgumentException.class);
-    assertThatThrownBy(() -> new CallbackResult.BadRequest("bad\ndetail", false))
-        .isInstanceOf(IllegalArgumentException.class);
-    assertThatThrownBy(() -> new CallbackResult.Unauthorized(" ", false))
-        .isInstanceOf(IllegalArgumentException.class);
-    assertThatThrownBy(() -> new CallbackResult.Unauthorized(tooLong, false))
-        .isInstanceOf(IllegalArgumentException.class);
-    assertThatThrownBy(() -> new CallbackResult.Unauthorized("bad\u007Fdetail", false))
-        .isInstanceOf(IllegalArgumentException.class);
-    assertThatThrownBy(() -> new CallbackResult.Conflict(" ", true))
-        .isInstanceOf(IllegalArgumentException.class);
-    assertThatThrownBy(() -> new CallbackResult.Conflict(tooLong, true))
-        .isInstanceOf(IllegalArgumentException.class);
-    assertThatThrownBy(() -> new CallbackResult.Conflict("bad\u0085detail", true))
-        .isInstanceOf(IllegalArgumentException.class);
-    assertThatThrownBy(() -> new CallbackResult.Unavailable(" ", false))
-        .isInstanceOf(IllegalArgumentException.class);
-    assertThatThrownBy(() -> new CallbackResult.Unavailable(tooLong, false))
-        .isInstanceOf(IllegalArgumentException.class);
-    assertThatThrownBy(() -> new CallbackResult.Unavailable("bad\rdetail", false))
         .isInstanceOf(IllegalArgumentException.class);
   }
 }

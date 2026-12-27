@@ -6,7 +6,6 @@ import com.google.common.collect.ImmutableList;
 import java.util.Optional;
 import java.util.function.Function;
 import java.util.function.Supplier;
-import org.jspecify.annotations.Nullable;
 import org.larpconnect.tayt.api.profile.CompleteOnboardingResponse;
 import org.larpconnect.tayt.api.profile.GetPronounPresetResult;
 import org.larpconnect.tayt.api.profile.ListPronounPresetsResponse;
@@ -35,15 +34,6 @@ final class ProfileFlowSupport {
   private static final String PRESET_NOT_FOUND_DETAIL = "Pronoun preset not found";
 
   private ProfileFlowSupport() {}
-
-  /** Routes a nullable raw session cookie token to missing/blank or present continuations. */
-  static <R> R routeSessionToken(
-      @Nullable String rawSessionToken, Supplier<R> onMissing, Function<String, R> onPresent) {
-    if (rawSessionToken == null || rawSessionToken.isBlank()) {
-      return onMissing.get();
-    }
-    return onPresent.apply(rawSessionToken);
-  }
 
   /** Routes an {@link Optional} to present or absent continuations. */
   static <V, R> R routeOptional(Optional<V> value, Function<V, R> onPresent, Supplier<R> onAbsent) {

@@ -141,6 +141,14 @@ Feature: Google OIDC browser authentication, 3NF-5NF identity persistence, and R
       Then the logout attempt fails with OpenAPI-valid status 403 problem details and leaves the active session intact
 
     @tier2
+    Scenario: Same-origin POST to logout enforces XSRF-TOKEN double-submit before revoking the session and cascading factors
+      Given the serving stack is running and ready behind the Front Door Proxy
+      And authentication state is clean and "Alice Vane" has signed in via OIDC with email "Alice.Vane@Example.org" and subject "google-sub-alice-001"
+      When a same-origin HTTP client posts to logout without X-XSRF-TOKEN and with a mismatched X-XSRF-TOKEN
+      Then both invalid CSRF logout attempts fail with OpenAPI-valid status 403 problem details leaving the session and factors intact
+      And posting to logout with the matching XSRF-TOKEN cookie and X-XSRF-TOKEN header succeeds with 204 and cascades factor deletion
+
+    @tier2
     Scenario: Compose configuration validates cleanly without optional Google OIDC credentials
       When Docker Compose evaluates compose.yaml without optional Google OIDC environment variables
       Then Compose configuration succeeds without error

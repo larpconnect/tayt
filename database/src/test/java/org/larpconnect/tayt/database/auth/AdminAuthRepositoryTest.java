@@ -3,6 +3,7 @@ package org.larpconnect.tayt.database.auth;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import java.sql.ResultSet;
 import java.time.Instant;
@@ -32,6 +33,8 @@ final class AdminAuthRepositoryTest {
       EntityId.parse("01a2aa7f-5000-7000-8000-000000000001");
   private static final UserId EXISTING_USER_ID =
       UserId.parse("01960b6a-7e20-7c10-8000-000000000010");
+  private static final PublicUserId EXISTING_PUBLIC_USER_ID =
+      PublicUserId.parse("550e8400-e29b-41d4-a716-446655440010");
   private static final UserId NEW_USER_ID = UserId.parse("01960b6a-7e20-7c10-8000-000000000011");
   private static final PublicUserId NEW_PUBLIC_USER_ID =
       PublicUserId.parse("550e8400-e29b-41d4-a716-446655440000");
@@ -45,6 +48,8 @@ final class AdminAuthRepositoryTest {
   private static final Instant SESSION_EXPIRES_AT = Instant.parse("2027-01-01T15:00:00Z");
   private static final OffsetDateTime CREATED_AT_UTC =
       OffsetDateTime.ofInstant(CREATED_AT, ZoneOffset.UTC);
+  private static final SessionFactorGrant AUTH_CODE_FACTOR =
+      new SessionFactorGrant("FACTOR_AUTHORIZATION_CODE", CREATED_AT);
 
   private RecordingTransactionManager txManager = new RecordingTransactionManager();
   private RecordingJdbcClient jdbcClient = new RecordingJdbcClient(txManager);
@@ -231,17 +236,25 @@ final class AdminAuthRepositoryTest {
   }
 
   @Test
-  void provisionOrResolve_returningUser_createsSessionWithoutHotPathPrune() {
-    jdbcClient.enqueueQueryRow(userIdRow(EXISTING_USER_ID.value())).enqueueUpdate(1);
+  void provisionOrResolve_returningUser_createsSessionAndFactorsAtomically() {
+    jdbcClient
+        .enqueueQueryRow(identityIdsRow(EXISTING_USER_ID.value(), EXISTING_PUBLIC_USER_ID.value()))
+        .enqueueUpdate(1)
+        .enqueueUpdate(1);
     var repository = createRepository(fixedUuidGenerator());
 
     var outcome = repository.provisionOrResolveOidcUserAndCreateSession(sampleProvisionRequest());
 
-    assertThat(outcome).isEqualTo(new OidcProvisionOutcome.Provisioned(EXISTING_USER_ID));
+    assertThat(outcome)
+        .isEqualTo(new OidcProvisionOutcome.Provisioned(EXISTING_USER_ID, EXISTING_PUBLIC_USER_ID));
     var statements = jdbcClient.executedStatements();
-    assertThat(statements).hasSize(2);
-    assertThat(statements.get(0).sql()).contains("FROM tayt_admin.oauth_identities");
+    assertThat(statements).hasSize(3);
+    assertThat(statements.get(0).sql())
+        .contains("FROM tayt_admin.oauth_identities")
+        .contains("JOIN tayt_user.users");
     assertSessionInsert(statements.get(1), EXISTING_USER_ID);
+    assertSessionFactorInsert(statements.get(2), AUTH_CODE_FACTOR);
+    assertThat(txManager.commitCount()).isEqualTo(1);
     assertThat(jdbcClient.hasPendingOutcomes()).isFalse();
   }
 
@@ -262,21 +275,25 @@ final class AdminAuthRepositoryTest {
   }
 
   @Test
-  void provisionOrResolve_brandNewUser_insertsAllSevenTablesWithoutPrune() {
+  void provisionOrResolve_brandNewUser_insertsAllEightTablesAtomically() {
     jdbcClient.enqueueEmptyQuery().enqueueEmptyQuery();
-    for (int i = 0; i < 7; i++) {
+    for (int i = 0; i < 8; i++) {
       jdbcClient.enqueueUpdate(1);
     }
     var repository = createRepository(newUserUuidGenerator());
 
     var outcome = repository.provisionOrResolveOidcUserAndCreateSession(sampleProvisionRequest());
 
-    assertThat(outcome).isEqualTo(new OidcProvisionOutcome.Provisioned(NEW_USER_ID));
+    assertThat(outcome)
+        .isEqualTo(new OidcProvisionOutcome.Provisioned(NEW_USER_ID, NEW_PUBLIC_USER_ID));
     var statements = jdbcClient.executedStatements();
-    assertThat(statements).hasSize(9);
+    assertThat(statements).hasSize(10);
     assertThat(statements.get(2).sql()).contains("INSERT INTO tayt_user.users");
     assertThat(statements.get(7).sql()).contains("INSERT INTO tayt_admin.oauth_identities");
     assertSessionInsert(statements.get(8), NEW_USER_ID);
+    assertSessionFactorInsert(statements.get(9), AUTH_CODE_FACTOR);
+    assertThat(statements).allSatisfy(stmt -> assertThat(stmt.transactionActive()).isTrue());
+    assertThat(txManager.commitCount()).isEqualTo(1);
     assertThat(jdbcClient.hasPendingOutcomes()).isFalse();
   }
 
@@ -288,17 +305,20 @@ final class AdminAuthRepositoryTest {
         .enqueueUpdate(1)
         .enqueueUpdate(1)
         .enqueueFailure(new DuplicateKeyException("concurrent email insert"))
-        .enqueueQueryRow(userIdRow(EXISTING_USER_ID.value()))
+        .enqueueQueryRow(identityIdsRow(EXISTING_USER_ID.value(), EXISTING_PUBLIC_USER_ID.value()))
+        .enqueueUpdate(1)
         .enqueueUpdate(1);
     var repository = createRepository(newUserUuidGenerator());
 
     var outcome = repository.provisionOrResolveOidcUserAndCreateSession(sampleProvisionRequest());
 
-    assertThat(outcome).isEqualTo(new OidcProvisionOutcome.Provisioned(EXISTING_USER_ID));
+    assertThat(outcome)
+        .isEqualTo(new OidcProvisionOutcome.Provisioned(EXISTING_USER_ID, EXISTING_PUBLIC_USER_ID));
     assertThat(txManager.beginCount()).isEqualTo(2);
     assertThat(txManager.rollbackCount()).isEqualTo(1);
     assertThat(txManager.commitCount()).isEqualTo(1);
     assertSessionInsert(jdbcClient.executedStatements().get(6), EXISTING_USER_ID);
+    assertSessionFactorInsert(jdbcClient.executedStatements().get(7), AUTH_CODE_FACTOR);
   }
 
   @Test
@@ -307,7 +327,7 @@ final class AdminAuthRepositoryTest {
         .enqueueEmptyQuery()
         .enqueueEmptyQuery()
         .enqueueFailure(new DuplicateKeyException("first race"))
-        .enqueueQueryRow(userIdRow(EXISTING_USER_ID.value()))
+        .enqueueQueryRow(identityIdsRow(EXISTING_USER_ID.value(), EXISTING_PUBLIC_USER_ID.value()))
         .enqueueFailure(new DuplicateKeyException("second conflict"))
         .enqueueEmptyQuery()
         .enqueueEmptyQuery()
@@ -326,20 +346,13 @@ final class AdminAuthRepositoryTest {
   }
 
   @Test
-  void sessionQueries_activeExpiredAndDelete_returnExpectedResults() {
-    jdbcClient
-        .enqueueQueryRow(sessionRow(EXISTING_USER_ID.value(), CREATED_AT, SESSION_EXPIRES_AT))
-        .enqueueEmptyQuery()
-        .enqueueUpdate(1)
-        .enqueueUpdate(0);
+  void deleteSession_presentAndAbsent_returnsTrueOrFalse() {
+    jdbcClient.enqueueUpdate(1).enqueueUpdate(0);
     var repository = createRepository(fixedUuidGenerator());
 
-    assertThat(repository.findActiveSession(sessionHash(), CREATED_AT.plusSeconds(60)))
-        .contains(new UserSessionRecord(EXISTING_USER_ID, CREATED_AT, SESSION_EXPIRES_AT));
-    assertThat(repository.findActiveSession(sessionHash(), SESSION_EXPIRES_AT.plusSeconds(1)))
-        .isEmpty();
     assertThat(repository.deleteSession(sessionHash())).isTrue();
     assertThat(repository.deleteSession(sessionHash())).isFalse();
+    assertThat(jdbcClient.hasPendingOutcomes()).isFalse();
   }
 
   private static void assertSessionInsert(
@@ -349,6 +362,16 @@ final class AdminAuthRepositoryTest {
         .containsEntry("userId", expectedUserId.value())
         .containsEntry("createdAt", CREATED_AT_UTC)
         .containsEntry("expiresAt", OffsetDateTime.ofInstant(SESSION_EXPIRES_AT, ZoneOffset.UTC));
+    assertThat((byte[]) insertStmt.namedParams().get("tokenHash")).isEqualTo(sessionHash());
+  }
+
+  private static void assertSessionFactorInsert(
+      RecordingJdbcClient.ExecutedStatement insertStmt, SessionFactorGrant expectedFactor) {
+    assertThat(insertStmt.sql()).contains("INSERT INTO tayt_admin.user_session_factors");
+    assertThat(insertStmt.namedParams())
+        .containsEntry("factor", expectedFactor.factor())
+        .containsEntry(
+            "issuedAt", OffsetDateTime.ofInstant(expectedFactor.issuedAt(), ZoneOffset.UTC));
     assertThat((byte[]) insertStmt.namedParams().get("tokenHash")).isEqualTo(sessionHash());
   }
 
@@ -365,7 +388,8 @@ final class AdminAuthRepositoryTest {
         "Ada Lovelace",
         sessionHash(),
         CREATED_AT,
-        SESSION_EXPIRES_AT);
+        SESSION_EXPIRES_AT,
+        ImmutableList.of(AUTH_CODE_FACTOR));
   }
 
   private static byte[] stateHash() {
@@ -414,16 +438,8 @@ final class AdminAuthRepositoryTest {
             OffsetDateTime.ofInstant(EXPIRES_AT, ZoneOffset.UTC)));
   }
 
-  private static ResultSet userIdRow(UUID userId) {
-    return StubResultSets.fromMap(ImmutableMap.of("user_id", userId));
-  }
-
-  private static ResultSet sessionRow(UUID userId, Instant createdAt, Instant expiresAt) {
-    return StubResultSets.fromMap(
-        ImmutableMap.of(
-            "user_id", userId,
-            "created_at", OffsetDateTime.ofInstant(createdAt, ZoneOffset.UTC),
-            "expires_at", OffsetDateTime.ofInstant(expiresAt, ZoneOffset.UTC)));
+  private static ResultSet identityIdsRow(UUID userId, UUID publicId) {
+    return StubResultSets.fromMap(ImmutableMap.of("user_id", userId, "public_id", publicId));
   }
 
   private static UuidGenerator newUserUuidGenerator() {

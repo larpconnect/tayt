@@ -18,7 +18,7 @@ final class ProfileApiHttpSupport {
   static final String PRONOUN_PRESETS_PATH = "/api/v1/pronounPresets";
   static final String FIRST_PRESET_UUID = "01a2afa5-ac00-7000-8000-000000000001";
   static final String UNKNOWN_PRESET_UUID = "01a2afa5-ac00-7000-8000-000000000999";
-  static final int FORBIDDEN_RESPONSE_COUNT = 11;
+  static final int FORBIDDEN_RESPONSE_COUNT = 15;
   static final int UNSUPPORTED_MEDIA_RESPONSE_COUNT = 4;
   static final int PAYLOAD_TOO_LARGE_RESPONSE_COUNT = 2;
   static final int INVALID_PAYLOAD_RESPONSE_COUNT = 9;
@@ -56,11 +56,12 @@ final class ProfileApiHttpSupport {
             fixture, initiated.callbackPathWithQuery(), initiated.oauthStateCookieValue());
     var token =
         AuthHttpFlowSupport.assertSuccessfulCallbackAndExtractSessionToken(callbackResponse);
+    var xsrfToken = AuthHttpFlowSupport.fetchXsrfToken(fixture, token);
     var normalizedEmail = email.trim().toLowerCase(Locale.ROOT);
     var persisted =
         ComposeAuthDatabaseInspector.inspectPersistedUserByEmail(fixture, normalizedEmail);
     return new AuthenticatedHttpUser(
-        persisted.internalUserId(), persisted.publicUserId(), normalizedEmail, token);
+        persisted.internalUserId(), persisted.publicUserId(), normalizedEmail, token, xsrfToken);
   }
 
   static ImmutableMap<String, String> cookieHeaders(String sessionToken) {
@@ -68,20 +69,32 @@ final class ProfileApiHttpSupport {
         "Cookie", ComposeAuthBrowserSupport.SESSION_COOKIE_NAME + "=" + sessionToken);
   }
 
-  static ImmutableMap<String, String> sameOriginCookieHeaders(String sessionToken) {
+  static ImmutableMap<String, String> sameOriginCookieHeaders(AuthenticatedHttpUser user) {
     return fetchSiteCookieHeaders(
-        sessionToken, ComposeOidcStubSupport.HAPROXY_PUBLIC_BASE_URL, "same-origin");
+        user, ComposeOidcStubSupport.HAPROXY_PUBLIC_BASE_URL, "same-origin");
   }
 
   private static ImmutableMap<String, String> fetchSiteCookieHeaders(
-      String sessionToken, String origin, String secFetchSite) {
+      AuthenticatedHttpUser user, String origin, String secFetchSite) {
     return ImmutableMap.of(
         "Cookie",
-        ComposeAuthBrowserSupport.SESSION_COOKIE_NAME + "=" + sessionToken,
+        sessionAndXsrfCookieHeader(user.sessionToken(), user.xsrfToken()),
         "Origin",
         origin,
         "Sec-Fetch-Site",
-        secFetchSite);
+        secFetchSite,
+        AuthHttpFlowSupport.XSRF_HEADER_NAME,
+        user.xsrfToken());
+  }
+
+  private static String sessionAndXsrfCookieHeader(String sessionToken, String xsrfToken) {
+    return ComposeAuthBrowserSupport.SESSION_COOKIE_NAME
+        + "="
+        + sessionToken
+        + "; "
+        + AuthHttpFlowSupport.XSRF_COOKIE_NAME
+        + "="
+        + xsrfToken;
   }
 
   static ImmutableList<HttpProbeResponse> paginateAllPronounPresets(
@@ -134,6 +147,7 @@ final class ProfileApiHttpSupport {
         .addAll(sendCrossUserForbiddenProbes(fixture, aliceUser, bobUser))
         .addAll(sendFetchSiteForbiddenProbes(fixture, aliceUser))
         .addAll(sendDuplicateOriginForbiddenProbes(fixture, aliceUser))
+        .addAll(sendCsrfTokenForbiddenProbes(fixture, aliceUser))
         .build();
   }
 
@@ -143,7 +157,7 @@ final class ProfileApiHttpSupport {
     var crossUserGet =
         fixture.sendRequestWithHeaders(
             "GET", bobProfilePath, cookieHeaders(aliceUser.sessionToken()));
-    var aliceSameOrigin = sameOriginCookieHeaders(aliceUser.sessionToken());
+    var aliceSameOrigin = sameOriginCookieHeaders(aliceUser);
     var crossUserPatch =
         fixture.sendJsonRequest(
             "PATCH",
@@ -163,14 +177,12 @@ final class ProfileApiHttpSupport {
       ServingStackFixture fixture, AuthenticatedHttpUser aliceUser) {
     var patchBody = profileDisplayNameJson("Evil");
     var onboardBody = onboardingDisplayNameJson("Evil");
-    var crossSite =
-        fetchSiteCookieHeaders(aliceUser.sessionToken(), "https://evil.example", "cross-site");
+    var crossSite = fetchSiteCookieHeaders(aliceUser, "https://evil.example", "cross-site");
     var sameSite =
         fetchSiteCookieHeaders(
-            aliceUser.sessionToken(), ComposeOidcStubSupport.HAPROXY_PUBLIC_BASE_URL, "same-site");
+            aliceUser, ComposeOidcStubSupport.HAPROXY_PUBLIC_BASE_URL, "same-site");
     var noneSite =
-        fetchSiteCookieHeaders(
-            aliceUser.sessionToken(), ComposeOidcStubSupport.HAPROXY_PUBLIC_BASE_URL, "none");
+        fetchSiteCookieHeaders(aliceUser, ComposeOidcStubSupport.HAPROXY_PUBLIC_BASE_URL, "none");
     return ImmutableList.of(
         fixture.sendJsonRequest("PATCH", MY_PROFILE_PATH, patchBody, crossSite),
         fixture.sendJsonRequest("POST", MY_ONBOARDING_PATH, onboardBody, crossSite),
@@ -186,10 +198,11 @@ final class ProfileApiHttpSupport {
         ImmutableListMultimap.<String, String>builder()
             .put(
                 "Cookie",
-                ComposeAuthBrowserSupport.SESSION_COOKIE_NAME + "=" + aliceUser.sessionToken())
+                sessionAndXsrfCookieHeader(aliceUser.sessionToken(), aliceUser.xsrfToken()))
             .put("Origin", ComposeOidcStubSupport.HAPROXY_PUBLIC_BASE_URL)
             .put("Origin", ComposeOidcStubSupport.HAPROXY_PUBLIC_BASE_URL)
             .put("Sec-Fetch-Site", "same-origin")
+            .put(AuthHttpFlowSupport.XSRF_HEADER_NAME, aliceUser.xsrfToken())
             .build();
     var client = fixture.httpClient();
     return ImmutableList.of(
@@ -199,9 +212,38 @@ final class ProfileApiHttpSupport {
             "POST", MY_ONBOARDING_PATH, onboardingDisplayNameJson("Evil"), duplicateOriginHeaders));
   }
 
+  private static ImmutableList<HttpProbeResponse> sendCsrfTokenForbiddenProbes(
+      ServingStackFixture fixture, AuthenticatedHttpUser aliceUser) {
+    var patchBody = profileDisplayNameJson("Evil");
+    var onboardBody = onboardingDisplayNameJson("Evil");
+    var missingCsrfHeaders =
+        ImmutableMap.of(
+            "Cookie",
+            sessionAndXsrfCookieHeader(aliceUser.sessionToken(), aliceUser.xsrfToken()),
+            "Origin",
+            ComposeOidcStubSupport.HAPROXY_PUBLIC_BASE_URL,
+            "Sec-Fetch-Site",
+            "same-origin");
+    var mismatchedCsrfHeaders =
+        ImmutableMap.of(
+            "Cookie",
+            sessionAndXsrfCookieHeader(aliceUser.sessionToken(), aliceUser.xsrfToken()),
+            "Origin",
+            ComposeOidcStubSupport.HAPROXY_PUBLIC_BASE_URL,
+            "Sec-Fetch-Site",
+            "same-origin",
+            AuthHttpFlowSupport.XSRF_HEADER_NAME,
+            "mismatched-xsrf-token");
+    return ImmutableList.of(
+        fixture.sendJsonRequest("PATCH", MY_PROFILE_PATH, patchBody, missingCsrfHeaders),
+        fixture.sendJsonRequest("POST", MY_ONBOARDING_PATH, onboardBody, missingCsrfHeaders),
+        fixture.sendJsonRequest("PATCH", MY_PROFILE_PATH, patchBody, mismatchedCsrfHeaders),
+        fixture.sendJsonRequest("POST", MY_ONBOARDING_PATH, onboardBody, mismatchedCsrfHeaders));
+  }
+
   private static ImmutableList<HttpProbeResponse> sendUnsupportedMediaProbes(
       ServingStackFixture fixture, AuthenticatedHttpUser aliceUser) {
-    var sameOrigin = sameOriginCookieHeaders(aliceUser.sessionToken());
+    var sameOrigin = sameOriginCookieHeaders(aliceUser);
     var client = fixture.httpClient();
     return ImmutableList.of(
         client.sendWithBody(
@@ -220,7 +262,7 @@ final class ProfileApiHttpSupport {
 
   private static ImmutableList<HttpProbeResponse> sendPayloadTooLargeProbes(
       ServingStackFixture fixture, AuthenticatedHttpUser aliceUser) {
-    var sameOrigin = sameOriginCookieHeaders(aliceUser.sessionToken());
+    var sameOrigin = sameOriginCookieHeaders(aliceUser);
     var oversizedText = "a".repeat(OVERSIZED_BACKGROUND_CHARS);
     var oversizedPatchRawJson = "{\"background\":\"" + oversizedText + "\"}";
     var oversizedOnboardingRawJson = "{\"profile\":{\"background\":\"" + oversizedText + "\"}}";
@@ -232,7 +274,7 @@ final class ProfileApiHttpSupport {
 
   private static ImmutableList<HttpProbeResponse> sendInvalidPayloadProbes(
       ServingStackFixture fixture, AuthenticatedHttpUser aliceUser) {
-    var sameOrigin = sameOriginCookieHeaders(aliceUser.sessionToken());
+    var sameOrigin = sameOriginCookieHeaders(aliceUser);
     return ImmutableList.<HttpProbeResponse>builder()
         .addAll(sendValidationFailureProbes(fixture, sameOrigin))
         .addAll(sendTrailingTokenAndBidiProbes(fixture, sameOrigin))
@@ -290,7 +332,11 @@ final class ProfileApiHttpSupport {
 
   @Immutable
   record AuthenticatedHttpUser(
-      UUID internalUserId, UUID publicUserId, String email, String sessionToken) {}
+      UUID internalUserId,
+      UUID publicUserId,
+      String email,
+      String sessionToken,
+      String xsrfToken) {}
 
   @Immutable
   record UnauthProbes(

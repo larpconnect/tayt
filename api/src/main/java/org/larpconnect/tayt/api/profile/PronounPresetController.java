@@ -3,13 +3,13 @@ package org.larpconnect.tayt.api.profile;
 import org.jspecify.annotations.Nullable;
 import org.larpconnect.tayt.api.auth.AuthHttpSettings;
 import org.larpconnect.tayt.api.auth.SessionCookieSupport;
+import org.larpconnect.tayt.api.auth.TaytAuthenticatedPrincipal;
 import org.larpconnect.tayt.common.id.EntityId;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -26,17 +26,14 @@ public final class PronounPresetController {
   public static final String PRONOUN_PRESET_PATH = "/api/v1/pronounPresets/{pronounPreset}";
 
   private final PronounPresetService presetService;
-  private final SessionCookieSupport cookieSupport;
   private final PronounPresetInputValidator inputValidator;
   private final ProfileHttpResponseFactory responseFactory;
 
   private PronounPresetController(
       PronounPresetService presetService,
-      SessionCookieSupport cookieSupport,
       PronounPresetInputValidator inputValidator,
       ProfileHttpResponseFactory responseFactory) {
     this.presetService = presetService;
-    this.cookieSupport = cookieSupport;
     this.inputValidator = inputValidator;
     this.responseFactory = responseFactory;
   }
@@ -47,16 +44,14 @@ public final class PronounPresetController {
     var cookieSupport = SessionCookieSupport.create(settings);
     var inputValidator = PronounPresetInputValidator.create();
     var responseFactory = ProfileHttpResponseFactory.create(cookieSupport);
-    return create(presetService, cookieSupport, inputValidator, responseFactory);
+    return create(presetService, inputValidator, responseFactory);
   }
 
   static PronounPresetController create(
       PronounPresetService presetService,
-      SessionCookieSupport cookieSupport,
       PronounPresetInputValidator inputValidator,
       ProfileHttpResponseFactory responseFactory) {
-    return new PronounPresetController(
-        presetService, cookieSupport, inputValidator, responseFactory);
+    return new PronounPresetController(presetService, inputValidator, responseFactory);
   }
 
   /**
@@ -67,11 +62,11 @@ public final class PronounPresetController {
   public ResponseEntity<?> listPronounPresets(
       @RequestParam(name = "pageSize", required = false) @Nullable Integer pageSize,
       @RequestParam(name = "pageToken", required = false) @Nullable String pageToken,
-      @RequestHeader HttpHeaders headers) {
+      @AuthenticationPrincipal(errorOnInvalidType = true) TaytAuthenticatedPrincipal principal) {
     return inputValidator.routePageRequest(
         pageSize,
         pageToken,
-        pageRequest -> executeListPresets(pageRequest, headers),
+        pageRequest -> executeListPresets(pageRequest, principal),
         detail ->
             responseFactory.badRequest(detail, ProfileValidationSupport.PRONOUN_PRESETS_INSTANCE));
   }
@@ -79,26 +74,25 @@ public final class PronounPresetController {
   /** Retrieves a single curated pronoun preset by its RFC 9562 UUIDv7 identifier. */
   @GetMapping(path = PRONOUN_PRESET_PATH, produces = MediaType.APPLICATION_JSON_VALUE)
   public ResponseEntity<?> getPronounPreset(
-      @PathVariable("pronounPreset") String pronounPreset, @RequestHeader HttpHeaders headers) {
+      @PathVariable("pronounPreset") String pronounPreset,
+      @AuthenticationPrincipal(errorOnInvalidType = true) TaytAuthenticatedPrincipal principal) {
     return inputValidator.routePresetId(
         pronounPreset,
-        presetId -> executeGetPreset(pronounPreset, presetId, headers),
+        presetId -> executeGetPreset(pronounPreset, presetId, principal),
         detail ->
             responseFactory.badRequest(detail, ProfileValidationSupport.PRONOUN_PRESETS_INSTANCE));
   }
 
   private ResponseEntity<?> executeListPresets(
-      PronounPresetPageRequest pageRequest, HttpHeaders headers) {
-    var rawSessionToken = cookieSupport.extractSessionToken(headers);
-    var result = presetService.listPronounPresets(rawSessionToken, pageRequest);
+      PronounPresetPageRequest pageRequest, TaytAuthenticatedPrincipal principal) {
+    var result = presetService.listPronounPresets(principal, pageRequest);
     return responseFactory.listPronounPresetsResponse(
         result, ProfileValidationSupport.PRONOUN_PRESETS_INSTANCE);
   }
 
   private ResponseEntity<?> executeGetPreset(
-      String rawPresetId, EntityId presetId, HttpHeaders headers) {
-    var rawSessionToken = cookieSupport.extractSessionToken(headers);
-    var result = presetService.fetchPronounPreset(rawSessionToken, presetId);
+      String rawPresetId, EntityId presetId, TaytAuthenticatedPrincipal principal) {
+    var result = presetService.fetchPronounPreset(principal, presetId);
     return responseFactory.getPronounPresetResponse(
         result, ProfileValidationSupport.safePronounPresetInstance(rawPresetId));
   }

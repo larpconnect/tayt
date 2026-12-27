@@ -1,5 +1,6 @@
 package org.larpconnect.tayt.database.auth;
 
+import com.google.common.collect.ImmutableList;
 import java.time.Instant;
 import java.util.Optional;
 import org.larpconnect.tayt.common.id.EntityId;
@@ -12,8 +13,8 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 
 /**
  * Administrative repository executing schema-qualified OIDC provider, single-use authorization
- * handshake, atomic 3NF-5NF User provisioning, atomic onboarding completion, and hashed session
- * operations over the {@code tayt_admin} pool.
+ * handshake, atomic 3NF-5NF User provisioning, atomic onboarding completion, and hashed session +
+ * session-factor operations over the {@code tayt_admin} pool.
  */
 public interface AdminAuthRepository {
   /**
@@ -86,14 +87,35 @@ public interface AdminAuthRepository {
   /**
    * Resolves an existing OIDC identity strictly by {@code (provider_id, subject)} or provisions a
    * brand-new 3NF-5NF User across {@code tayt_user.*} and {@code tayt_admin.*} and creates the
-   * hashed browser session in a single atomic transaction (TX 2), rejecting unseen subjects whose
-   * email is already registered without linking accounts.
+   * hashed browser session plus its {@code tayt_admin.user_session_factors} rows in a single atomic
+   * transaction (TX 2), rejecting unseen subjects whose email is already registered without linking
+   * accounts.
    *
-   * @param request verified OIDC claims and session metadata
+   * @param request verified OIDC claims, session metadata, and factor grants
    * @return {@link OidcProvisionOutcome.Provisioned} or {@link
    *     OidcProvisionOutcome.EmailAlreadyRegistered}
    */
   OidcProvisionOutcome provisionOrResolveOidcUserAndCreateSession(OidcProvisionRequest request);
+
+  /**
+   * Atomically persists a hashed browser session row in {@code tayt_admin.user_sessions} alongside
+   * its authentication factor grants in {@code tayt_admin.user_session_factors} within a single
+   * {@code tayt_admin} transaction. Reserved for non-OIDC ceremonies (such as upcoming Passkeys and
+   * Magic Links); Google OIDC login uses {@link
+   * #provisionOrResolveOidcUserAndCreateSession(OidcProvisionRequest)}.
+   *
+   * @param tokenHash 32-byte SHA-256 digest of the raw session cookie token
+   * @param userId internal UUIDv7 identifier of the authenticated User
+   * @param createdAt session creation timestamp
+   * @param expiresAt session expiration timestamp strictly after {@code createdAt}
+   * @param factors immutable list of distinct authentication factor grants for the session
+   */
+  void createSession(
+      byte[] tokenHash,
+      UserId userId,
+      Instant createdAt,
+      Instant expiresAt,
+      ImmutableList<SessionFactorGrant> factors);
 
   /**
    * Atomically applies masked profile mutations across {@code tayt_user.user_profiles}, {@code
@@ -131,7 +153,10 @@ public interface AdminAuthRepository {
   int pruneExpiredSessions(Instant now, int batchSize);
 
   /**
-   * Finds a non-expired session by its 32-byte SHA-256 {@code tokenHash}.
+   * Finds a non-expired session by its 32-byte SHA-256 {@code tokenHash}, including the User's
+   * internal UUIDv7 {@link UserId}, external UUIDv4 {@link
+   * org.larpconnect.tayt.common.id.PublicUserId}, session lifecycle timestamps, and persisted
+   * {@code tayt_admin.user_session_factors}.
    *
    * @param tokenHash 32-byte SHA-256 digest of the raw session cookie token
    * @param now current UTC timestamp for expiry checking
@@ -140,7 +165,8 @@ public interface AdminAuthRepository {
   Optional<UserSessionRecord> findActiveSession(byte[] tokenHash, Instant now);
 
   /**
-   * Revokes a session row by its 32-byte SHA-256 {@code tokenHash}.
+   * Revokes a session row by its 32-byte SHA-256 {@code tokenHash} (cascading {@code
+   * tayt_admin.user_session_factors}).
    *
    * @param tokenHash 32-byte SHA-256 digest of the raw session cookie token
    * @return {@code true} when a matching session row was deleted; {@code false} otherwise

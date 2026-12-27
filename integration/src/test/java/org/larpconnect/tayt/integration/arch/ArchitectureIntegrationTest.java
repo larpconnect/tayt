@@ -137,11 +137,11 @@ final class ArchitectureIntegrationTest {
   }
 
   @Test
-  void securityLibraries_nonServerModules_areForbidden() {
+  void securityLibraries_nonServerAndApiModules_areForbidden() {
     assertThat(NON_INTEGRATION_ALL).as("non-:integration main and sibling tests").isNotEmpty();
     noClasses()
         .that()
-        .resideInAnyPackage(modulePkgs("common", "api", "database", "migration"))
+        .resideInAnyPackage(modulePkgs("common", "database", "migration"))
         .should()
         .dependOnClassesThat()
         .resideInAPackage("org.springframework.security..")
