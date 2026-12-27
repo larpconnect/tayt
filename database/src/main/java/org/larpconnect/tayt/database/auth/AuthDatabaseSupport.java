@@ -1,5 +1,7 @@
 package org.larpconnect.tayt.database.auth;
 
+import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableSet;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -9,7 +11,9 @@ import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import org.jspecify.annotations.Nullable;
 import org.larpconnect.tayt.common.crypto.TokenDigests;
+import org.larpconnect.tayt.common.id.PublicUserId;
 import org.larpconnect.tayt.common.id.UserId;
 import org.larpconnect.tayt.database.user.OnboardingCompletionRecord;
 import org.larpconnect.tayt.database.user.UserProfileRecord;
@@ -18,8 +22,19 @@ import org.springframework.dao.DuplicateKeyException;
 /** Pure validation, normalization, and continuation-routing helpers for auth persistence. */
 final class AuthDatabaseSupport {
   static final int SHA_256_BYTE_LENGTH = 32;
+  static final int MAX_FACTOR_NAME_LENGTH = 100;
 
   private AuthDatabaseSupport() {}
+
+  record UserIdentityIds(UserId userId, PublicUserId publicUserId) {}
+
+  record ActiveSessionJoinedRow(
+      UserId userId,
+      PublicUserId publicUserId,
+      Instant createdAt,
+      Instant expiresAt,
+      @Nullable String factor,
+      @Nullable Instant factorIssuedAt) {}
 
   static String normalizeLowercaseKey(String fieldName, String value) {
     return requireNonBlankTrimmed(fieldName, value).toLowerCase(Locale.ROOT);
@@ -31,6 +46,23 @@ final class AuthDatabaseSupport {
       throw new IllegalArgumentException(fieldName + " must not be blank");
     }
     return trimmed;
+  }
+
+  static String requireFactorName(String fieldName, String value) {
+    var trimmed = requireNonBlankTrimmed(fieldName, value);
+    if (trimmed.length() > MAX_FACTOR_NAME_LENGTH) {
+      throw new IllegalArgumentException(
+          fieldName + " must be at most " + MAX_FACTOR_NAME_LENGTH + " characters");
+    }
+    return trimmed;
+  }
+
+  static void requireUniqueFactors(ImmutableList<SessionFactorGrant> factors) {
+    var distinctFactors =
+        factors.stream().map(SessionFactorGrant::factor).collect(ImmutableSet.toImmutableSet());
+    if (distinctFactors.size() != factors.size()) {
+      throw new IllegalArgumentException("factors must not contain duplicate factor names");
+    }
   }
 
   static byte[] requireSha256Hash(String fieldName, byte[] hash) {
@@ -107,11 +139,11 @@ final class AuthDatabaseSupport {
   }
 
   static OidcProvisionOutcome routeIdentityLookup(
-      Optional<UserId> existingUserId,
-      Function<UserId, OidcProvisionOutcome> onExistingUser,
+      Optional<UserIdentityIds> existingIdentity,
+      Function<UserIdentityIds, OidcProvisionOutcome> onExistingUser,
       Supplier<OidcProvisionOutcome> onMissingIdentity) {
-    if (existingUserId.isPresent()) {
-      return onExistingUser.apply(existingUserId.orElseThrow());
+    if (existingIdentity.isPresent()) {
+      return onExistingUser.apply(existingIdentity.orElseThrow());
     }
     return onMissingIdentity.get();
   }
@@ -122,6 +154,29 @@ final class AuthDatabaseSupport {
       return new OidcProvisionOutcome.EmailAlreadyRegistered();
     }
     return onEmailAvailable.get();
+  }
+
+  static Optional<UserSessionRecord> assembleActiveSession(
+      ImmutableList<ActiveSessionJoinedRow> rows) {
+    if (rows.isEmpty()) {
+      return Optional.empty();
+    }
+    var first = rows.getFirst();
+    var factors = ImmutableList.<SessionFactorGrant>builder();
+    for (var row : rows) {
+      var factor = row.factor();
+      var issuedAt = row.factorIssuedAt();
+      if (factor != null && issuedAt != null) {
+        factors.add(new SessionFactorGrant(factor, issuedAt));
+      }
+    }
+    return Optional.of(
+        new UserSessionRecord(
+            first.userId(),
+            first.publicUserId(),
+            first.createdAt(),
+            first.expiresAt(),
+            factors.build()));
   }
 
   static <T> Optional<T> routeProfilePresent(

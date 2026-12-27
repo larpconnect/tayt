@@ -13,18 +13,17 @@ final class OidcClaimsValidatorTest {
   private static final Instant EXPIRES_AT = ISSUED_AT.plusSeconds(600);
 
   @Test
-  void validateAndExtract_completeClaims_usesNameAndNormalizesEmail() {
+  void extractVerifiedIdentity_completeClaims_usesNameAndNormalizesEmail() {
     var jwt =
         buildJwt(
             Map.of(
                 "sub", "google-sub-123",
-                "nonce", "expected-nonce",
                 "email", "  Alice.Example@Gmail.COM  ",
                 "email_verified", true,
                 "name", "  Alice Example  ",
                 "given_name", "Alice"));
 
-    var result = OidcClaimsValidator.validateAndExtract(jwt, "expected-nonce");
+    var result = OidcClaimsValidator.extractVerifiedIdentity(jwt);
 
     assertThat(result)
         .isEqualTo(
@@ -34,29 +33,23 @@ final class OidcClaimsValidatorTest {
   }
 
   @Test
-  void validateAndExtract_missingName_fallsBackToGivenNameThenEmailLocalPart() {
+  void extractVerifiedIdentity_missingName_fallsBackToGivenNameThenEmailLocalPart() {
     var withGivenName =
         buildJwt(
             Map.of(
                 "sub", "sub-1",
-                "nonce", "n1",
                 "email", "bob@example.com",
                 "email_verified", true,
                 "name", "   ",
                 "given_name", "  Bob  "));
     var withEmailLocalPart =
-        buildJwt(
-            Map.of(
-                "sub", "sub-2",
-                "nonce", "n2",
-                "email", "carol@example.com",
-                "email_verified", true));
+        buildJwt(Map.of("sub", "sub-2", "email", "carol@example.com", "email_verified", true));
 
-    assertThat(OidcClaimsValidator.validateAndExtract(withGivenName, "n1"))
+    assertThat(OidcClaimsValidator.extractVerifiedIdentity(withGivenName))
         .isEqualTo(
             new IdTokenVerificationResult.Verified(
                 new VerifiedOidcIdentity("sub-1", "bob@example.com", "Bob")));
-    assertThat(OidcClaimsValidator.validateAndExtract(withEmailLocalPart, "n2"))
+    assertThat(OidcClaimsValidator.extractVerifiedIdentity(withEmailLocalPart))
         .isEqualTo(
             new IdTokenVerificationResult.Verified(
                 new VerifiedOidcIdentity("sub-2", "carol@example.com", "carol")));
@@ -73,37 +66,18 @@ final class OidcClaimsValidatorTest {
   }
 
   @Test
-  void validateAndExtract_invalidOrMissingNonce_rejectsToken() {
-    var missingNonce = buildJwt(Map.of("sub", "s1", "email", "a@b.com", "email_verified", true));
-    var blankNonce =
-        buildJwt(Map.of("sub", "s1", "nonce", "  ", "email", "a@b.com", "email_verified", true));
-    var wrongNonce =
-        buildJwt(Map.of("sub", "s1", "nonce", "other", "email", "a@b.com", "email_verified", true));
+  void extractVerifiedIdentity_missingOrBlankSubject_rejectsToken() {
+    var missingSub = buildJwt(Map.of("email", "a@b.com", "email_verified", true));
+    var blankSub = buildJwt(Map.of("sub", "  ", "email", "a@b.com", "email_verified", true));
 
-    assertThat(OidcClaimsValidator.validateAndExtract(missingNonce, "expected"))
+    assertThat(OidcClaimsValidator.extractVerifiedIdentity(missingSub))
         .isInstanceOf(IdTokenVerificationResult.Rejected.class);
-    assertThat(OidcClaimsValidator.validateAndExtract(blankNonce, "expected"))
-        .isInstanceOf(IdTokenVerificationResult.Rejected.class);
-    assertThat(OidcClaimsValidator.validateAndExtract(wrongNonce, "expected"))
-        .isInstanceOf(IdTokenVerificationResult.Rejected.class);
-    assertThat(OidcClaimsValidator.validateAndExtract(wrongNonce, "   "))
+    assertThat(OidcClaimsValidator.extractVerifiedIdentity(blankSub))
         .isInstanceOf(IdTokenVerificationResult.Rejected.class);
   }
 
   @Test
-  void validateAndExtract_missingOrBlankSubject_rejectsToken() {
-    var missingSub = buildJwt(Map.of("nonce", "n1", "email", "a@b.com", "email_verified", true));
-    var blankSub =
-        buildJwt(Map.of("sub", "  ", "nonce", "n1", "email", "a@b.com", "email_verified", true));
-
-    assertThat(OidcClaimsValidator.validateAndExtract(missingSub, "n1"))
-        .isInstanceOf(IdTokenVerificationResult.Rejected.class);
-    assertThat(OidcClaimsValidator.validateAndExtract(blankSub, "n1"))
-        .isInstanceOf(IdTokenVerificationResult.Rejected.class);
-  }
-
-  @Test
-  void validateAndExtract_unverifiedOrMalformedEmail_failsClosed() {
+  void extractVerifiedIdentity_unverifiedOrMalformedEmail_failsClosed() {
     var invalidEmails =
         new String[] {
           "a@",
@@ -117,73 +91,55 @@ final class OidcClaimsValidatorTest {
           "alice@ex..ample.com"
         };
     for (var badEmail : invalidEmails) {
-      var jwt =
-          buildJwt(Map.of("sub", "s1", "nonce", "n1", "email", badEmail, "email_verified", true));
-      assertThat(OidcClaimsValidator.validateAndExtract(jwt, "n1"))
+      var jwt = buildJwt(Map.of("sub", "s1", "email", badEmail, "email_verified", true));
+      assertThat(OidcClaimsValidator.extractVerifiedIdentity(jwt))
           .as("email=%s", badEmail)
           .isInstanceOf(IdTokenVerificationResult.Rejected.class);
     }
 
-    var falseVerified =
-        buildJwt(Map.of("sub", "s1", "nonce", "n1", "email", "a@b.com", "email_verified", false));
+    var falseVerified = buildJwt(Map.of("sub", "s1", "email", "a@b.com", "email_verified", false));
     var stringVerified =
-        buildJwt(Map.of("sub", "s1", "nonce", "n1", "email", "a@b.com", "email_verified", "true"));
-    var missingVerified = buildJwt(Map.of("sub", "s1", "nonce", "n1", "email", "a@b.com"));
-    var missingEmail = buildJwt(Map.of("sub", "s1", "nonce", "n1", "email_verified", true));
+        buildJwt(Map.of("sub", "s1", "email", "a@b.com", "email_verified", "true"));
+    var missingVerified = buildJwt(Map.of("sub", "s1", "email", "a@b.com"));
+    var missingEmail = buildJwt(Map.of("sub", "s1", "email_verified", true));
 
-    assertThat(OidcClaimsValidator.validateAndExtract(falseVerified, "n1"))
+    assertThat(OidcClaimsValidator.extractVerifiedIdentity(falseVerified))
         .isInstanceOf(IdTokenVerificationResult.Rejected.class);
-    assertThat(OidcClaimsValidator.validateAndExtract(stringVerified, "n1"))
+    assertThat(OidcClaimsValidator.extractVerifiedIdentity(stringVerified))
         .isInstanceOf(IdTokenVerificationResult.Rejected.class);
-    assertThat(OidcClaimsValidator.validateAndExtract(missingVerified, "n1"))
+    assertThat(OidcClaimsValidator.extractVerifiedIdentity(missingVerified))
         .isInstanceOf(IdTokenVerificationResult.Rejected.class);
-    assertThat(OidcClaimsValidator.validateAndExtract(missingEmail, "n1"))
+    assertThat(OidcClaimsValidator.extractVerifiedIdentity(missingEmail))
         .isInstanceOf(IdTokenVerificationResult.Rejected.class);
   }
 
   @Test
-  void validateAndExtract_oversizedOrControlCharSubOrEmail_rejects() {
+  void extractVerifiedIdentity_oversizedOrControlCharSubOrEmail_rejects() {
     var badSub =
-        buildJwt(
-            Map.of(
-                "sub", "a".repeat(256), "nonce", "n1", "email", "a@b.com", "email_verified", true));
-    var ctrlSub =
-        buildJwt(
-            Map.of("sub", "sub\n1", "nonce", "n1", "email", "a@b.com", "email_verified", true));
+        buildJwt(Map.of("sub", "a".repeat(256), "email", "a@b.com", "email_verified", true));
+    var ctrlSub = buildJwt(Map.of("sub", "sub\n1", "email", "a@b.com", "email_verified", true));
     var longEmail =
         buildJwt(
-            Map.of(
-                "sub",
-                "s1",
-                "nonce",
-                "n1",
-                "email",
-                "a".repeat(245) + "@example.com",
-                "email_verified",
-                true));
-    var ctrlEmail =
-        buildJwt(
-            Map.of("sub", "s1", "nonce", "n1", "email", "a\u007F@b.com", "email_verified", true));
+            Map.of("sub", "s1", "email", "a".repeat(245) + "@example.com", "email_verified", true));
+    var ctrlEmail = buildJwt(Map.of("sub", "s1", "email", "a\u007F@b.com", "email_verified", true));
 
-    assertThat(OidcClaimsValidator.validateAndExtract(badSub, "n1"))
+    assertThat(OidcClaimsValidator.extractVerifiedIdentity(badSub))
         .isInstanceOf(IdTokenVerificationResult.Rejected.class);
-    assertThat(OidcClaimsValidator.validateAndExtract(ctrlSub, "n1"))
+    assertThat(OidcClaimsValidator.extractVerifiedIdentity(ctrlSub))
         .isInstanceOf(IdTokenVerificationResult.Rejected.class);
-    assertThat(OidcClaimsValidator.validateAndExtract(longEmail, "n1"))
+    assertThat(OidcClaimsValidator.extractVerifiedIdentity(longEmail))
         .isInstanceOf(IdTokenVerificationResult.Rejected.class);
-    assertThat(OidcClaimsValidator.validateAndExtract(ctrlEmail, "n1"))
+    assertThat(OidcClaimsValidator.extractVerifiedIdentity(ctrlEmail))
         .isInstanceOf(IdTokenVerificationResult.Rejected.class);
   }
 
   @Test
-  void validateAndExtract_controlCharDisplayNames_fallsBackToEmailLocalPart() {
+  void extractVerifiedIdentity_controlCharDisplayNames_fallsBackToEmailLocalPart() {
     var ctrlNames =
         buildJwt(
             Map.of(
                 "sub",
                 "s1",
-                "nonce",
-                "n1",
                 "email",
                 "alice@example.com",
                 "email_verified",
@@ -193,7 +149,7 @@ final class OidcClaimsValidatorTest {
                 "given_name",
                 "Bad\u0000Given"));
 
-    var result = OidcClaimsValidator.validateAndExtract(ctrlNames, "n1");
+    var result = OidcClaimsValidator.extractVerifiedIdentity(ctrlNames);
 
     assertThat(result)
         .isEqualTo(
@@ -202,14 +158,12 @@ final class OidcClaimsValidatorTest {
   }
 
   @Test
-  void validateAndExtract_oversizedDisplayName_capsAtMaxLength() {
+  void extractVerifiedIdentity_oversizedDisplayName_capsAtMaxLength() {
     var longName =
         buildJwt(
             Map.of(
                 "sub",
                 "s1",
-                "nonce",
-                "n1",
                 "email",
                 "alice@example.com",
                 "email_verified",
@@ -217,7 +171,7 @@ final class OidcClaimsValidatorTest {
                 "name",
                 "N".repeat(250)));
 
-    var result = OidcClaimsValidator.validateAndExtract(longName, "n1");
+    var result = OidcClaimsValidator.extractVerifiedIdentity(longName);
 
     assertThat(result)
         .isEqualTo(
@@ -226,7 +180,7 @@ final class OidcClaimsValidatorTest {
   }
 
   @Test
-  void validateAndExtract_surrogatePairCrossingMaxLength_stepsBackWithoutSplitting() {
+  void extractVerifiedIdentity_surrogatePairCrossingMaxLength_stepsBackWithoutSplitting() {
     var emoji = Character.toString(0x1F600);
     var nameWithSplitEmoji = "A".repeat(199) + emoji + "Z";
     var jwt =
@@ -234,8 +188,6 @@ final class OidcClaimsValidatorTest {
             Map.of(
                 "sub",
                 "s1",
-                "nonce",
-                "n1",
                 "email",
                 "alice@example.com",
                 "email_verified",
@@ -243,7 +195,7 @@ final class OidcClaimsValidatorTest {
                 "name",
                 nameWithSplitEmoji));
 
-    var result = OidcClaimsValidator.validateAndExtract(jwt, "n1");
+    var result = OidcClaimsValidator.extractVerifiedIdentity(jwt);
 
     assertThat(result)
         .isEqualTo(
@@ -252,7 +204,7 @@ final class OidcClaimsValidatorTest {
   }
 
   @Test
-  void validateAndExtract_surrogatePairEndingAtMaxLength_preservesCompletePair() {
+  void extractVerifiedIdentity_surrogatePairEndingAtMaxLength_preservesCompletePair() {
     var emoji = Character.toString(0x1F600);
     var nameWithCompleteEmoji = "A".repeat(198) + emoji + "Z";
     var jwt =
@@ -260,8 +212,6 @@ final class OidcClaimsValidatorTest {
             Map.of(
                 "sub",
                 "s1",
-                "nonce",
-                "n1",
                 "email",
                 "alice@example.com",
                 "email_verified",
@@ -269,7 +219,7 @@ final class OidcClaimsValidatorTest {
                 "name",
                 nameWithCompleteEmoji));
 
-    var result = OidcClaimsValidator.validateAndExtract(jwt, "n1");
+    var result = OidcClaimsValidator.extractVerifiedIdentity(jwt);
 
     assertThat(result)
         .isEqualTo(

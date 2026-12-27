@@ -2,7 +2,10 @@ package org.larpconnect.tayt.api.auth;
 
 import com.google.errorprone.annotations.Immutable;
 
-/** Sealed result returned by {@link AuthService#inspectSession(String)}. */
+/**
+ * Sealed result returned by {@link AuthSessionService#inspectSession(TaytAuthenticatedPrincipal,
+ * boolean)}.
+ */
 @Immutable
 public sealed interface SessionLookupResult
     permits SessionLookupResult.Authenticated, SessionLookupResult.Unauthenticated {

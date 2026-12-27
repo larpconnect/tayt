@@ -1,13 +1,14 @@
 package org.larpconnect.tayt.database.auth;
 
+import com.google.common.collect.ImmutableList;
 import com.google.errorprone.annotations.Immutable;
 import java.time.Instant;
 import org.larpconnect.tayt.common.crypto.TokenDigests;
 import org.larpconnect.tayt.common.id.EntityId;
 
 /**
- * Immutable request carrying verified OIDC identity attributes and hashed session metadata for
- * atomic TX 2 user resolution/provisioning and session creation.
+ * Immutable request carrying verified OIDC identity attributes, hashed session metadata, and
+ * authentication factor grants for atomic TX 2 user resolution/provisioning and session creation.
  *
  * @param providerId internal UUIDv7 OIDC provider identifier
  * @param subject immutable upstream OIDC subject ({@code sub} claim)
@@ -17,6 +18,7 @@ import org.larpconnect.tayt.common.id.EntityId;
  *     digest
  * @param createdAt timestamp recorded on newly created rows and the session
  * @param sessionExpiresAt session expiration timestamp strictly after {@code createdAt}
+ * @param factors immutable list of distinct authentication factor grants persisted with the session
  */
 @Immutable
 public record OidcProvisionRequest(
@@ -26,7 +28,8 @@ public record OidcProvisionRequest(
     String displayName,
     String sessionTokenHashBase64Url,
     Instant createdAt,
-    Instant sessionExpiresAt) {
+    Instant sessionExpiresAt,
+    ImmutableList<SessionFactorGrant> factors) {
   /** Normalizes and validates verified OIDC provisioning inputs. */
   public OidcProvisionRequest {
     subject = AuthDatabaseSupport.requireNonBlankTrimmed("subject", subject);
@@ -36,6 +39,7 @@ public record OidcProvisionRequest(
         AuthDatabaseSupport.requireSha256Base64Url(
             "sessionTokenHashBase64Url", sessionTokenHashBase64Url);
     AuthDatabaseSupport.requireExpiryAfterCreated(createdAt, sessionExpiresAt);
+    AuthDatabaseSupport.requireUniqueFactors(factors);
   }
 
   /**
@@ -48,6 +52,7 @@ public record OidcProvisionRequest(
    * @param sessionTokenHash 32-byte SHA-256 digest of the opaque session cookie token
    * @param createdAt creation timestamp
    * @param sessionExpiresAt expiration timestamp strictly after {@code createdAt}
+   * @param factors immutable list of distinct authentication factor grants for the new session
    * @return validated {@link OidcProvisionRequest}
    */
   public static OidcProvisionRequest create(
@@ -57,7 +62,8 @@ public record OidcProvisionRequest(
       String displayName,
       byte[] sessionTokenHash,
       Instant createdAt,
-      Instant sessionExpiresAt) {
+      Instant sessionExpiresAt,
+      ImmutableList<SessionFactorGrant> factors) {
     var validatedHash = AuthDatabaseSupport.requireSha256Hash("sessionTokenHash", sessionTokenHash);
     return new OidcProvisionRequest(
         providerId,
@@ -66,7 +72,8 @@ public record OidcProvisionRequest(
         displayName,
         TokenDigests.encodeBase64Url(validatedHash),
         createdAt,
-        sessionExpiresAt);
+        sessionExpiresAt,
+        factors);
   }
 
   /**
@@ -97,6 +104,8 @@ public record OidcProvisionRequest(
         + createdAt
         + ", sessionExpiresAt="
         + sessionExpiresAt
+        + ", factors="
+        + factors
         + "]";
   }
 }

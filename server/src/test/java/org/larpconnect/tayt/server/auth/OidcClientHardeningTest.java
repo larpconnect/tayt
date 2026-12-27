@@ -37,6 +37,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.client.ClientHttpResponse;
+import org.springframework.security.oauth2.jwt.JwtException;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClientException;
 
@@ -152,8 +153,8 @@ final class OidcClientHardeningTest {
             tokenClient.exchangeAuthorizationCode(
                 URI.create(baseUri + "/token"), "code", "verifier", "http://localhost/cb"))
         .isInstanceOf(OidcTokenExchangeResult.Unavailable.class);
-    assertThat(verifier.verify(jwt, URI.create(baseUri + "/jwks"), "nonce"))
-        .isInstanceOf(IdTokenVerificationResult.Unavailable.class);
+    assertThatThrownBy(() -> verifier.decoderFor(URI.create(baseUri + "/jwks")).decode(jwt))
+        .isInstanceOf(OidcJwksUnavailableException.class);
     assertThat(requestCount.get()).isZero();
   }
 
@@ -176,8 +177,8 @@ final class OidcClientHardeningTest {
             tokenClient.exchangeAuthorizationCode(
                 URI.create(baseUri + "/token"), "code", "verifier", "http://localhost/cb"))
         .isInstanceOf(OidcTokenExchangeResult.Unavailable.class);
-    assertThat(verifier.verify(jwt, URI.create(baseUri + "/jwks"), "nonce-302"))
-        .isInstanceOf(IdTokenVerificationResult.Unavailable.class);
+    assertThatThrownBy(() -> verifier.decoderFor(URI.create(baseUri + "/jwks")).decode(jwt))
+        .isInstanceOf(OidcJwksUnavailableException.class);
   }
 
   @Test
@@ -305,30 +306,38 @@ final class OidcClientHardeningTest {
     var jwt = signTestIdToken("nonce-1", BASE_TIME.plusSeconds(7200));
     var jwksUri = URI.create(baseUri + "/jwks");
 
-    assertThat(httpVerifier.verify(jwt, jwksUri, "nonce-1"))
+    assertThat(
+            OidcClaimsValidator.extractVerifiedIdentity(
+                httpVerifier.decoderFor(jwksUri).decode(jwt)))
         .isInstanceOf(IdTokenVerificationResult.Verified.class);
-    assertThat(httpVerifier.verify(jwt, jwksUri, "nonce-1"))
+    assertThat(
+            OidcClaimsValidator.extractVerifiedIdentity(
+                httpVerifier.decoderFor(jwksUri).decode(jwt)))
         .isInstanceOf(IdTokenVerificationResult.Verified.class);
     assertThat(jwksCalls.get()).isEqualTo(1);
 
     clock.advance(DefaultOidcIdTokenVerifier.DECODER_CACHE_TTL.plusSeconds(1));
-    assertThat(httpVerifier.verify(jwt, jwksUri, "nonce-1"))
+    assertThat(
+            OidcClaimsValidator.extractVerifiedIdentity(
+                httpVerifier.decoderFor(jwksUri).decode(jwt)))
         .isInstanceOf(IdTokenVerificationResult.Verified.class);
     assertThat(jwksCalls.get()).isEqualTo(2);
 
     var httpsVerifier =
         DefaultOidcIdTokenVerifier.create(
             settingsFor(URI.create("https://accounts.google.com")), restClient, clock, clock);
-    assertThat(httpsVerifier.verify(jwt, jwksUri, "nonce-1"))
-        .isInstanceOf(IdTokenVerificationResult.Rejected.class);
-    assertThat(
-            httpsVerifier.verify(
-                jwt, URI.create("https://user@accounts.google.com/jwks"), "nonce-1"))
-        .isInstanceOf(IdTokenVerificationResult.Rejected.class);
-    assertThat(
-            httpsVerifier.verify(
-                jwt, URI.create("https://accounts.google.com/jwks#frag"), "nonce-1"))
-        .isInstanceOf(IdTokenVerificationResult.Rejected.class);
+    assertThatThrownBy(() -> httpsVerifier.decoderFor(jwksUri).decode(jwt))
+        .isInstanceOf(JwtException.class);
+    assertThatThrownBy(() ->
+            httpsVerifier
+                .decoderFor(URI.create("https://user@accounts.google.com/jwks"))
+                .decode(jwt))
+        .isInstanceOf(JwtException.class);
+    assertThatThrownBy(() ->
+            httpsVerifier
+                .decoderFor(URI.create("https://accounts.google.com/jwks#frag"))
+                .decode(jwt))
+        .isInstanceOf(JwtException.class);
   }
 
   private String signTestIdToken(String nonce, Instant expiresAt) throws Exception {

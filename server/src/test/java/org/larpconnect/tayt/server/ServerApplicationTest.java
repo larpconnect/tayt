@@ -12,6 +12,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.SQLTransientConnectionException;
 import java.time.Clock;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.sql.DataSource;
@@ -21,7 +22,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.larpconnect.tayt.api.auth.AuthController;
-import org.larpconnect.tayt.api.auth.AuthService;
+import org.larpconnect.tayt.api.auth.AuthSessionService;
 import org.larpconnect.tayt.api.health.HealthzController;
 import org.larpconnect.tayt.api.profile.ProfileController;
 import org.larpconnect.tayt.api.profile.ProfileService;
@@ -54,6 +55,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.core.env.Environment;
 import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.LazyConnectionDataSourceProxy;
@@ -144,40 +146,39 @@ final class ServerApplicationTest {
         .isNotSameAs(userDataSource);
     assertThat(adminJdbcClient).isNotSameAs(userJdbcClient);
     assertThat(environment.getProperty("spring.threads.virtual.enabled", Boolean.class)).isTrue();
-    assertThat(environment.getProperty("spring.application.name")).isEqualTo("tayt-server");
-    assertThat(environment.getProperty("tayt.database.url"))
-        .isEqualTo("jdbc:postgresql://localhost:5432/tayt");
-    assertThat(environment.getProperty("tayt.database.user.username")).isEqualTo("tayt_user");
-    assertThat(environment.getProperty("tayt.database.admin.username")).isEqualTo("tayt_admin");
-    assertThat(environment.getProperty("tayt.database.hikari.initialization-fail-timeout"))
-        .isEqualTo("-1");
-    assertThat(environment.getProperty("tayt.database.hikari.connection-timeout-ms"))
-        .isEqualTo("2000");
-    assertThat(environment.getProperty("tayt.database.hikari.validation-timeout-ms"))
-        .isEqualTo("1000");
-    assertThat(environment.getProperty("tayt.database.query-timeout-seconds")).isEqualTo("2");
-    assertThat(environment.getProperty("tayt.database.user.max-pool-size")).isEqualTo("10");
-    assertThat(environment.getProperty("tayt.database.admin.max-pool-size")).isEqualTo("5");
-    assertThat(environment.getProperty("management.health.db.enabled")).isEqualTo("false");
-    assertThat(environment.getProperty("tayt.auth.public-base-url"))
-        .isEqualTo("http://localhost:8080");
-    assertThat(environment.getProperty("tayt.auth.google.client-id")).isEmpty();
-    assertThat(environment.getProperty("tayt.auth.google.client-secret")).isEmpty();
-    assertThat(environment.getProperty("tayt.auth.google.issuer-uri"))
-        .isEqualTo("https://accounts.google.com");
-    assertThat(environment.getProperty("server.error.include-stacktrace")).isEqualTo("never");
-    assertThat(environment.getProperty("server.error.include-message")).isEqualTo("never");
-    assertThat(environment.getProperty("server.error.include-exception")).isEqualTo("false");
-    assertThat(environment.getProperty("server.error.whitelabel.enabled")).isEqualTo("false");
-    assertThat(environment.getProperty("tayt.auth.login.max-concurrency")).isEqualTo("3");
-    assertThat(environment.getProperty("tayt.auth.cleanup.interval")).isEqualTo("PT5M");
-    assertThat(environment.getProperty("tayt.auth.cleanup.initial-delay")).isEqualTo("PT1M");
+    var expected =
+        Map.ofEntries(
+            Map.entry("spring.application.name", "tayt-server"),
+            Map.entry("tayt.database.url", "jdbc:postgresql://localhost:5432/tayt"),
+            Map.entry("tayt.database.user.username", "tayt_user"),
+            Map.entry("tayt.database.admin.username", "tayt_admin"),
+            Map.entry("tayt.database.hikari.initialization-fail-timeout", "-1"),
+            Map.entry("tayt.database.hikari.connection-timeout-ms", "2000"),
+            Map.entry("tayt.database.hikari.validation-timeout-ms", "1000"),
+            Map.entry("tayt.database.query-timeout-seconds", "2"),
+            Map.entry("tayt.database.user.max-pool-size", "10"),
+            Map.entry("tayt.database.admin.max-pool-size", "5"),
+            Map.entry("management.health.db.enabled", "false"),
+            Map.entry("tayt.auth.public-base-url", "http://localhost:8080"),
+            Map.entry("tayt.auth.google.client-id", ""),
+            Map.entry("tayt.auth.google.client-secret", ""),
+            Map.entry("tayt.auth.google.issuer-uri", "https://accounts.google.com"),
+            Map.entry("server.error.include-stacktrace", "never"),
+            Map.entry("server.error.include-message", "never"),
+            Map.entry("server.error.include-exception", "false"),
+            Map.entry("server.error.whitelabel.enabled", "false"),
+            Map.entry("tayt.auth.login.max-concurrency", "3"),
+            Map.entry("tayt.auth.admin.max-concurrency", "4"),
+            Map.entry("tayt.auth.cleanup.interval", "PT5M"),
+            Map.entry("tayt.auth.cleanup.initial-delay", "PT1M"));
+    expected.forEach((key, value) -> assertThat(environment.getProperty(key)).isEqualTo(value));
   }
 
   @Test
   void healthz_healthyServer_returnsHttp200UpConformingToOpenApi() {
     assertHealthzUp();
     assertThat(managementStatus("/actuator/health/readiness")).isEqualTo(200);
+    publicClient.post().uri("/healthz").exchange().expectStatus().isEqualTo(405);
   }
 
   @Test
@@ -241,59 +242,34 @@ final class ServerApplicationTest {
   void actuator_managementPortOnly_exposesOnlyHealthProbes() {
     assertThat(managementStatus("/actuator/health/liveness")).isEqualTo(200);
     assertThat(managementStatus("/actuator/health/readiness")).isEqualTo(200);
-    assertThat(managementStatus("/actuator/info")).isEqualTo(404);
-    assertThat(managementStatus("/actuator/env")).isEqualTo(404);
+    assertThat(managementStatus("/actuator/info")).isIn(401, 403, 404);
+    assertThat(managementStatus("/actuator/env")).isIn(401, 403, 404);
   }
 
   @Test
   void actuator_publicPort_doesNotExposeActuatorEndpoints() {
-    assertThat(publicStatus("/actuator/health")).isEqualTo(404);
-    assertThat(publicStatus("/actuator/health/liveness")).isEqualTo(404);
-    assertThat(publicStatus("/actuator/health/readiness")).isEqualTo(404);
+    assertThat(publicStatus("/actuator/health")).isIn(401, 403, 404);
+    assertThat(publicStatus("/actuator/health/liveness")).isIn(401, 403, 404);
+    assertThat(publicStatus("/actuator/health/readiness")).isIn(401, 403, 404);
   }
 
   @Test
-  void healthz_userDatabaseUnavailable_returnsHttp500DownAndFailsReadinessWhileLivenessStaysUp() {
+  void healthz_databaseOutagesAndRecovery_updateReadinessWhileKeepingLivenessUp() {
     stubDatabaseUnavailable(userJdbcClient);
-
     assertDatabaseOutageResponse();
-  }
-
-  @Test
-  void healthz_adminDatabaseUnavailable_returnsHttp500DownAndFailsReadinessWhileLivenessStaysUp() {
-    stubDatabaseUnavailable(adminJdbcClient);
-
-    assertDatabaseOutageResponse();
-  }
-
-  @Test
-  void healthz_bothDatabasesUnavailable_returnsHttp500DownAndFailsReadinessWhileLivenessStaysUp() {
-    stubDatabaseUnavailable(userJdbcClient);
-    stubDatabaseUnavailable(adminJdbcClient);
-
-    assertDatabaseOutageResponse();
-  }
-
-  @Test
-  void healthz_onlyUserDatabaseRestoredAfterOutage_remainsHttp500DownAndFailsReadiness() {
-    stubDatabaseUnavailable(userJdbcClient);
-    stubDatabaseUnavailable(adminJdbcClient);
-    publicStatus("/healthz");
 
     stubDatabaseAvailable(userJdbcClient);
-
+    stubDatabaseUnavailable(adminJdbcClient);
     assertDatabaseOutageResponse();
-  }
 
-  @Test
-  void healthz_bothDatabasesRestoredAfterOutage_recoversToHttp200UpAndRestoresReadiness() {
     stubDatabaseUnavailable(userJdbcClient);
     stubDatabaseUnavailable(adminJdbcClient);
-    publicStatus("/healthz");
+    assertDatabaseOutageResponse();
 
     stubDatabaseAvailable(userJdbcClient);
+    assertDatabaseOutageResponse();
+
     stubDatabaseAvailable(adminJdbcClient);
-
     assertHealthzUp();
     assertThat(managementStatus("/actuator/health/readiness")).isEqualTo(200);
   }
@@ -342,6 +318,12 @@ final class ServerApplicationTest {
     assertThat(sessionRes.getStatus().value()).isEqualTo(200);
     assertThat(assertOpenApiResponse(sessionRes, "GET", "/api/auth/session", 200))
         .isEqualTo("{\"authenticated\":false,\"googleLoginEnabled\":false}");
+    var xsrfCookie =
+        requireNonNull(sessionRes.getResponseHeaders().get(HttpHeaders.SET_COOKIE)).stream()
+            .filter(cookie -> cookie.startsWith("XSRF-TOKEN="))
+            .findFirst()
+            .orElseThrow();
+    assertThat(xsrfCookie).contains("Path=/", "SameSite=Lax").doesNotContain("HttpOnly");
 
     var loginRes =
         publicClient.get().uri("/api/auth/login/google").exchange().expectBody().returnResult();
@@ -353,32 +335,51 @@ final class ServerApplicationTest {
     assertThat(callbackRes.getStatus().value()).isEqualTo(503);
     assertOpenApiResponse(callbackRes, "GET", "/api/auth/callback/google", 503);
 
-    var logoutRes =
+    var missingCsrfLogoutRes =
         publicClient.post().uri("/api/auth/logout").exchange().expectBody().returnResult();
+    assertThat(missingCsrfLogoutRes.getStatus().value()).isEqualTo(403);
+    assertOpenApiResponse(missingCsrfLogoutRes, "POST", "/api/auth/logout", 403);
+
+    var xsrfPair = xsrfCookie.split(";", 2)[0];
+    var xsrfToken = xsrfPair.substring("XSRF-TOKEN=".length());
+    var logoutRes =
+        publicClient
+            .post()
+            .uri("/api/auth/logout")
+            .header(HttpHeaders.COOKIE, xsrfPair)
+            .header("X-XSRF-TOKEN", xsrfToken)
+            .exchange()
+            .expectBody()
+            .returnResult();
     assertThat(logoutRes.getStatus().value()).isEqualTo(204);
     assertOpenApiResponse(logoutRes, "POST", "/api/auth/logout", 204);
   }
 
   private static void assertRequiredNonWebBeans(ConfigurableApplicationContext context) {
     assertThat(context.isActive()).isTrue();
-    assertThat(context.getBean(HealthzController.class)).isNotNull();
-    assertThat(context.getBean(AuthController.class)).isNotNull();
-    assertThat(context.getBean(AuthService.class)).isNotNull();
-    assertThat(context.getBean(ProfileController.class)).isNotNull();
-    assertThat(context.getBean(ProfileService.class)).isNotNull();
-    assertThat(context.getBean(PronounPresetController.class)).isNotNull();
-    assertThat(context.getBean(PronounPresetService.class)).isNotNull();
-    assertThat(context.getBean(PronounPresetRepository.class)).isNotNull();
-    assertThat(context.getBean(Clock.class)).isNotNull();
-    assertThat(context.getBean(OpaqueTokenGenerator.class)).isNotNull();
-    assertThat(context.getBean(GoogleOidcSettings.class)).isNotNull();
-    assertThat(context.getBean(OidcDiscoveryClient.class)).isNotNull();
-    assertThat(context.getBean(GoogleOidcClient.class)).isNotNull();
-    assertThat(context.getBean(OidcIdTokenVerifier.class)).isNotNull();
-    assertThat(context.getBean(AuthExpiredRecordCleanupJob.class)).isNotNull();
-    assertThat(context.getBean(DrainFileHealthIndicator.class)).isNotNull();
-    assertThat(context.getBean(DatabaseProbe.class)).isNotNull();
-    assertThat(context.getBean(DatabaseHealthIndicator.class)).isNotNull();
+    for (var beanType :
+        new Class<?>[] {
+          HealthzController.class,
+          AuthController.class,
+          AuthSessionService.class,
+          ProfileController.class,
+          ProfileService.class,
+          PronounPresetController.class,
+          PronounPresetService.class,
+          PronounPresetRepository.class,
+          Clock.class,
+          OpaqueTokenGenerator.class,
+          GoogleOidcSettings.class,
+          OidcDiscoveryClient.class,
+          GoogleOidcClient.class,
+          OidcIdTokenVerifier.class,
+          AuthExpiredRecordCleanupJob.class,
+          DrainFileHealthIndicator.class,
+          DatabaseProbe.class,
+          DatabaseHealthIndicator.class
+        }) {
+      assertThat(context.getBean(beanType)).isNotNull();
+    }
     assertThat(context.getBeansOfType(HikariDataSource.class)).isEmpty();
     assertThat(context.getBeansOfType(DataSource.class))
         .containsOnlyKeys("userDataSource", "adminDataSource");
@@ -396,14 +397,8 @@ final class ServerApplicationTest {
   private void assertDatabaseOutageResponse() {
     var body = assertHealthzDown();
     assertThat(body)
-        .doesNotContain("sql")
-        .doesNotContain("SQL")
-        .doesNotContain("database")
-        .doesNotContain("postgres")
-        .doesNotContain("08001")
-        .doesNotContain("unreachable")
-        .doesNotContain("tayt_user")
-        .doesNotContain("tayt_admin");
+        .doesNotContain("sql", "SQL", "database", "postgres", "08001", "unreachable")
+        .doesNotContain("tayt_user", "tayt_admin");
     assertThat(managementStatus("/actuator/health/readiness")).isEqualTo(503);
     assertThat(managementStatus("/actuator/health/liveness")).isEqualTo(200);
   }

@@ -55,12 +55,17 @@ The `:server` application SHALL disable duplicate auto-configured `db` health ch
 - **THEN** `GET /healthz` through the **Front Door Proxy** automatically recovers to HTTP `200` with `Content-Type: application/json` and body `{"status": "UP"}` conforming to `openapi.json`, and `:8081/actuator/health/readiness` recovers to HTTP `200`
 
 ### Requirement: Dual TransactionTemplate runners and RLS session-context isolation in `:database`
-The `:database` module (`DatabaseModuleConfiguration`) SHALL expose `@AdminDatabase` (`adminDataSource`) and `@Primary` (`userDataSource` with transaction-local `set_config('tayt.current_user_id', ?, true)`) `TransactionTemplate` runners alongside schema-qualified JDBC repositories for OIDC handshakes, **User** registration, atomic onboarding completion, sessions, `pronoun_presets` reads, and RLS **Profile** reads/updates.
+The `:database` module (`DatabaseModuleConfiguration`) SHALL remain free of `org.springframework.security..` dependencies and expose `@AdminDatabase` and `@Primary` (`set_config('tayt.current_user_id', ?, true)`) `TransactionTemplate` runners alongside schema-qualified JDBC repositories for OIDC handshakes, **User** registration, onboarding, sessions and `user_session_factors`, `pronoun_presets`, and RLS **Profile** reads/updates.
 
 #### Scenario: Admin transaction runner atomically commits or rolls back multi-table User registration on adminDataSource
 - **GIVEN** `DatabaseModuleConfiguration` wires the `@AdminDatabase` transaction runner to `adminDataSource` (`tayt_admin`)
-- **WHEN** a new-**User** registration operation inserts across `tayt_user.users`, `tayt_user.user_profiles`, `tayt_user.user_emails`, `tayt_user.user_email_verifications`, `tayt_user.user_primary_emails`, `tayt_admin.oauth_identities`, and `tayt_admin.user_sessions` using schema-qualified SQL
+- **WHEN** a new-**User** registration operation inserts across `tayt_user.users`, `tayt_user.user_profiles`, `tayt_user.user_emails`, `tayt_user.user_email_verifications`, `tayt_user.user_primary_emails`, `tayt_admin.oauth_identities`, `tayt_admin.user_sessions`, and `tayt_admin.user_session_factors` using schema-qualified SQL
 - **THEN** all statements execute within a single `adminDataSource` JDBC transaction (independently of `tayt_admin`'s `tayt_admin, public` `search_path`), committing all rows together on success and rolling back every row if any constraint or statement fails
+
+#### Scenario: Active session lookup resolves User identifiers and persisted factor grants on adminDataSource
+- **GIVEN** an unexpired session `token_hash` exists in `tayt_admin.user_sessions` linked to `tayt_user.users (id, public_id)` and one or more rows in `tayt_admin.user_session_factors`
+- **WHEN** the `@AdminDatabase` auth repository queries the active session by `token_hash` and current UTC timestamp
+- **THEN** `:database` returns the internal UUIDv7 `UserId`, external UUIDv4 `PublicUserId`, session lifecycle timestamps, and immutable list of persisted `(factor, issued_at)` records without importing `org.springframework.security..`, and returns empty when the session is missing or expired
 
 #### Scenario: Admin transaction runner atomically commits onboarding completion across tayt_user Profile tables and tayt_admin.user_onboarding_completions
 - **GIVEN** `DatabaseModuleConfiguration` wires the `@AdminDatabase` transaction runner to `adminDataSource` (`tayt_admin`)

@@ -1,5 +1,6 @@
 package org.larpconnect.tayt.server;
 
+import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -9,6 +10,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.google.common.collect.ImmutableList;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Optional;
@@ -54,14 +56,15 @@ final class ServerProfileFlowTest {
   @MockitoBean private PronounPresetRepository pronounPresetRepository;
 
   private final UuidGenerator uuidGenerator = UuidGenerator.system();
+  private final String baseUrl;
   private final RestTestClient publicClient;
   private final OpenApiContractValidator contractValidator =
       OpenApiContractValidator.fromDefaultClasspath();
 
   @Autowired
   ServerProfileFlowTest(@LocalServerPort int serverPort) {
-    this.publicClient =
-        RestTestClient.bindToServer().baseUrl("http://localhost:" + serverPort).build();
+    this.baseUrl = "http://localhost:" + serverPort;
+    this.publicClient = RestTestClient.bindToServer().baseUrl(this.baseUrl).build();
   }
 
   @BeforeEach
@@ -74,7 +77,10 @@ final class ServerProfileFlowTest {
     var missingCookie =
         publicClient.get().uri("/api/v1/users/me/profile").exchange().expectBody().returnResult();
     assertOpenApi("GET", "/api/v1/users/me/profile", 401, missingCookie);
-    assertThat(missingCookie.getResponseHeaders().get(HttpHeaders.SET_COOKIE)).isNullOrEmpty();
+    var missingSetCookies = missingCookie.getResponseHeaders().get(HttpHeaders.SET_COOKIE);
+    if (missingSetCookies != null) {
+      assertThat(missingSetCookies).noneMatch(cookie -> cookie.startsWith("tayt_session="));
+    }
 
     when(adminAuthRepository.findActiveSession(eq(TokenDigests.sha256("stale")), any()))
         .thenReturn(Optional.empty());
@@ -87,8 +93,8 @@ final class ServerProfileFlowTest {
             .expectBody()
             .returnResult();
     assertOpenApi("GET", "/api/v1/pronounPresets", 401, staleCookie);
-    assertThat(staleCookie.getResponseHeaders().getFirst(HttpHeaders.SET_COOKIE))
-        .contains("tayt_session=", "Max-Age=0");
+    assertThat(staleCookie.getResponseHeaders().get(HttpHeaders.SET_COOKIE))
+        .anySatisfy(cookie -> assertThat(cookie).contains("tayt_session=", "Max-Age=0"));
   }
 
   @Test
@@ -288,6 +294,82 @@ final class ServerProfileFlowTest {
     assertOpenApi("GET", missingPath, 404, getAuthenticated(missingPath));
   }
 
+  @Test
+  void mutatingProfileEndpoints_missingCsrfToken_returnOpenApiValid403WithoutMutatingDatabase() {
+    var userId = uuidGenerator.nextUserId();
+    var publicId = uuidGenerator.nextPublicUserId();
+    stubActiveSessionAndProfile(userId, publicId);
+
+    var patchRes =
+        publicClient
+            .patch()
+            .uri("/api/v1/users/me/profile")
+            .header(HttpHeaders.COOKIE, SESSION_COOKIE)
+            .header(HttpHeaders.ORIGIN, "http://localhost:8080")
+            .header("Sec-Fetch-Site", "same-origin")
+            .contentType(MediaType.APPLICATION_JSON)
+            .body("{\"displayName\":\"Blocked\"}")
+            .exchange()
+            .expectBody()
+            .returnResult();
+    assertOpenApi("PATCH", "/api/v1/users/me/profile", 403, patchRes);
+
+    var postRes =
+        publicClient
+            .post()
+            .uri("/api/v1/users/me:completeOnboarding")
+            .header(HttpHeaders.COOKIE, SESSION_COOKIE)
+            .header(HttpHeaders.ORIGIN, "http://localhost:8080")
+            .header("Sec-Fetch-Site", "same-origin")
+            .contentType(MediaType.APPLICATION_JSON)
+            .body("{\"profile\":{\"displayName\":\"Blocked\"}}")
+            .exchange()
+            .expectBody()
+            .returnResult();
+    assertOpenApi("POST", "/api/v1/users/me:completeOnboarding", 403, postRes);
+    verify(userAccountRepository, never()).updateProfile(any(), any(), any());
+    verify(adminAuthRepository, never()).completeOnboarding(any(), any(), any());
+  }
+
+  @Test
+  void encodedV1ProfilePatch_crossSiteOrNonJson_returns403And415() {
+    var userId = uuidGenerator.nextUserId();
+    var publicId = uuidGenerator.nextPublicUserId();
+    stubActiveSessionAndProfile(userId, publicId);
+    var xsrfToken = fetchXsrfToken();
+
+    var encodedProfileUri = URI.create(baseUrl + "/api/%761/users/me/profile");
+    var crossSite =
+        publicClient
+            .patch()
+            .uri(encodedProfileUri)
+            .header(HttpHeaders.COOKIE, SESSION_COOKIE + "; XSRF-TOKEN=" + xsrfToken)
+            .header("X-XSRF-TOKEN", xsrfToken)
+            .header(HttpHeaders.ORIGIN, "https://evil.example")
+            .contentType(MediaType.APPLICATION_JSON)
+            .body("{\"displayName\":\"Blocked\"}")
+            .exchange()
+            .expectBody()
+            .returnResult();
+    assertThat(crossSite.getStatus().value()).isEqualTo(403);
+
+    var nonJson =
+        publicClient
+            .patch()
+            .uri(encodedProfileUri)
+            .header(HttpHeaders.COOKIE, SESSION_COOKIE + "; XSRF-TOKEN=" + xsrfToken)
+            .header("X-XSRF-TOKEN", xsrfToken)
+            .header(HttpHeaders.ORIGIN, "http://localhost:8080")
+            .header("Sec-Fetch-Site", "same-origin")
+            .contentType(MediaType.TEXT_PLAIN)
+            .body("plain text")
+            .exchange()
+            .expectBody()
+            .returnResult();
+    assertThat(nonJson.getStatus().value()).isEqualTo(415);
+    verify(userAccountRepository, never()).updateProfile(any(), any(), any());
+  }
+
   private EntityExchangeResult<byte[]> getAuthenticated(String uri) {
     return publicClient
         .get()
@@ -299,10 +381,12 @@ final class ServerProfileFlowTest {
   }
 
   private EntityExchangeResult<byte[]> patchSameOrigin(String uri, String body) {
+    var xsrfToken = fetchXsrfToken();
     return publicClient
         .patch()
         .uri(uri)
-        .header(HttpHeaders.COOKIE, SESSION_COOKIE)
+        .header(HttpHeaders.COOKIE, SESSION_COOKIE + "; XSRF-TOKEN=" + xsrfToken)
+        .header("X-XSRF-TOKEN", xsrfToken)
         .header(HttpHeaders.ORIGIN, "http://localhost:8080")
         .header("Sec-Fetch-Site", "same-origin")
         .contentType(MediaType.APPLICATION_JSON)
@@ -313,10 +397,12 @@ final class ServerProfileFlowTest {
   }
 
   private EntityExchangeResult<byte[]> postSameOrigin(String uri, String body) {
+    var xsrfToken = fetchXsrfToken();
     return publicClient
         .post()
         .uri(uri)
-        .header(HttpHeaders.COOKIE, SESSION_COOKIE)
+        .header(HttpHeaders.COOKIE, SESSION_COOKIE + "; XSRF-TOKEN=" + xsrfToken)
+        .header("X-XSRF-TOKEN", xsrfToken)
         .header(HttpHeaders.ORIGIN, "http://localhost:8080")
         .header("Sec-Fetch-Site", "same-origin")
         .contentType(MediaType.APPLICATION_JSON)
@@ -326,12 +412,28 @@ final class ServerProfileFlowTest {
         .returnResult();
   }
 
+  private String fetchXsrfToken() {
+    var sessionRes =
+        publicClient.get().uri("/api/auth/session").exchange().expectBody().returnResult();
+    var cookies = requireNonNull(sessionRes.getResponseHeaders().get(HttpHeaders.SET_COOKIE));
+    var xsrfCookie =
+        cookies.stream()
+            .filter(cookie -> cookie.startsWith("XSRF-TOKEN="))
+            .findFirst()
+            .orElseThrow();
+    return xsrfCookie.split(";", 2)[0].substring("XSRF-TOKEN=".length());
+  }
+
   private void stubActiveSessionAndProfile(UserId userId, PublicUserId publicId) {
     when(adminAuthRepository.findActiveSession(eq(sessionHash()), any()))
         .thenReturn(
             Optional.of(
                 new UserSessionRecord(
-                    userId, Instant.now().minusSeconds(60), Instant.now().plusSeconds(3600))));
+                    userId,
+                    publicId,
+                    Instant.now().minusSeconds(60),
+                    Instant.now().plusSeconds(3600),
+                    ImmutableList.of())));
     when(userAccountRepository.findProfileById(userId))
         .thenReturn(
             Optional.of(

@@ -4,119 +4,62 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
-import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Public Spring MVC controller exposing the OpenAPI-governed {@code /api/auth/*} browser
- * authentication endpoints.
+ * Public Spring MVC controller exposing the OpenAPI-governed {@code GET /api/auth/session} browser
+ * session inspection endpoint. Protocol ceremonies ({@code /api/auth/login/*}, {@code
+ * /api/auth/callback/*}, and {@code POST /api/auth/logout}) are owned by {@code :server}'s Spring
+ * Security {@code SecurityFilterChain} ({@link AuthCeremonyRoutes}).
  */
 @RestController
 public final class AuthController {
   /** Canonical path for browser session inspection. */
   public static final String SESSION_PATH = "/api/auth/session";
 
-  /** Canonical path for initiating Google OIDC login. */
-  public static final String GOOGLE_LOGIN_PATH = "/api/auth/login/google";
-
-  /** Canonical path for completing Google OIDC authorization callbacks. */
-  public static final String GOOGLE_CALLBACK_PATH = "/api/auth/callback/google";
-
-  /** Canonical path for revoking an active browser session. */
-  public static final String LOGOUT_PATH = "/api/auth/logout";
-
-  private static final String SEC_FETCH_SITE_HEADER = "Sec-Fetch-Site";
-
-  private final AuthService authService;
+  private final AuthSessionService authSessionService;
   private final SessionCookieSupport cookieSupport;
-  private final SameOriginRequestValidator originValidator;
   private final AuthHttpResponseFactory responseFactory;
 
   private AuthController(
-      AuthService authService,
+      AuthSessionService authSessionService,
       SessionCookieSupport cookieSupport,
-      SameOriginRequestValidator originValidator,
       AuthHttpResponseFactory responseFactory) {
-    this.authService = authService;
+    this.authSessionService = authSessionService;
     this.cookieSupport = cookieSupport;
-    this.originValidator = originValidator;
     this.responseFactory = responseFactory;
   }
 
-  /** Creates a new {@link AuthController} wired with the given service port and HTTP settings. */
-  public static AuthController create(AuthService authService, AuthHttpSettings settings) {
+  /**
+   * Creates a new {@link AuthController} wired with the given session service and HTTP settings.
+   */
+  public static AuthController create(
+      AuthSessionService authSessionService, AuthHttpSettings settings) {
     var cookieSupport = SessionCookieSupport.create(settings);
-    var originValidator = SameOriginRequestValidator.create(settings);
     var responseFactory = AuthHttpResponseFactory.create(cookieSupport);
-    return create(authService, cookieSupport, originValidator, responseFactory);
+    return create(authSessionService, cookieSupport, responseFactory);
   }
 
   static AuthController create(
-      AuthService authService,
+      AuthSessionService authSessionService,
       SessionCookieSupport cookieSupport,
-      SameOriginRequestValidator originValidator,
       AuthHttpResponseFactory responseFactory) {
-    return new AuthController(authService, cookieSupport, originValidator, responseFactory);
+    return new AuthController(authSessionService, cookieSupport, responseFactory);
   }
 
   /**
-   * Inspects the current browser session cookie and returns HTTP 200 JSON describing the signed-in
-   * or signed-out state without emitting HTTP 401.
+   * Inspects the current Spring Security principal and returns HTTP 200 JSON describing the
+   * signed-in or signed-out state without emitting HTTP 401.
    */
   @GetMapping(path = SESSION_PATH, produces = MediaType.APPLICATION_JSON_VALUE)
-  public ResponseEntity<AuthSessionResponse> session(@RequestHeader HttpHeaders headers) {
-    var rawSessionToken = cookieSupport.extractSessionToken(headers);
-    var lookupResult = authService.inspectSession(rawSessionToken);
-    return responseFactory.sessionResponse(lookupResult);
-  }
-
-  /**
-   * Initiates Google OIDC login, responding with HTTP 302 {@code Location} or HTTP 503 {@code
-   * application/problem+json} when unconfigured or unavailable.
-   */
-  @GetMapping(path = GOOGLE_LOGIN_PATH)
-  public ResponseEntity<?> initiateGoogleLogin() {
-    var loginResult = authService.initiateGoogleLogin();
-    return responseFactory.loginResponse(loginResult);
-  }
-
-  /**
-   * Completes the Google OIDC authorization code callback, verifying the browser-bound {@code
-   * tayt_oauth_state} cookie and returning HTTP 302 to {@code /} with an {@code HttpOnly;
-   * SameSite=Lax} session cookie (and expired correlation cookie) or an RFC 9457 error response.
-   */
-  @GetMapping(path = GOOGLE_CALLBACK_PATH)
-  public ResponseEntity<?> handleGoogleCallback(
-      @RequestParam(name = "code", required = false) @Nullable String code,
-      @RequestParam(name = "state", required = false) @Nullable String state,
-      @RequestParam(name = "error", required = false) @Nullable String error,
-      @RequestParam(name = "error_description", required = false) @Nullable String errorDescription,
+  public ResponseEntity<AuthSessionResponse> session(
+      @AuthenticationPrincipal @Nullable TaytAuthenticatedPrincipal principal,
       @RequestHeader HttpHeaders headers) {
-    var rawBindingToken = cookieSupport.extractOauthStateToken(headers);
-    var callbackResult =
-        authService.completeGoogleCallback(code, state, rawBindingToken, error, errorDescription);
-    return responseFactory.callbackResponse(callbackResult);
-  }
-
-  /**
-   * Validates same-origin request headers, revokes the matching server-side session, expires the
-   * browser session cookie, and returns HTTP 204 (or HTTP 403 on cross-site/mismatched origin).
-   */
-  @PostMapping(path = LOGOUT_PATH)
-  public ResponseEntity<?> logout(@RequestHeader HttpHeaders headers) {
-    return originValidator.routeHeaders(
-        headers.getOrEmpty(HttpHeaders.ORIGIN),
-        headers.getOrEmpty(SEC_FETCH_SITE_HEADER),
-        () -> executeLogout(headers),
-        responseFactory::logoutForbidden);
-  }
-
-  private ResponseEntity<Void> executeLogout(HttpHeaders headers) {
-    var rawSessionToken = cookieSupport.extractSessionToken(headers);
-    authService.logout(rawSessionToken);
-    return responseFactory.logoutNoContent();
+    var staleSessionCookiePresent = cookieSupport.hasSessionCookie(headers);
+    var lookupResult = authSessionService.inspectSession(principal, staleSessionCookiePresent);
+    return responseFactory.sessionResponse(lookupResult);
   }
 }

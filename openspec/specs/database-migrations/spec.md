@@ -11,7 +11,7 @@ The `:migration` application module (`org.larpconnect.tayt.migration`) SHALL app
 #### Scenario: Migration CLI applies pending Flyway migrations and records history in schema tayt
 - **GIVEN** a reachable PostgreSQL 19+ `tayt` database with `NOSUPERUSER` role `tayt` provisioned and `TAYT_DATABASE_URL`, `TAYT_DATABASE_MIGRATION_USERNAME` (defaulting to `tayt`), and non-blank `TAYT_DATABASE_MIGRATION_PASSWORD` configured
 - **WHEN** `org.larpconnect.tayt.migration.MigrationApplication` executes against an unmigrated database
-- **THEN** Flyway creates schema `tayt` if absent, records applied versioned migrations in `tayt.flyway_schema_history`, applies `V1__initialize_schemas_and_privileges.sql`, `V2__create_identity_and_oauth_tables.sql`, and `V3__add_profile_details_and_onboarding.sql` in order, and exits with code `0`
+- **THEN** Flyway creates schema `tayt` if absent, records applied versioned migrations in `tayt.flyway_schema_history`, applies `V1__initialize_schemas_and_privileges.sql`, `V2__create_identity_and_oauth_tables.sql`, `V3__add_profile_details_and_onboarding.sql`, and `V4__add_user_session_factors.sql` in order, and exits with code `0`
 
 #### Scenario: Migration CLI runs idempotently when all migrations are already applied
 - **GIVEN** `MigrationApplication` has already applied all available versioned migrations to the target `tayt` database
@@ -74,3 +74,16 @@ The `:migration` module SHALL ship `V3__add_profile_details_and_onboarding.sql` 
 - **GIVEN** `V3__add_profile_details_and_onboarding.sql` has been applied and two distinct **User** accounts exist with onboarding completions, pronouns, and backgrounds
 - **WHEN** queries and write attempts execute as `tayt_user` (both without `tayt.current_user_id` set and with `SET LOCAL tayt.current_user_id` set to the first **User**'s UUID)
 - **THEN** `tayt_user` can `SELECT` the eight rows of `tayt_admin.pronoun_presets` while `INSERT`, `UPDATE`, and `DELETE` on `tayt_admin.pronoun_presets` and `tayt_admin.user_onboarding_completions` are denied, `tayt_user` continues receiving permission denied on `tayt_admin.oauth_providers`, `tayt_admin.oauth_identities`, `tayt_admin.oauth_authorization_requests`, and `tayt_admin.user_sessions`, `tayt_user` sees zero rows in `tayt_admin.user_onboarding_completions`, `tayt_user.user_profile_pronouns`, and `tayt_user.user_profile_backgrounds` when `tayt.current_user_id` is unset, and `tayt_user` reads only the first **User**'s completion row and reads/writes only the first **User**'s pronoun and background rows when `tayt.current_user_id` is set to that **User**'s UUID
+
+### Requirement: Declarative V4 3NF-5NF session factor authority persistence schema
+The `:migration` module SHALL ship `V4__add_user_session_factors.sql` creating `tayt_admin.user_session_factors` as a `NOT NULL` 3NF–5NF child table of `tayt_admin.user_sessions` (`ON DELETE CASCADE`) storing completed authentication factor identifiers and `issued_at` timestamps with zero sequential IDs, zero nullable columns, and zero table privileges granted to `tayt_user`.
+
+#### Scenario: V4 migration creates tayt_admin.user_session_factors with cascading session FK and non-blank factor constraints
+- **GIVEN** `V1__initialize_schemas_and_privileges.sql`, `V2__create_identity_and_oauth_tables.sql`, and `V3__add_profile_details_and_onboarding.sql` have been applied to the `tayt` database
+- **WHEN** `:migration` executes `V4__add_user_session_factors.sql` as role `tayt`
+- **THEN** PostgreSQL creates `tayt_admin.user_session_factors` (`token_hash BYTEA NOT NULL REFERENCES tayt_admin.user_sessions (token_hash) ON DELETE CASCADE`, `factor TEXT NOT NULL`, `issued_at TIMESTAMPTZ NOT NULL`, `PRIMARY KEY (token_hash, factor)`) enforcing `octet_length(token_hash) = 32` and `factor = btrim(factor) AND length(factor) > 0 AND length(factor) <= 100` `CHECK` constraints with zero sequential primary keys and zero nullable columns
+
+#### Scenario: tayt_user is denied access to tayt_admin.user_session_factors while session deletion cascades factor rows
+- **GIVEN** `V4__add_user_session_factors.sql` has been applied and `tayt_admin` has inserted a `tayt_admin.user_sessions` row and a corresponding `tayt_admin.user_session_factors` row
+- **WHEN** `tayt_user` attempts to `SELECT`, `INSERT`, `UPDATE`, or `DELETE` on `tayt_admin.user_session_factors`, and `tayt_admin` subsequently deletes the parent row from `tayt_admin.user_sessions`
+- **THEN** PostgreSQL denies every `tayt_user` operation on `tayt_admin.user_session_factors` with permission denied, and deleting the parent `tayt_admin.user_sessions` row automatically removes its `tayt_admin.user_session_factors` rows

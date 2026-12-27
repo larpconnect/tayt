@@ -12,13 +12,13 @@ import java.util.concurrent.Executors;
  * Shared Caffeine cache and monotonic {@link Ticker} helpers for OIDC metadata, JWKS decoders, and
  * provider resolution caches.
  */
-final class OidcCacheTickers {
+public final class OidcCacheTickers {
   private static final Executor virtualThreadExecutor = Executors.newVirtualThreadPerTaskExecutor();
 
   private OidcCacheTickers() {}
 
   /** Returns Caffeine's monotonic system ticker ({@link System#nanoTime()}) for production use. */
-  static Ticker systemTicker() {
+  public static Ticker systemTicker() {
     return Ticker.systemTicker();
   }
 
@@ -26,7 +26,8 @@ final class OidcCacheTickers {
    * Creates a bounded Caffeine {@link AsyncCache} executing shared cache loads on virtual threads
    * outside map bin locks without inheriting an individual caller's trace context.
    */
-  static <K, V> AsyncCache<K, V> createAsyncCache(Duration ttl, long maxSize, Ticker ticker) {
+  public static <K, V> AsyncCache<K, V> createAsyncCache(
+      Duration ttl, long maxSize, Ticker ticker) {
     return Caffeine.newBuilder()
         .expireAfterWrite(ttl)
         .maximumSize(maxSize)
@@ -36,7 +37,7 @@ final class OidcCacheTickers {
   }
 
   /** Creates a bounded synchronous Caffeine {@link Cache} for pure in-memory entries. */
-  static <K, V> Cache<K, V> createCache(Duration ttl, long maxSize, Ticker ticker) {
+  public static <K, V> Cache<K, V> createCache(Duration ttl, long maxSize, Ticker ticker) {
     return Caffeine.newBuilder().expireAfterWrite(ttl).maximumSize(maxSize).ticker(ticker).build();
   }
 }

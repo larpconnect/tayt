@@ -17,6 +17,7 @@ final class MigrationScriptContractTest {
       "db/migration/V2__create_identity_and_oauth_tables.sql";
   private static final String V3_RESOURCE_PATH =
       "db/migration/V3__add_profile_details_and_onboarding.sql";
+  private static final String V4_RESOURCE_PATH = "db/migration/V4__add_user_session_factors.sql";
   private static final Pattern SQL_LINE_COMMENT_PATTERN = Pattern.compile("(?m)--.*$");
   private static final Pattern SEQUENTIAL_ID_PATTERN =
       Pattern.compile(
@@ -315,6 +316,25 @@ final class MigrationScriptContractTest {
     assertThat(ONBOARDING_USER_SELECT_POLICY_PATTERN.matcher(sql).find()).isTrue();
     assertThat(PROFILE_PRONOUNS_USER_ALL_POLICY_PATTERN.matcher(sql).find()).isTrue();
     assertThat(PROFILE_BACKGROUNDS_USER_ALL_POLICY_PATTERN.matcher(sql).find()).isTrue();
+  }
+
+  @Test
+  void v4Migration_sessionFactors_enforcesCascadingFkNotNullConstraintsAndZeroGrants()
+      throws IOException {
+    var sql = stripLineComments(loadSql(V4_RESOURCE_PATH));
+
+    assertThat(sql)
+        .contains("CREATE TABLE tayt_admin.user_session_factors (")
+        .contains("token_hash BYTEA NOT NULL")
+        .contains("REFERENCES tayt_admin.user_sessions (token_hash) ON DELETE CASCADE")
+        .contains("factor TEXT NOT NULL")
+        .contains("issued_at TIMESTAMPTZ NOT NULL")
+        .contains("PRIMARY KEY (token_hash, factor)")
+        .contains("CHECK (octet_length(token_hash) = 32)")
+        .contains("CHECK (factor = btrim(factor) AND length(factor) > 0 AND length(factor) <= 100)")
+        .doesNotContainIgnoringCase("GRANT ");
+    assertThat(SEQUENTIAL_ID_PATTERN.matcher(sql).find()).isFalse();
+    assertThat(NULLABLE_COLUMN_PATTERN.matcher(sql).find()).isFalse();
   }
 
   private String loadSql(String resourcePath) throws IOException {

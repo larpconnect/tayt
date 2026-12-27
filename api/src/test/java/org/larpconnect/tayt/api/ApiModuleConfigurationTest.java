@@ -14,6 +14,7 @@ import org.springframework.boot.availability.ReadinessState;
 import org.springframework.boot.health.contributor.Health;
 import org.springframework.boot.health.contributor.HealthIndicator;
 import org.springframework.boot.health.registry.DefaultHealthContributorRegistry;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 
 final class ApiModuleConfigurationTest {
@@ -66,7 +67,7 @@ final class ApiModuleConfigurationTest {
   }
 
   @Test
-  void authController_registeredWithSettingsAndService_wiresEndpoints() {
+  void authController_registeredWithSettingsAndService_wiresEndpointsAndOrderedFilters() {
     var configuration = new ApiModuleConfiguration();
     var settings =
         configuration.authHttpSettings(
@@ -76,14 +77,14 @@ final class ApiModuleConfigurationTest {
     var presetController =
         configuration.pronounPresetController(new StubPronounPresetService(), settings);
 
-    var response = controller.initiateGoogleLogin();
+    var response = controller.session(null, new HttpHeaders());
 
-    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
     assertThat(profileController).isNotNull();
     assertThat(presetController).isNotNull();
     var securityFilter = configuration.apiSecurityHeadersFilter();
     var traceFilter = configuration.apiTraceIdFilter();
-    var mutationFilter = configuration.apiMutationGuardFilter(settings);
+    var mutationFilter = configuration.apiMutationGuardFilter();
     assertThat(securityFilter.getOrder()).isLessThan(traceFilter.getOrder());
     assertThat(traceFilter.getOrder()).isLessThan(mutationFilter.getOrder());
     assertThat(configuration.apiExceptionHandler()).isNotNull();

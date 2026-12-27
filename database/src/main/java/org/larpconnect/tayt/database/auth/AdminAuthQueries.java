@@ -2,6 +2,7 @@ package org.larpconnect.tayt.database.auth;
 
 import static java.util.Objects.requireNonNull;
 
+import com.google.common.collect.ImmutableList;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -79,11 +80,12 @@ final class AdminAuthQueries {
         AND expires_at > :now
       RETURNING provider_id, nonce, pkce_code_verifier, redirect_uri, expires_at
       """;
-  static final String FIND_IDENTITY_USER_ID_SQL =
+  static final String FIND_IDENTITY_IDS_SQL =
       """
-      SELECT user_id
-      FROM tayt_admin.oauth_identities
-      WHERE provider_id = :providerId AND subject = :subject
+      SELECT i.user_id, u.public_id
+      FROM tayt_admin.oauth_identities i
+      JOIN tayt_user.users u ON u.id = i.user_id
+      WHERE i.provider_id = :providerId AND i.subject = :subject
       """;
   static final String EXISTS_USER_EMAIL_SQL =
       """
@@ -139,11 +141,19 @@ final class AdminAuthQueries {
       INSERT INTO tayt_admin.user_sessions (token_hash, user_id, created_at, expires_at)
       VALUES (:tokenHash, :userId, :createdAt, :expiresAt)
       """;
+  static final String INSERT_USER_SESSION_FACTOR_SQL =
+      """
+      INSERT INTO tayt_admin.user_session_factors (token_hash, factor, issued_at)
+      VALUES (:tokenHash, :factor, :issuedAt)
+      """;
   static final String FIND_ACTIVE_SESSION_SQL =
       """
-      SELECT user_id, created_at, expires_at
-      FROM tayt_admin.user_sessions
-      WHERE token_hash = :tokenHash AND expires_at > :now
+      SELECT s.user_id, u.public_id, s.created_at, s.expires_at, f.factor, f.issued_at
+      FROM tayt_admin.user_sessions s
+      JOIN tayt_user.users u ON u.id = s.user_id
+      LEFT JOIN tayt_admin.user_session_factors f ON f.token_hash = s.token_hash
+      WHERE s.token_hash = :tokenHash AND s.expires_at > :now
+      ORDER BY f.issued_at ASC, f.factor ASC
       """;
   static final String DELETE_SESSION_SQL =
       """
@@ -218,12 +228,13 @@ final class AdminAuthQueries {
         .optional();
   }
 
-  Optional<UserId> findIdentityUserId(EntityId providerId, String subject) {
+  Optional<AuthDatabaseSupport.UserIdentityIds> findIdentityIds(
+      EntityId providerId, String subject) {
     return adminJdbcClient
-        .sql(FIND_IDENTITY_USER_ID_SQL)
+        .sql(FIND_IDENTITY_IDS_SQL)
         .param("providerId", providerId.value())
         .param("subject", subject)
-        .query(AdminAuthQueries::mapUserIdRow)
+        .query(AdminAuthQueries::mapUserIdentityIdsRow)
         .optional();
   }
 
@@ -310,13 +321,26 @@ final class AdminAuthQueries {
         .update();
   }
 
-  Optional<UserSessionRecord> findActiveSession(byte[] tokenHash, Instant now) {
-    return adminJdbcClient
-        .sql(FIND_ACTIVE_SESSION_SQL)
-        .param("tokenHash", tokenHash)
-        .param("now", AuthDatabaseSupport.toUtcOffsetDateTime(now))
-        .query(AdminAuthQueries::mapUserSessionRow)
-        .optional();
+  void insertUserSessionFactors(byte[] tokenHash, ImmutableList<SessionFactorGrant> factors) {
+    for (var factor : factors) {
+      adminJdbcClient
+          .sql(INSERT_USER_SESSION_FACTOR_SQL)
+          .param("tokenHash", tokenHash)
+          .param("factor", factor.factor())
+          .param("issuedAt", AuthDatabaseSupport.toUtcOffsetDateTime(factor.issuedAt()))
+          .update();
+    }
+  }
+
+  ImmutableList<AuthDatabaseSupport.ActiveSessionJoinedRow> findActiveSessionRows(
+      byte[] tokenHash, Instant now) {
+    return ImmutableList.copyOf(
+        adminJdbcClient
+            .sql(FIND_ACTIVE_SESSION_SQL)
+            .param("tokenHash", tokenHash)
+            .param("now", AuthDatabaseSupport.toUtcOffsetDateTime(now))
+            .query(AdminAuthQueries::mapActiveSessionJoinedRow)
+            .list());
   }
 
   int deleteSession(byte[] tokenHash) {
@@ -363,15 +387,21 @@ final class AdminAuthQueries {
         new EntityId(providerId), nonce, pkceCodeVerifier, redirectUri, expiresAt);
   }
 
-  private static UserId mapUserIdRow(ResultSet rs, int rowNum) throws SQLException {
+  private static AuthDatabaseSupport.UserIdentityIds mapUserIdentityIdsRow(ResultSet rs, int rowNum)
+      throws SQLException {
     var userId = requireNonNull(rs.getObject("user_id", UUID.class), "user_id must not be null");
-    return new UserId(userId);
+    var publicId =
+        requireNonNull(rs.getObject("public_id", UUID.class), "public_id must not be null");
+    return new AuthDatabaseSupport.UserIdentityIds(new UserId(userId), new PublicUserId(publicId));
   }
 
-  private static UserSessionRecord mapUserSessionRow(ResultSet rs, int rowNum) throws SQLException {
+  private static AuthDatabaseSupport.ActiveSessionJoinedRow mapActiveSessionJoinedRow(
+      ResultSet rs, int rowNum) throws SQLException {
     var userId =
         requireNonNull(
             rs.getObject("user_id", UUID.class), "user_sessions.user_id must not be null");
+    var publicId =
+        requireNonNull(rs.getObject("public_id", UUID.class), "users.public_id must not be null");
     var createdAt =
         requireNonNull(
                 rs.getObject("created_at", OffsetDateTime.class),
@@ -382,6 +412,14 @@ final class AdminAuthQueries {
                 rs.getObject("expires_at", OffsetDateTime.class),
                 "user_sessions.expires_at must not be null")
             .toInstant();
-    return new UserSessionRecord(new UserId(userId), createdAt, expiresAt);
+    var factor = rs.getString("factor");
+    var issuedAt = rs.getObject("issued_at", OffsetDateTime.class);
+    return new AuthDatabaseSupport.ActiveSessionJoinedRow(
+        new UserId(userId),
+        new PublicUserId(publicId),
+        createdAt,
+        expiresAt,
+        factor,
+        issuedAt == null ? null : issuedAt.toInstant());
   }
 }

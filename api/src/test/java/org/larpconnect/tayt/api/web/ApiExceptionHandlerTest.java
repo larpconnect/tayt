@@ -7,6 +7,7 @@ import java.io.ByteArrayInputStream;
 import java.net.URI;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.larpconnect.tayt.api.auth.AuthCeremonyRoutes;
 import org.larpconnect.tayt.api.auth.AuthController;
 import org.springframework.beans.TypeMismatchException;
 import org.springframework.http.HttpHeaders;
@@ -27,7 +28,7 @@ final class ApiExceptionHandlerTest {
 
   @Test
   void handleInvocationRejected_knownAuthAndV1Paths_returns503WithGeneralizedDetailAndRetryAfter() {
-    var authRequest = new MockHttpServletRequest("GET", AuthController.GOOGLE_LOGIN_PATH);
+    var authRequest = new MockHttpServletRequest("GET", AuthCeremonyRoutes.GOOGLE_LOGIN_PATH);
     var v1Request = new MockHttpServletRequest("GET", "/api/v1/users/me/profile");
 
     var authResponse = handler.handleInvocationRejected(authRequest);
@@ -42,7 +43,7 @@ final class ApiExceptionHandlerTest {
     assertThat(authResponse.getHeaders().getFirst(HttpHeaders.RETRY_AFTER)).isEqualTo("1");
     assertThat(authBody.status()).isEqualTo(503);
     assertThat(authBody.detail()).isEqualTo("Service is temporarily busy; please retry");
-    assertThat(authBody.instance()).isEqualTo(URI.create(AuthController.GOOGLE_LOGIN_PATH));
+    assertThat(authBody.instance()).isEqualTo(URI.create(AuthCeremonyRoutes.GOOGLE_LOGIN_PATH));
     assertThat(v1Body.detail()).isEqualTo("Service is temporarily busy; please retry");
     assertThat(v1Body.instance()).isEqualTo(URI.create("/api/v1/users/me/profile"));
   }
@@ -81,7 +82,7 @@ final class ApiExceptionHandlerTest {
 
   @Test
   void handleErrorResponse_methodNotAllowed_preserves405AndAllowHeader() {
-    var request = new MockHttpServletRequest("GET", AuthController.LOGOUT_PATH);
+    var request = new MockHttpServletRequest("GET", AuthCeremonyRoutes.LOGOUT_PATH);
     var exception = new HttpRequestMethodNotSupportedException("GET", List.of("POST"));
 
     var response = handler.handleErrorResponse(exception, request);
@@ -94,13 +95,14 @@ final class ApiExceptionHandlerTest {
     assertThat(response.getHeaders().getFirst(HttpHeaders.ALLOW)).isEqualTo("POST");
     assertThat(body.status()).isEqualTo(405);
     assertThat(body.title()).isEqualTo("Method Not Allowed");
-    assertThat(body.instance()).isEqualTo(URI.create(AuthController.LOGOUT_PATH));
+    assertThat(body.instance()).isEqualTo(URI.create(AuthCeremonyRoutes.LOGOUT_PATH));
   }
 
   @Test
   void handleErrorResponse_notAcceptableAndBindingFailure_preserve4xxStatuses() {
     var sessionRequest = new MockHttpServletRequest("GET", AuthController.SESSION_PATH);
-    var callbackRequest = new MockHttpServletRequest("GET", AuthController.GOOGLE_CALLBACK_PATH);
+    var callbackRequest =
+        new MockHttpServletRequest("GET", AuthCeremonyRoutes.GOOGLE_CALLBACK_PATH);
 
     var notAcceptable =
         handler.handleErrorResponse(
@@ -132,7 +134,7 @@ final class ApiExceptionHandlerTest {
 
   @Test
   void handleBadRequest_typeMismatch_returns400WithNoStoreAndExplicitInstance() {
-    var request = new MockHttpServletRequest("GET", AuthController.GOOGLE_CALLBACK_PATH);
+    var request = new MockHttpServletRequest("GET", AuthCeremonyRoutes.GOOGLE_CALLBACK_PATH);
     var exception = new TypeMismatchException("bad-value", Integer.class);
 
     var response = handler.handleBadRequest(exception, request);
@@ -143,12 +145,12 @@ final class ApiExceptionHandlerTest {
         .isEqualTo(MediaType.APPLICATION_PROBLEM_JSON);
     assertThat(response.getHeaders().getCacheControl()).isEqualTo("no-store");
     assertThat(body.status()).isEqualTo(400);
-    assertThat(body.instance()).isEqualTo(URI.create(AuthController.GOOGLE_CALLBACK_PATH));
+    assertThat(body.instance()).isEqualTo(URI.create(AuthCeremonyRoutes.GOOGLE_CALLBACK_PATH));
   }
 
   @Test
   void handleUnexpectedException_knownUnknownAndNullPaths_returnsGeneric500WithoutLeakingDetails() {
-    var knownRequest = new MockHttpServletRequest("GET", AuthController.GOOGLE_CALLBACK_PATH);
+    var knownRequest = new MockHttpServletRequest("GET", AuthCeremonyRoutes.GOOGLE_CALLBACK_PATH);
     var unknownRequest = new MockHttpServletRequest("GET", "/api/auth/untrusted/../path");
     var nullUriRequest = new MockHttpServletRequest();
     nullUriRequest.setRequestURI(null);
@@ -163,7 +165,7 @@ final class ApiExceptionHandlerTest {
 
     assertThat(knownResponse.getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
     assertThat(knownResponse.getHeaders().getCacheControl()).isEqualTo("no-store");
-    assertThat(knownBody.instance()).isEqualTo(URI.create(AuthController.GOOGLE_CALLBACK_PATH));
+    assertThat(knownBody.instance()).isEqualTo(URI.create(AuthCeremonyRoutes.GOOGLE_CALLBACK_PATH));
     assertThat(knownBody.detail()).doesNotContain("secret-sql-error").doesNotContain("password");
     assertThat(unknownBody.instance()).isEqualTo(URI.create("/api/auth"));
     assertThat(nullUriBody.instance()).isEqualTo(URI.create("/api/auth"));

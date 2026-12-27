@@ -6,10 +6,10 @@ import java.nio.charset.StandardCharsets;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.larpconnect.tayt.api.ApiModuleConfiguration;
-import org.larpconnect.tayt.api.auth.AuthService;
-import org.larpconnect.tayt.api.auth.CallbackResult;
-import org.larpconnect.tayt.api.auth.LoginStartResult;
+import org.larpconnect.tayt.api.TestApiSecurityConfiguration;
+import org.larpconnect.tayt.api.auth.AuthSessionService;
 import org.larpconnect.tayt.api.auth.SessionLookupResult;
+import org.larpconnect.tayt.api.auth.TaytAuthenticatedPrincipal;
 import org.larpconnect.tayt.api.profile.ProfileService;
 import org.larpconnect.tayt.api.profile.PronounPresetService;
 import org.larpconnect.tayt.api.profile.TestProfileStubs;
@@ -35,29 +35,35 @@ import org.springframework.web.ErrorResponseException;
 @ContextConfiguration(classes = ApiWebMvcExceptionTest.SliceConfiguration.class)
 final class ApiWebMvcExceptionTest {
   private final RestTestClient restTestClient;
+  private final ThrowingAuthSessionService authSessionService;
   private final OpenApiContractValidator contractValidator =
       OpenApiContractValidator.fromDefaultClasspath();
 
   @Autowired
-  ApiWebMvcExceptionTest(RestTestClient restTestClient) {
+  ApiWebMvcExceptionTest(
+      RestTestClient restTestClient, ThrowingAuthSessionService authSessionService) {
     this.restTestClient = restTestClient;
+    this.authSessionService = authSessionService;
   }
 
   @Test
-  void initiateGoogleLogin_invocationRejected_returnsOpenApiValid503WithRetryAfterAndHeaders() {
+  void inspectSession_invocationRejected_returnsOpenApiValid503WithRetryAfterAndHeaders() {
+    authSessionService.toThrow =
+        new InvocationRejectedException("limit reached", authSessionService);
+
     var result =
-        restTestClient.get().uri("/api/auth/login/google").exchange().expectBody().returnResult();
+        restTestClient.get().uri("/api/auth/session").exchange().expectBody().returnResult();
     var body = new String(result.getResponseBodyContent(), StandardCharsets.UTF_8);
 
     assertThat(result.getStatus().value()).isEqualTo(503);
     assertThat(result.getResponseHeaders().getFirst(HttpHeaders.RETRY_AFTER)).isEqualTo("1");
     assertThat(body)
-        .contains("\"instance\":\"/api/auth/login/google\"")
+        .contains("\"instance\":\"/api/auth/session\"")
         .contains("\"detail\":\"Service is temporarily busy; please retry\"");
     var mediaType = result.getResponseHeaders().getContentType();
     contractValidator.assertValidResponse(
         "GET",
-        "/api/auth/login/google",
+        "/api/auth/session",
         503,
         mediaType == null ? null : mediaType.toString(),
         body,
@@ -66,6 +72,8 @@ final class ApiWebMvcExceptionTest {
 
   @Test
   void inspectSession_unexpectedException_returnsOpenApiValid500WithoutLeakingDetails() {
+    authSessionService.toThrow = new IllegalStateException("secret-db-details");
+
     var result =
         restTestClient.get().uri("/api/auth/session").exchange().expectBody().returnResult();
     var body = new String(result.getResponseBodyContent(), StandardCharsets.UTF_8);
@@ -85,12 +93,12 @@ final class ApiWebMvcExceptionTest {
   }
 
   @Test
-  void logout_getMethodNotSupported_returns405InsteadOf500() {
+  void inspectSession_postMethodNotSupported_returns405InsteadOf500() {
     var result =
-        restTestClient.get().uri("/api/auth/logout").exchange().expectBody().returnResult();
+        restTestClient.post().uri("/api/auth/session").exchange().expectBody().returnResult();
 
     assertThat(result.getStatus().value()).isEqualTo(405);
-    assertThat(result.getResponseHeaders().getFirst(HttpHeaders.ALLOW)).contains("POST");
+    assertThat(result.getResponseHeaders().getFirst(HttpHeaders.ALLOW)).contains("GET");
     assertThat(result.getResponseHeaders().getFirst("X-Content-Type-Options")).isEqualTo("nosniff");
   }
 
@@ -110,30 +118,20 @@ final class ApiWebMvcExceptionTest {
   }
 
   @Test
-  void callback_errorResponseException_preserves400ProblemWithNoStoreAndAllowlistedInstance() {
+  void inspectSession_errorResponseException_preservesStatusWithNoStoreAndAllowlistedInstance() {
+    authSessionService.toThrow = new ErrorResponseException(HttpStatus.BAD_REQUEST);
+
     var result =
-        restTestClient
-            .get()
-            .uri("/api/auth/callback/google?code=c&state=s")
-            .exchange()
-            .expectBody()
-            .returnResult();
+        restTestClient.get().uri("/api/auth/session").exchange().expectBody().returnResult();
     var body = new String(result.getResponseBodyContent(), StandardCharsets.UTF_8);
-    var mediaType = result.getResponseHeaders().getContentType();
 
     assertThat(result.getStatus().value()).isEqualTo(400);
-    assertThat(body).contains("\"instance\":\"/api/auth/callback/google\"");
-    contractValidator.assertValidResponse(
-        "GET",
-        "/api/auth/callback/google",
-        400,
-        mediaType == null ? null : mediaType.toString(),
-        body,
-        OpenApiContractValidator.headerMap(result.getResponseHeaders().headerSet()));
+    assertThat(result.getResponseHeaders().getCacheControl()).isEqualTo("no-store");
+    assertThat(body).contains("\"instance\":\"/api/auth/session\"");
   }
 
   @Configuration(proxyBeanMethods = false)
-  @Import(ApiModuleConfiguration.class)
+  @Import({ApiModuleConfiguration.class, TestApiSecurityConfiguration.class})
   static final class SliceConfiguration {
     @Bean
     DefaultHealthContributorRegistry healthContributorRegistry() {
@@ -146,8 +144,8 @@ final class ApiWebMvcExceptionTest {
     }
 
     @Bean
-    AuthService authService() {
-      return new ThrowingAuthService();
+    ThrowingAuthSessionService authSessionService() {
+      return new ThrowingAuthSessionService();
     }
 
     @Bean
@@ -157,32 +155,17 @@ final class ApiWebMvcExceptionTest {
 
     @Bean
     PronounPresetService pronounPresetService() {
-      return TestProfileStubs.unauthorizedPronounPresetService();
+      return TestProfileStubs.emptyPronounPresetService();
     }
   }
 
-  private static final class ThrowingAuthService implements AuthService {
-    @Override
-    public SessionLookupResult inspectSession(@Nullable String rawSessionToken) {
-      throw new IllegalStateException("secret-db-details");
-    }
+  static final class ThrowingAuthSessionService implements AuthSessionService {
+    private RuntimeException toThrow = new IllegalStateException("secret-db-details");
 
     @Override
-    public LoginStartResult initiateGoogleLogin() {
-      throw new InvocationRejectedException("limit reached", this);
+    public SessionLookupResult inspectSession(
+        @Nullable TaytAuthenticatedPrincipal principal, boolean staleSessionCookiePresent) {
+      throw toThrow;
     }
-
-    @Override
-    public CallbackResult completeGoogleCallback(
-        @Nullable String code,
-        @Nullable String state,
-        @Nullable String rawBindingToken,
-        @Nullable String error,
-        @Nullable String errorDescription) {
-      throw new ErrorResponseException(HttpStatus.BAD_REQUEST);
-    }
-
-    @Override
-    public void logout(@Nullable String rawSessionToken) {}
   }
 }

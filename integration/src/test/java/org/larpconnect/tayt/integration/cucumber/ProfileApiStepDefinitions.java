@@ -89,7 +89,7 @@ public final class ProfileApiStepDefinitions {
                 "PATCH",
                 MY_PROFILE_PATH + "?updateMask=displayName",
                 body,
-                sameOriginCookieHeaders(user.sessionToken()));
+                sameOriginCookieHeaders(user));
   }
 
   /** Completes onboarding with pronouns and CRLF multi-line background, then replays it. */
@@ -112,11 +112,9 @@ public final class ProfileApiStepDefinitions {
                     "background",
                     "Nordic & chamber larp.\r\nHappy to GM.")));
     firstOnboardingResponse =
-        fixture.sendJsonRequest(
-            "POST", MY_ONBOARDING_PATH, body, sameOriginCookieHeaders(user.sessionToken()));
+        fixture.sendJsonRequest("POST", MY_ONBOARDING_PATH, body, sameOriginCookieHeaders(user));
     replayOnboardingResponse =
-        fixture.sendJsonRequest(
-            "POST", MY_ONBOARDING_PATH, body, sameOriginCookieHeaders(user.sessionToken()));
+        fixture.sendJsonRequest("POST", MY_ONBOARDING_PATH, body, sameOriginCookieHeaders(user));
   }
 
   /** Patches only pronouns via updateMask=pronouns and then clears pronouns via empty body. */
@@ -128,7 +126,7 @@ public final class ProfileApiStepDefinitions {
     var user = requireRecorded(alice, "Alice authenticated HTTP session");
     onboardingCompletedAtBeforePatch =
         ComposeProfileDatabaseInspector.inspectProfileByEmail(fixture, user.email()).completedAt();
-    var headers = sameOriginCookieHeaders(user.sessionToken());
+    var headers = sameOriginCookieHeaders(user);
     maskedPronounUpdateResponse =
         fixture.sendJsonRequest(
             "PATCH",
@@ -370,7 +368,10 @@ public final class ProfileApiStepDefinitions {
     var unauth = requireRecorded(negativeApiBatch, "negative API batch").unauth();
     ProfileStepAssertions.assertValidOpenApiJsonWithTraceId(
         validator(), unauth.noCookie(), 401, PROBLEM_JSON_MEDIA_TYPE);
-    assertThat(unauth.noCookie().headerValues("set-cookie")).isEmpty();
+    assertThat(unauth.noCookie().headerValues("set-cookie"))
+        .as("unauthenticated 401 without cookie must not emit tayt_session")
+        .noneMatch(
+            header -> header.startsWith(ComposeAuthBrowserSupport.SESSION_COOKIE_NAME + "="));
 
     ProfileStepAssertions.assertValidOpenApiJsonWithTraceId(
         validator(), unauth.staleCookie(), 401, PROBLEM_JSON_MEDIA_TYPE);

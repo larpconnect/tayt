@@ -13,6 +13,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.resilience.InvocationRejectedException;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.ErrorResponse;
 import org.springframework.web.ErrorResponseException;
 import org.springframework.web.HttpMediaTypeNotAcceptableException;
@@ -119,6 +120,7 @@ public final class ApiExceptionHandler {
    */
   @ExceptionHandler(InvocationRejectedException.class)
   public ResponseEntity<AuthProblemResponse> handleInvocationRejected(HttpServletRequest request) {
+    SecurityContextHolder.clearContext();
     var instance = ApiProblemSupport.resolveSafeInstance(request);
     logger.warn("event=api.request.rejected reason=concurrency_limit path={}", instance);
     return ApiProblemSupport.buildProblemResponse(
@@ -137,6 +139,7 @@ public final class ApiExceptionHandler {
   @ExceptionHandler(Exception.class)
   public ResponseEntity<AuthProblemResponse> handleUnexpectedException(
       Exception ex, HttpServletRequest request) {
+    SecurityContextHolder.clearContext();
     var instance = ApiProblemSupport.resolveSafeInstance(request);
     logger.error(
         "event=api.request.failed path={} exception={}",

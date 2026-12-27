@@ -56,16 +56,12 @@ final class ProfileHttpResponseFactory {
       case ListPronounPresetsResult.Success(var response) -> okJson(response);
       case ListPronounPresetsResult.BadRequest(var detail) ->
           problem(HttpStatus.BAD_REQUEST, detail, instance);
-      case ListPronounPresetsResult.Unauthorized(var detail, var clearCookie) ->
-          unauthorized(detail, clearCookie, instance);
     };
   }
 
   ResponseEntity<?> getPronounPresetResponse(GetPronounPresetResult result, URI instance) {
     return switch (result) {
       case GetPronounPresetResult.Found(var preset) -> okJson(preset);
-      case GetPronounPresetResult.Unauthorized(var detail, var clearCookie) ->
-          unauthorized(detail, clearCookie, instance);
       case GetPronounPresetResult.NotFound(var detail) ->
           problem(HttpStatus.NOT_FOUND, detail, instance);
     };
@@ -73,10 +69,6 @@ final class ProfileHttpResponseFactory {
 
   ResponseEntity<AuthProblemResponse> badRequest(String detail, URI instance) {
     return problem(HttpStatus.BAD_REQUEST, detail, instance);
-  }
-
-  ResponseEntity<AuthProblemResponse> forbidden(String detail, URI instance) {
-    return problem(HttpStatus.FORBIDDEN, detail, instance);
   }
 
   private static <T> ResponseEntity<T> okJson(T body) {

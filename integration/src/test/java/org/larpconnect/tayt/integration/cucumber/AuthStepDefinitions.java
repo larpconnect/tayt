@@ -367,6 +367,9 @@ public final class AuthStepDefinitions {
     assertThat(ComposeAuthDatabaseInspector.countSessionsMatchingRawToken(fixture, token))
         .as("revoked session rows in tayt_admin.user_sessions")
         .isZero();
+    assertThat(ComposeAuthDatabaseInspector.findSessionFactorsForRawToken(fixture, token))
+        .as("cascaded rows in tayt_admin.user_session_factors")
+        .isEmpty();
     var replay =
         fixture.sendRequestWithHeaders(
             "GET",
@@ -389,6 +392,9 @@ public final class AuthStepDefinitions {
     assertThat(ComposeAuthDatabaseInspector.countSessionsMatchingRawToken(fixture, token))
         .as("active session must remain intact after rejected cross-site logout")
         .isEqualTo(1);
+    assertThat(ComposeAuthDatabaseInspector.findSessionFactorsForRawToken(fixture, token))
+        .as("session factors must remain intact after rejected logout")
+        .containsExactly("FACTOR_AUTHORIZATION_CODE");
   }
 
   /** Asserts docker compose config succeeded with exit code 0 without OIDC env vars. */

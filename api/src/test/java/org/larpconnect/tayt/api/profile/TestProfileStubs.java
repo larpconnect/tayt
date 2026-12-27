@@ -1,21 +1,24 @@
 package org.larpconnect.tayt.api.profile;
 
+import com.google.common.collect.ImmutableList;
 import org.jspecify.annotations.Nullable;
-import org.larpconnect.tayt.api.auth.AuthService;
-import org.larpconnect.tayt.api.auth.CallbackResult;
-import org.larpconnect.tayt.api.auth.LoginStartResult;
+import org.larpconnect.tayt.api.auth.AuthSessionService;
 import org.larpconnect.tayt.api.auth.SessionLookupResult;
+import org.larpconnect.tayt.api.auth.TaytAuthenticatedPrincipal;
 import org.larpconnect.tayt.common.id.EntityId;
 
-/** Shared fail-closed test stubs for {@link AuthService}, {@link ProfileService}, and presets. */
+/**
+ * Shared fail-closed test stubs for {@link AuthSessionService}, {@link ProfileService}, and
+ * presets.
+ */
 public final class TestProfileStubs {
   private static final String UNAUTHORIZED_DETAIL = "Authentication required.";
 
   private TestProfileStubs() {}
 
-  /** Returns an {@link AuthService} stub reporting signed-out/unconfigured outcomes. */
-  public static AuthService unauthenticatedAuthService() {
-    return new UnauthenticatedAuthService();
+  /** Returns an {@link AuthSessionService} stub reporting signed-out outcomes. */
+  public static AuthSessionService unauthenticatedAuthService() {
+    return new UnauthenticatedAuthSessionService();
   }
 
   /** Returns a {@link ProfileService} stub returning HTTP 401 for all operations. */
@@ -23,66 +26,51 @@ public final class TestProfileStubs {
     return new UnauthorizedProfileService();
   }
 
-  /** Returns a {@link PronounPresetService} stub returning HTTP 401 for all operations. */
-  public static PronounPresetService unauthorizedPronounPresetService() {
-    return new UnauthorizedPronounPresetService();
+  /** Returns a {@link PronounPresetService} stub returning empty/not-found outcomes. */
+  public static PronounPresetService emptyPronounPresetService() {
+    return new EmptyPronounPresetService();
   }
 
-  private static final class UnauthenticatedAuthService implements AuthService {
+  private static final class UnauthenticatedAuthSessionService implements AuthSessionService {
     @Override
-    public SessionLookupResult inspectSession(@Nullable String rawSessionToken) {
-      return new SessionLookupResult.Unauthenticated(false, false);
+    public SessionLookupResult inspectSession(
+        @Nullable TaytAuthenticatedPrincipal principal, boolean staleSessionCookiePresent) {
+      return new SessionLookupResult.Unauthenticated(false, staleSessionCookiePresent);
     }
-
-    @Override
-    public LoginStartResult initiateGoogleLogin() {
-      return new LoginStartResult.Unavailable("Unconfigured.");
-    }
-
-    @Override
-    public CallbackResult completeGoogleCallback(
-        @Nullable String code,
-        @Nullable String state,
-        @Nullable String rawBindingToken,
-        @Nullable String error,
-        @Nullable String errorDescription) {
-      return new CallbackResult.Unavailable("Unconfigured.", false);
-    }
-
-    @Override
-    public void logout(@Nullable String rawSessionToken) {}
   }
 
   private static final class UnauthorizedProfileService implements ProfileService {
     @Override
-    public ProfileResult fetchProfile(@Nullable String rawSessionToken, UserResourceTarget target) {
+    public ProfileResult fetchProfile(
+        TaytAuthenticatedPrincipal principal, UserResourceTarget target) {
       return new ProfileResult.Unauthorized(UNAUTHORIZED_DETAIL, false);
     }
 
     @Override
     public ProfileResult updateProfile(
-        @Nullable String rawSessionToken, UserResourceTarget target, ProfileMutation mutation) {
+        TaytAuthenticatedPrincipal principal, UserResourceTarget target, ProfileMutation mutation) {
       return new ProfileResult.Unauthorized(UNAUTHORIZED_DETAIL, false);
     }
 
     @Override
     public CompleteOnboardingResult completeOnboarding(
-        @Nullable String rawSessionToken, UserResourceTarget target, ProfileMutation mutation) {
+        TaytAuthenticatedPrincipal principal, UserResourceTarget target, ProfileMutation mutation) {
       return new CompleteOnboardingResult.Unauthorized(UNAUTHORIZED_DETAIL, false);
     }
   }
 
-  private static final class UnauthorizedPronounPresetService implements PronounPresetService {
+  private static final class EmptyPronounPresetService implements PronounPresetService {
     @Override
     public ListPronounPresetsResult listPronounPresets(
-        @Nullable String rawSessionToken, PronounPresetPageRequest pageRequest) {
-      return new ListPronounPresetsResult.Unauthorized(UNAUTHORIZED_DETAIL, false);
+        TaytAuthenticatedPrincipal principal, PronounPresetPageRequest pageRequest) {
+      return new ListPronounPresetsResult.Success(
+          new ListPronounPresetsResponse(ImmutableList.of(), ""));
     }
 
     @Override
     public GetPronounPresetResult fetchPronounPreset(
-        @Nullable String rawSessionToken, EntityId pronounPresetId) {
-      return new GetPronounPresetResult.Unauthorized(UNAUTHORIZED_DETAIL, false);
+        TaytAuthenticatedPrincipal principal, EntityId pronounPresetId) {
+      return new GetPronounPresetResult.NotFound("Preset not found.");
     }
   }
 }

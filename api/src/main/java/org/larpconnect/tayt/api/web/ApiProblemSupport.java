@@ -1,33 +1,57 @@
 package org.larpconnect.tayt.api.web;
 
 import com.google.common.base.Splitter;
+import com.google.common.base.Throwables;
+import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.net.URI;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CharsetDecoder;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Enumeration;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
+import org.larpconnect.tayt.api.auth.AuthCeremonyRoutes;
 import org.larpconnect.tayt.api.auth.AuthController;
 import org.larpconnect.tayt.api.auth.AuthProblemResponse;
 import org.larpconnect.tayt.api.profile.PronounPresetController;
 import org.larpconnect.tayt.common.id.EntityId;
 import org.larpconnect.tayt.common.id.PublicUserId;
+import org.larpconnect.tayt.common.text.ControlCharacters;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Shared RFC 9457 problem response helpers, path normalization, and taint-free {@code instance} URI
- * resolution for {@link ApiExceptionHandler} and {@link ApiMutationGuardFilter}.
+ * Shared RFC 9457 problem response helpers, strict path normalization, and taint-free {@code
+ * instance} URI resolution for {@link ApiExceptionHandler}, {@link ApiMutationGuardFilter}, and
+ * {@code :server} Spring Security error handlers.
  */
-final class ApiProblemSupport {
-  static final long MAX_MUTATION_BODY_BYTES = 32_768L;
-  static final URI ABOUT_BLANK_TYPE = URI.create("about:blank");
-  static final String PAYLOAD_TOO_LARGE_DETAIL =
+public final class ApiProblemSupport {
+  /** Maximum permitted JSON body size in bytes for mutating {@code /api/v1/*} requests. */
+  public static final long MAX_MUTATION_BODY_BYTES = 32_768L;
+
+  /** Canonical {@code Cache-Control} directive emitted on all API error responses. */
+  public static final String NO_STORE_CACHE_CONTROL = "no-store";
+
+  /** Canonical RFC 9457 default problem type URI ({@code about:blank}). */
+  public static final URI ABOUT_BLANK_TYPE = URI.create("about:blank");
+
+  /** Human-readable detail message emitted for HTTP 413 payload limit rejections. */
+  public static final String PAYLOAD_TOO_LARGE_DETAIL =
       "Request payload exceeds the maximum permitted size of 32768 bytes.";
 
   private static final URI FALLBACK_INSTANCE = URI.create("/api/auth");
@@ -36,15 +60,20 @@ final class ApiProblemSupport {
   private static final String PROFILE_SUFFIX = "/profile";
   private static final String COMPLETE_ONBOARDING_SUFFIX = ":completeOnboarding";
   private static final String PRONOUN_PRESET_PREFIX = "/api/v1/pronounPresets/";
-  private static final int MAX_CAUSE_DEPTH = 16;
+  private static final String INVALID_PATH_DETAIL = "Invalid request path.";
   private static final Splitter SLASH_SPLITTER = Splitter.on('/');
+  private static final JsonMapper jsonMapper = JsonMapper.builder().build();
 
   private static final ImmutableMap<String, URI> KNOWN_LITERAL_INSTANCES =
       ImmutableMap.<String, URI>builder()
           .put(AuthController.SESSION_PATH, URI.create(AuthController.SESSION_PATH))
-          .put(AuthController.GOOGLE_LOGIN_PATH, URI.create(AuthController.GOOGLE_LOGIN_PATH))
-          .put(AuthController.GOOGLE_CALLBACK_PATH, URI.create(AuthController.GOOGLE_CALLBACK_PATH))
-          .put(AuthController.LOGOUT_PATH, URI.create(AuthController.LOGOUT_PATH))
+          .put(
+              AuthCeremonyRoutes.GOOGLE_LOGIN_PATH,
+              URI.create(AuthCeremonyRoutes.GOOGLE_LOGIN_PATH))
+          .put(
+              AuthCeremonyRoutes.GOOGLE_CALLBACK_PATH,
+              URI.create(AuthCeremonyRoutes.GOOGLE_CALLBACK_PATH))
+          .put(AuthCeremonyRoutes.LOGOUT_PATH, URI.create(AuthCeremonyRoutes.LOGOUT_PATH))
           .put(
               PronounPresetController.PRONOUN_PRESETS_PATH,
               URI.create(PronounPresetController.PRONOUN_PRESETS_PATH))
@@ -61,24 +90,31 @@ final class ApiProblemSupport {
 
   private ApiProblemSupport() {}
 
-  static String normalizeGuardPath(HttpServletRequest request) {
+  /**
+   * Normalizes a Servlet request URI relative to context path by stripping matrix parameters,
+   * strictly decoding percent-encoded path segments as UTF-8, rejecting forbidden characters or
+   * malformed encodings with {@link InvalidRequestPathException}, and resolving unencoded dot
+   * segments.
+   */
+  public static String normalizeGuardPath(HttpServletRequest request) {
     var rawPath = stripContextPath(request);
     if (rawPath.isEmpty()) {
       return "";
     }
     var segments = newSegmentList();
     for (var rawSegment : SLASH_SPLITTER.split(rawPath)) {
-      var clean = stripMatrixParameters(rawSegment);
-      applyPathSegment(segments, clean);
+      appendNormalizedSegment(segments, stripMatrixParameters(rawSegment));
     }
     return "/" + String.join("/", segments);
   }
 
-  static URI resolveSafeInstance(HttpServletRequest request) {
-    var path = stripContextPath(request);
-    if (path.isEmpty()) {
+  /** Resolves a taint-free RFC 9457 {@code instance} URI from the request path. */
+  public static URI resolveSafeInstance(HttpServletRequest request) {
+    var rawPath = stripContextPath(request);
+    if (rawPath.isEmpty()) {
       return FALLBACK_INSTANCE;
     }
+    var path = resolvePathForInstance(request, rawPath);
     var literal = KNOWN_LITERAL_INSTANCES.get(path);
     if (literal != null) {
       return literal;
@@ -92,15 +128,44 @@ final class ApiProblemSupport {
         : FALLBACK_INSTANCE;
   }
 
+  /** Writes a closed RFC 9457 {@code application/problem+json} response with {@code no-store}. */
+  public static void writeProblemResponse(
+      HttpServletResponse response, HttpStatus status, String detail, URI instance)
+      throws IOException {
+    response.setStatus(status.value());
+    response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
+    response.setHeader(HttpHeaders.CACHE_CONTROL, NO_STORE_CACHE_CONTROL);
+    var payload =
+        new AuthProblemResponse(
+            ABOUT_BLANK_TYPE, status.getReasonPhrase(), status.value(), detail, instance);
+    jsonMapper.writeValue(response.getOutputStream(), payload);
+  }
+
+  /** Returns all non-null values sent for {@code headerName} in request order. */
+  public static ImmutableList<String> extractHeaderValues(
+      HttpServletRequest request, String headerName) {
+    @Nullable Enumeration<String> values = request.getHeaders(headerName);
+    if (values == null || !values.hasMoreElements()) {
+      return ImmutableList.of();
+    }
+    var builder = ImmutableList.<String>builder();
+    while (values.hasMoreElements()) {
+      @Nullable String value = values.nextElement();
+      if (value != null) {
+        builder.add(value);
+      }
+    }
+    return builder.build();
+  }
+
   static boolean hasPayloadTooLargeCause(@Nullable Throwable throwable) {
-    var current = throwable;
-    var depth = 0;
-    while (current != null && depth < MAX_CAUSE_DEPTH) {
+    if (throwable == null) {
+      return false;
+    }
+    for (var current : Throwables.getCausalChain(throwable)) {
       if (current instanceof PayloadTooLargeException) {
         return true;
       }
-      current = current.getCause();
-      depth++;
     }
     return false;
   }
@@ -118,6 +183,111 @@ final class ApiProblemSupport {
         .contentType(MediaType.APPLICATION_PROBLEM_JSON)
         .cacheControl(CacheControl.noStore())
         .body(payload);
+  }
+
+  private static String resolvePathForInstance(HttpServletRequest request, String rawPath) {
+    if (rawPath.indexOf('%') < 0) {
+      return rawPath;
+    }
+    try {
+      return normalizeGuardPath(request);
+    } catch (InvalidRequestPathException ex) {
+      return rawPath;
+    }
+  }
+
+  private static void appendNormalizedSegment(List<String> segments, String clean) {
+    if (clean.indexOf('%') < 0) {
+      if (clean.indexOf('\\') >= 0 || ControlCharacters.containsControlChar(clean)) {
+        throw InvalidRequestPathException.create(INVALID_PATH_DETAIL);
+      }
+      applyPathSegment(segments, clean);
+      return;
+    }
+    var decoded = decodePercentEncodedSegment(clean);
+    validateDecodedSegment(decoded);
+    segments.add(decoded);
+  }
+
+  private static String decodePercentEncodedSegment(String segment) {
+    var output = newByteBuffer(segment.length());
+    var literalStart = 0;
+    var index = 0;
+    while (index < segment.length()) {
+      if (segment.charAt(index) != '%') {
+        index++;
+        continue;
+      }
+      flushLiteralSpan(output, segment, literalStart, index);
+      output.write(decodePercentTriplet(segment, index));
+      index += 3;
+      literalStart = index;
+    }
+    flushLiteralSpan(output, segment, literalStart, segment.length());
+    return decodeUtf8Strict(output.toByteArray());
+  }
+
+  private static void flushLiteralSpan(
+      ByteArrayOutputStream output, String segment, int start, int end) {
+    if (end > start) {
+      var literalBytes = segment.substring(start, end).getBytes(StandardCharsets.UTF_8);
+      output.write(literalBytes, 0, literalBytes.length);
+    }
+  }
+
+  private static int decodePercentTriplet(String segment, int percentIndex) {
+    if (percentIndex + 2 >= segment.length()) {
+      throw InvalidRequestPathException.create(INVALID_PATH_DETAIL);
+    }
+    var high = hexValue(segment.charAt(percentIndex + 1));
+    var low = hexValue(segment.charAt(percentIndex + 2));
+    if (high < 0 || low < 0) {
+      throw InvalidRequestPathException.create(INVALID_PATH_DETAIL);
+    }
+    return (high << 4) | low;
+  }
+
+  private static int hexValue(char ch) {
+    if (ch >= '0' && ch <= '9') {
+      return ch - '0';
+    }
+    if (ch >= 'a' && ch <= 'f') {
+      return ch - 'a' + 10;
+    }
+    if (ch >= 'A' && ch <= 'F') {
+      return ch - 'A' + 10;
+    }
+    return -1;
+  }
+
+  private static String decodeUtf8Strict(byte[] bytes) {
+    try {
+      return newStrictUtf8Decoder().decode(ByteBuffer.wrap(bytes)).toString();
+    } catch (CharacterCodingException ex) {
+      throw InvalidRequestPathException.create(INVALID_PATH_DETAIL);
+    }
+  }
+
+  private static void validateDecodedSegment(String decoded) {
+    if (decoded.indexOf('/') >= 0
+        || decoded.indexOf('\\') >= 0
+        || decoded.indexOf(';') >= 0
+        || ControlCharacters.containsControlChar(decoded)
+        || ".".equals(decoded)
+        || "..".equals(decoded)) {
+      throw InvalidRequestPathException.create(INVALID_PATH_DETAIL);
+    }
+  }
+
+  private static CharsetDecoder newStrictUtf8Decoder() {
+    return StandardCharsets.UTF_8
+        .newDecoder()
+        .onMalformedInput(CodingErrorAction.REPORT)
+        .onUnmappableCharacter(CodingErrorAction.REPORT);
+  }
+
+  private static ByteArrayOutputStream newByteBuffer(int initialCapacity) {
+    return new ByteArrayOutputStream(initialCapacity);
   }
 
   private static String stripContextPath(HttpServletRequest request) {

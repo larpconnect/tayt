@@ -454,17 +454,44 @@ describe("fetchMyProfile and updateMyProfile", () => {
     });
 
     const noMaskFetch = vi.fn<typeof fetch>(async () => jsonResponse(200, updatedProfile));
-    await updateMyProfile({ displayName: "Rowan V." }, undefined, noMaskFetch);
-    expect(noMaskFetch).toHaveBeenCalledWith("/api/v1/users/me/profile", {
-      method: "PATCH",
-      cache: "no-store",
-      credentials: "same-origin",
-      headers: {
-        Accept: "application/json, application/problem+json",
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ displayName: "Rowan V." }),
-    });
+    const cookieSpy = vi
+      .spyOn(document, "cookie", "get")
+      .mockReturnValue("XSRF-TOKEN=csrf-patch-token%3D1");
+    try {
+      await updateMyProfile({ displayName: "Rowan V." }, undefined, noMaskFetch);
+      expect(noMaskFetch).toHaveBeenCalledWith("/api/v1/users/me/profile", {
+        method: "PATCH",
+        cache: "no-store",
+        credentials: "same-origin",
+        headers: {
+          Accept: "application/json, application/problem+json",
+          "Content-Type": "application/json",
+          "X-XSRF-TOKEN": "csrf-patch-token=1",
+        },
+        body: JSON.stringify({ displayName: "Rowan V." }),
+      });
+
+      const onboardingFetch = vi.fn<typeof fetch>(async () =>
+        jsonResponse(200, {
+          profile: SAMPLE_PROFILE,
+          completeTime: "2026-12-26T20:00:00Z",
+        }),
+      );
+      await completeOnboarding({ profile: { displayName: "Rowan V." } }, onboardingFetch);
+      expect(onboardingFetch).toHaveBeenCalledWith("/api/v1/users/me:completeOnboarding", {
+        method: "POST",
+        cache: "no-store",
+        credentials: "same-origin",
+        headers: {
+          Accept: "application/json, application/problem+json",
+          "Content-Type": "application/json",
+          "X-XSRF-TOKEN": "csrf-patch-token=1",
+        },
+        body: JSON.stringify({ profile: { displayName: "Rowan V." } }),
+      });
+    } finally {
+      cookieSpy.mockRestore();
+    }
   });
 
   it("handles ProblemDetail title fallback and network errors on PATCH", async () => {

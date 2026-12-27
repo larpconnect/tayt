@@ -15,8 +15,11 @@ final class AuthHttpFlowSupport {
 
   static final String LOGIN_PATH = "/api/auth/login/google";
   static final String CALLBACK_PATH = "/api/auth/callback/google";
+  static final String SESSION_PATH = "/api/auth/session";
   static final String OAUTH_STATE_COOKIE_NAME = "tayt_oauth_state";
   static final String SESSION_COOKIE_NAME = ComposeAuthBrowserSupport.SESSION_COOKIE_NAME;
+  static final String XSRF_COOKIE_NAME = "XSRF-TOKEN";
+  static final String XSRF_HEADER_NAME = "X-XSRF-TOKEN";
 
   private static final OpenApiContractValidator contractValidator =
       OpenApiContractValidator.fromDefaultClasspath();
@@ -24,6 +27,19 @@ final class AuthHttpFlowSupport {
       Splitter.on(';').trimResults().omitEmptyStrings();
 
   private AuthHttpFlowSupport() {}
+
+  static String fetchXsrfToken(ServingStackFixture fixture, @Nullable String sessionToken) {
+    var headers =
+        sessionToken == null
+            ? ImmutableMap.<String, String>of()
+            : ImmutableMap.of("Cookie", SESSION_COOKIE_NAME + "=" + sessionToken);
+    var response = fixture.sendRequestWithHeaders("GET", SESSION_PATH, headers);
+    assertThat(response.statusCode())
+        .as("GET %s CSRF bootstrap status", SESSION_PATH)
+        .isEqualTo(200);
+    var xsrfHeader = requireSetCookieHeader(response.headerValues("set-cookie"), XSRF_COOKIE_NAME);
+    return assertXsrfCookieIssued(xsrfHeader);
+  }
 
   static InitiatedOidcCallback initiateLoginAndAuthorize(ServingStackFixture fixture) {
     var loginResponse = fixture.sendRequest("GET", LOGIN_PATH);
@@ -67,6 +83,30 @@ final class AuthHttpFlowSupport {
         ImmutableMap.of("Cookie", OAUTH_STATE_COOKIE_NAME + "=" + oauthStateValue));
   }
 
+  static HttpProbeResponse postLogoutWithCsrf(
+      ServingStackFixture fixture,
+      String sessionToken,
+      String xsrfCookieValue,
+      @Nullable String xsrfHeaderValue) {
+    var headers =
+        ImmutableMap.<String, String>builder()
+            .put(
+                "Cookie",
+                SESSION_COOKIE_NAME
+                    + "="
+                    + sessionToken
+                    + "; "
+                    + XSRF_COOKIE_NAME
+                    + "="
+                    + xsrfCookieValue)
+            .put("Origin", ComposeOidcStubSupport.HAPROXY_PUBLIC_BASE_URL)
+            .put("Sec-Fetch-Site", "same-origin");
+    if (xsrfHeaderValue != null) {
+      headers.put(XSRF_HEADER_NAME, xsrfHeaderValue);
+    }
+    return fixture.sendRequestWithHeaders("POST", "/api/auth/logout", headers.build());
+  }
+
   static String assertSuccessfulCallbackAndExtractSessionToken(HttpProbeResponse callbackResponse) {
     assertThat(callbackResponse.statusCode()).as("callback success HTTP status").isEqualTo(302);
     contractValidator.assertValidResponse(
@@ -93,9 +133,26 @@ final class AuthHttpFlowSupport {
   }
 
   static void assertUncorrelatedCallbackFailureCookies(HttpProbeResponse callbackResponse) {
-    assertThat(callbackResponse.headerValues("set-cookie"))
-        .as("uncorrelated or forged callback failure must not emit Set-Cookie headers")
-        .isEmpty();
+    var setCookies = callbackResponse.headerValues("set-cookie");
+    assertThat(findSetCookieHeader(setCookies, SESSION_COOKIE_NAME))
+        .as("uncorrelated or forged callback failure must not emit tayt_session")
+        .isNull();
+    assertThat(findSetCookieHeader(setCookies, OAUTH_STATE_COOKIE_NAME))
+        .as("uncorrelated or forged callback failure must not emit or clear tayt_oauth_state")
+        .isNull();
+  }
+
+  private static String assertXsrfCookieIssued(String setCookieHeader) {
+    var parsed = parseSetCookie(setCookieHeader);
+    assertThat(parsed.name()).isEqualTo(XSRF_COOKIE_NAME);
+    assertThat(parsed.value()).as("XSRF-TOKEN cookie value").isNotBlank();
+    assertThat(parsed.httpOnly()).as("XSRF-TOKEN must be readable by SPA JavaScript").isFalse();
+    assertThat(parsed.sameSite())
+        .as("XSRF-TOKEN SameSite")
+        .isNotNull()
+        .satisfies(val -> assertThat(val.toLowerCase(Locale.ROOT)).isEqualTo("lax"));
+    assertThat(parsed.path()).as("XSRF-TOKEN Path").isEqualTo("/");
+    return parsed.value();
   }
 
   private static String assertOauthStateCookieIssued(String setCookieHeader) {

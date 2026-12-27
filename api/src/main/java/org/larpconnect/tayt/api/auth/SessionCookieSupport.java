@@ -2,6 +2,7 @@ package org.larpconnect.tayt.api.auth;
 
 import com.google.common.base.Splitter;
 import java.time.Duration;
+import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -14,7 +15,7 @@ import org.springframework.http.ResponseCookie;
  */
 public final class SessionCookieSupport {
   private static final String SESSION_COOKIE_PATH = "/";
-  private static final String OAUTH_STATE_COOKIE_PATH = AuthController.GOOGLE_CALLBACK_PATH;
+  private static final String OAUTH_STATE_COOKIE_PATH = AuthCeremonyRoutes.GOOGLE_CALLBACK_PATH;
   private static final String SAME_SITE_LAX = "Lax";
   private static final String SESSION_LABEL = "session";
   private static final String OAUTH_STATE_LABEL = "oauth_state";
@@ -33,18 +34,59 @@ public final class SessionCookieSupport {
   }
 
   /**
+   * Returns whether any browser session cookie header entry is present (even if empty or
+   * duplicated), allowing callers to clear stale cookies when authentication fails.
+   */
+  public boolean hasSessionCookie(HttpHeaders headers) {
+    return hasCookie(headers.get(HttpHeaders.COOKIE), settings.effectiveSessionCookieName());
+  }
+
+  /**
+   * Returns whether any browser session cookie header entry is present in {@code cookieHeaders}.
+   */
+  public boolean hasSessionCookie(List<String> cookieHeaders) {
+    return hasCookie(cookieHeaders, settings.effectiveSessionCookieName());
+  }
+
+  /**
    * Extracts the single browser session cookie value from {@code headers}, returning {@code null}
    * if absent or if ambiguous duplicate cookies of the same name are present.
    */
   public @Nullable String extractSessionToken(HttpHeaders headers) {
-    return extractCookie(headers, settings.effectiveSessionCookieName(), SESSION_LABEL);
+    return extractCookie(
+        headers.get(HttpHeaders.COOKIE), settings.effectiveSessionCookieName(), SESSION_LABEL);
   }
 
-  @Nullable String extractOauthStateToken(HttpHeaders headers) {
-    return extractCookie(headers, settings.effectiveOauthStateCookieName(), OAUTH_STATE_LABEL);
+  /**
+   * Extracts the single browser session cookie value from raw {@code Cookie} header lines,
+   * returning {@code null} if absent or duplicated.
+   */
+  public @Nullable String extractSessionToken(List<String> cookieHeaders) {
+    return extractCookie(cookieHeaders, settings.effectiveSessionCookieName(), SESSION_LABEL);
   }
 
-  String formatSessionCookie(String rawSessionToken, Duration sessionTtl) {
+  /**
+   * Extracts the single OIDC login correlation cookie value from {@code headers}, returning {@code
+   * null} if absent or duplicated.
+   */
+  public @Nullable String extractOauthStateToken(HttpHeaders headers) {
+    return extractCookie(
+        headers.get(HttpHeaders.COOKIE),
+        settings.effectiveOauthStateCookieName(),
+        OAUTH_STATE_LABEL);
+  }
+
+  /**
+   * Extracts the single OIDC login correlation cookie value from raw {@code Cookie} header lines,
+   * returning {@code null} if absent or duplicated.
+   */
+  public @Nullable String extractOauthStateToken(List<String> cookieHeaders) {
+    return extractCookie(
+        cookieHeaders, settings.effectiveOauthStateCookieName(), OAUTH_STATE_LABEL);
+  }
+
+  /** Formats a persistent {@code Set-Cookie} header issuing the browser session cookie. */
+  public String formatSessionCookie(String rawSessionToken, Duration sessionTtl) {
     return formatCookie(
         settings.effectiveSessionCookieName(), rawSessionToken, SESSION_COOKIE_PATH, sessionTtl);
   }
@@ -55,12 +97,14 @@ public final class SessionCookieSupport {
         settings.effectiveSessionCookieName(), "", SESSION_COOKIE_PATH, Duration.ZERO);
   }
 
-  String formatOauthStateCookie(String rawBindingToken, Duration ttl) {
+  /** Formats a short-lived {@code Set-Cookie} header issuing the OIDC login correlation cookie. */
+  public String formatOauthStateCookie(String rawBindingToken, Duration ttl) {
     return formatCookie(
         settings.effectiveOauthStateCookieName(), rawBindingToken, OAUTH_STATE_COOKIE_PATH, ttl);
   }
 
-  String formatClearOauthStateCookie() {
+  /** Formats an expired {@code Set-Cookie} header clearing the OIDC login correlation cookie. */
+  public String formatClearOauthStateCookie() {
     return formatCookie(
         settings.effectiveOauthStateCookieName(), "", OAUTH_STATE_COOKIE_PATH, Duration.ZERO);
   }
@@ -76,9 +120,22 @@ public final class SessionCookieSupport {
         .toString();
   }
 
+  private static boolean hasCookie(@Nullable List<String> cookieHeaders, String cookieName) {
+    if (cookieHeaders == null) {
+      return false;
+    }
+    for (var header : cookieHeaders) {
+      for (var pair : COOKIE_SPLITTER.split(header)) {
+        if (extractMatchingPair(pair, cookieName) != null) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
   private @Nullable String extractCookie(
-      HttpHeaders headers, String cookieName, String cookieLabel) {
-    var cookieHeaders = headers.get(HttpHeaders.COOKIE);
+      @Nullable List<String> cookieHeaders, String cookieName, String cookieLabel) {
     if (cookieHeaders == null) {
       return null;
     }

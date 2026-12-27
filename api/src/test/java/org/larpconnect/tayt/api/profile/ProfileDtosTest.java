@@ -317,10 +317,6 @@ final class ProfileDtosTest {
         .isInstanceOf(IllegalArgumentException.class);
     assertThatThrownBy(() -> new ListPronounPresetsResult.BadRequest(" "))
         .isInstanceOf(IllegalArgumentException.class);
-    assertThatThrownBy(() -> new ListPronounPresetsResult.Unauthorized(" ", false))
-        .isInstanceOf(IllegalArgumentException.class);
-    assertThatThrownBy(() -> new GetPronounPresetResult.Unauthorized(" ", false))
-        .isInstanceOf(IllegalArgumentException.class);
     assertThatThrownBy(() -> new GetPronounPresetResult.NotFound(" "))
         .isInstanceOf(IllegalArgumentException.class);
   }

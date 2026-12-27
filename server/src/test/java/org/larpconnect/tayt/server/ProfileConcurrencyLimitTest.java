@@ -1,5 +1,6 @@
 package org.larpconnect.tayt.server;
 
+import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -33,6 +34,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.client.EntityExchangeResult;
 import org.springframework.test.web.servlet.client.RestTestClient;
@@ -42,6 +44,7 @@ import org.springframework.test.web.servlet.client.RestTestClient;
     properties = {
       "management.server.port=0",
       "tayt.auth.public-base-url=http://localhost:8080",
+      "tayt.auth.admin.max-concurrency=4",
       "tayt.profile.max-concurrency=1",
       "tayt.profile.presets.max-concurrency=1"
     })
@@ -76,10 +79,15 @@ final class ProfileConcurrencyLimitTest {
       throws Exception {
     var userId = uuidGenerator.nextUserId();
     var profile = sampleProfile(userId);
-    when(userAccountRepository.findProfileById(userId)).thenReturn(Optional.of(profile));
+    var entered = new CountDownLatch(1);
+    var release = new CountDownLatch(1);
+    stubActiveSession(userId, profile.publicId());
+    when(userAccountRepository.findProfileById(userId))
+        .thenAnswer(ignored -> blockAndReturn(entered, release, Optional.of(profile)));
 
     assertConcurrentOverflowReturns503(
-        userId,
+        entered,
+        release,
         "GET",
         "/api/v1/users/me/profile",
         () -> getAuthenticated("/api/v1/users/me/profile"));
@@ -90,15 +98,21 @@ final class ProfileConcurrencyLimitTest {
       throws Exception {
     var userId = uuidGenerator.nextUserId();
     var profile = sampleProfile(userId);
-    when(userAccountRepository.findProfileById(userId)).thenReturn(Optional.of(profile));
+    var xsrfToken = fetchXsrfToken();
+    var entered = new CountDownLatch(1);
+    var release = new CountDownLatch(1);
+    stubActiveSession(userId, profile.publicId());
     when(userAccountRepository.updateProfile(eq(userId), any(), any()))
-        .thenReturn(Optional.of(profile));
+        .thenAnswer(ignored -> blockAndReturn(entered, release, Optional.of(profile)));
 
     assertConcurrentOverflowReturns503(
-        userId,
+        entered,
+        release,
         "PATCH",
         "/api/v1/users/me/profile",
-        () -> patchSameOrigin("/api/v1/users/me/profile", "{\"displayName\":\"Rowan Vale\"}"));
+        () ->
+            patchSameOrigin(
+                "/api/v1/users/me/profile", "{\"displayName\":\"Rowan Vale\"}", xsrfToken));
   }
 
   @Test
@@ -106,54 +120,80 @@ final class ProfileConcurrencyLimitTest {
       throws Exception {
     var userId = uuidGenerator.nextUserId();
     var profile = sampleProfile(userId);
-    when(userAccountRepository.findProfileById(userId)).thenReturn(Optional.of(profile));
+    var xsrfToken = fetchXsrfToken();
+    var entered = new CountDownLatch(1);
+    var release = new CountDownLatch(1);
+    stubActiveSession(userId, profile.publicId());
     when(userAccountRepository.updateProfileForCompletedOnboarding(eq(userId), any(), any()))
-        .thenReturn(Optional.of(new OnboardingCompletionRecord(profile, COMPLETE_TIME)));
+        .thenAnswer(ignored ->
+            blockAndReturn(
+                entered,
+                release,
+                Optional.of(new OnboardingCompletionRecord(profile, COMPLETE_TIME))));
 
     assertConcurrentOverflowReturns503(
-        userId,
+        entered,
+        release,
         "POST",
         "/api/v1/users/me:completeOnboarding",
         () ->
             postSameOrigin(
                 "/api/v1/users/me:completeOnboarding",
-                "{\"profile\":{\"displayName\":\"Rowan Vale\"}}"));
+                "{\"profile\":{\"displayName\":\"Rowan Vale\"}}",
+                xsrfToken));
   }
 
   @Test
+  @DirtiesContext(methodMode = DirtiesContext.MethodMode.AFTER_METHOD)
   void listPronounPresets_whenConcurrencyLimitReached_returnsOpenApiValid503ProblemDetail()
       throws Exception {
     var userId = uuidGenerator.nextUserId();
     var presetId = uuidGenerator.nextEntityId();
+    var entered = new CountDownLatch(1);
+    var release = new CountDownLatch(1);
+    stubActiveSession(userId, uuidGenerator.nextPublicUserId());
     when(pronounPresetRepository.listAll())
-        .thenReturn(ImmutableList.of(new PronounPresetRecord(presetId, "they/them", 1)));
+        .thenAnswer(ignored ->
+            blockAndReturn(
+                entered,
+                release,
+                ImmutableList.of(new PronounPresetRecord(presetId, "they/them", 1))));
 
     assertConcurrentOverflowReturns503(
-        userId, "GET", "/api/v1/pronounPresets", () -> getAuthenticated("/api/v1/pronounPresets"));
+        entered,
+        release,
+        "GET",
+        "/api/v1/pronounPresets",
+        () -> getAuthenticated("/api/v1/pronounPresets"));
   }
 
   @Test
+  @DirtiesContext(methodMode = DirtiesContext.MethodMode.AFTER_METHOD)
   void fetchPronounPreset_whenConcurrencyLimitReached_returnsOpenApiValid503ProblemDetail()
       throws Exception {
     var userId = uuidGenerator.nextUserId();
     var presetId = uuidGenerator.nextEntityId();
+    var entered = new CountDownLatch(1);
+    var release = new CountDownLatch(1);
+    stubActiveSession(userId, uuidGenerator.nextPublicUserId());
     when(pronounPresetRepository.listAll())
-        .thenReturn(ImmutableList.of(new PronounPresetRecord(presetId, "they/them", 1)));
+        .thenAnswer(ignored ->
+            blockAndReturn(
+                entered,
+                release,
+                ImmutableList.of(new PronounPresetRecord(presetId, "they/them", 1))));
     var path = "/api/v1/pronounPresets/" + presetId.value();
 
-    assertConcurrentOverflowReturns503(userId, "GET", path, () -> getAuthenticated(path));
+    assertConcurrentOverflowReturns503(entered, release, "GET", path, () -> getAuthenticated(path));
   }
 
   private void assertConcurrentOverflowReturns503(
-      UserId userId,
+      CountDownLatch entered,
+      CountDownLatch release,
       String method,
       String openApiPath,
       Supplier<EntityExchangeResult<byte[]>> requestCall)
       throws Exception {
-    var entered = new CountDownLatch(1);
-    var release = new CountDownLatch(1);
-    stubBlockingActiveSession(userId, entered, release);
-
     try (var executor = Executors.newSingleThreadExecutor()) {
       try {
         final var firstFuture = executor.submit(requestCall::get);
@@ -171,18 +211,26 @@ final class ProfileConcurrencyLimitTest {
     }
   }
 
-  private void stubBlockingActiveSession(
-      UserId userId, CountDownLatch entered, CountDownLatch release) {
+  private void stubActiveSession(
+      UserId userId, org.larpconnect.tayt.common.id.PublicUserId publicId) {
     when(adminAuthRepository.findActiveSession(eq(sessionHash()), any()))
-        .thenAnswer(ignored -> {
-          entered.countDown();
-          if (!release.await(5, TimeUnit.SECONDS)) {
-            throw new AssertionError("Timed out waiting for release latch");
-          }
-          return Optional.of(
-              new UserSessionRecord(
-                  userId, Instant.now().minusSeconds(60), Instant.now().plusSeconds(3600)));
-        });
+        .thenReturn(
+            Optional.of(
+                new UserSessionRecord(
+                    userId,
+                    publicId,
+                    Instant.now().minusSeconds(60),
+                    Instant.now().plusSeconds(3600),
+                    ImmutableList.of())));
+  }
+
+  private static <T> T blockAndReturn(CountDownLatch entered, CountDownLatch release, T value)
+      throws InterruptedException {
+    entered.countDown();
+    if (!release.await(5, TimeUnit.SECONDS)) {
+      throw new AssertionError("Timed out waiting for release latch");
+    }
+    return value;
   }
 
   private void assertBusy503(
@@ -211,6 +259,18 @@ final class ProfileConcurrencyLimitTest {
         UPDATE_TIME);
   }
 
+  private String fetchXsrfToken() {
+    var sessionRes =
+        publicClient.get().uri("/api/auth/session").exchange().expectBody().returnResult();
+    var cookies = requireNonNull(sessionRes.getResponseHeaders().get(HttpHeaders.SET_COOKIE));
+    var xsrfCookie =
+        cookies.stream()
+            .filter(cookie -> cookie.startsWith("XSRF-TOKEN="))
+            .findFirst()
+            .orElseThrow();
+    return xsrfCookie.split(";", 2)[0].substring("XSRF-TOKEN=".length());
+  }
+
   private EntityExchangeResult<byte[]> getAuthenticated(String uri) {
     return publicClient
         .get()
@@ -221,11 +281,12 @@ final class ProfileConcurrencyLimitTest {
         .returnResult();
   }
 
-  private EntityExchangeResult<byte[]> patchSameOrigin(String uri, String body) {
+  private EntityExchangeResult<byte[]> patchSameOrigin(String uri, String body, String xsrfToken) {
     return publicClient
         .patch()
         .uri(uri)
-        .header(HttpHeaders.COOKIE, SESSION_COOKIE)
+        .header(HttpHeaders.COOKIE, SESSION_COOKIE + "; XSRF-TOKEN=" + xsrfToken)
+        .header("X-XSRF-TOKEN", xsrfToken)
         .header(HttpHeaders.ORIGIN, "http://localhost:8080")
         .header("Sec-Fetch-Site", "same-origin")
         .contentType(MediaType.APPLICATION_JSON)
@@ -235,11 +296,12 @@ final class ProfileConcurrencyLimitTest {
         .returnResult();
   }
 
-  private EntityExchangeResult<byte[]> postSameOrigin(String uri, String body) {
+  private EntityExchangeResult<byte[]> postSameOrigin(String uri, String body, String xsrfToken) {
     return publicClient
         .post()
         .uri(uri)
-        .header(HttpHeaders.COOKIE, SESSION_COOKIE)
+        .header(HttpHeaders.COOKIE, SESSION_COOKIE + "; XSRF-TOKEN=" + xsrfToken)
+        .header("X-XSRF-TOKEN", xsrfToken)
         .header(HttpHeaders.ORIGIN, "http://localhost:8080")
         .header("Sec-Fetch-Site", "same-origin")
         .contentType(MediaType.APPLICATION_JSON)

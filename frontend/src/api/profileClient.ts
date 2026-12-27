@@ -1,3 +1,4 @@
+import { xsrfHeaders } from "./csrfToken.ts";
 import type { components, paths } from "./openapi-schema.d.ts";
 
 export type Profile = components["schemas"]["Profile"];
@@ -268,6 +269,7 @@ export function completeOnboarding(
     headers: {
       Accept: "application/json, application/problem+json",
       "Content-Type": "application/json",
+      ...xsrfHeaders(),
     },
     body: JSON.stringify(payload),
     ...(signal !== undefined ? { signal } : {}),
@@ -318,6 +320,7 @@ export function updateMyProfile(
     headers: {
       Accept: "application/json, application/problem+json",
       "Content-Type": "application/json",
+      ...xsrfHeaders(),
     },
     body: JSON.stringify(payload),
     ...(signal !== undefined ? { signal } : {}),

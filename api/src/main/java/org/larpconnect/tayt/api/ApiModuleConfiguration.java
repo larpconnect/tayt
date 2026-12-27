@@ -2,7 +2,7 @@ package org.larpconnect.tayt.api;
 
 import org.larpconnect.tayt.api.auth.AuthController;
 import org.larpconnect.tayt.api.auth.AuthHttpSettings;
-import org.larpconnect.tayt.api.auth.AuthService;
+import org.larpconnect.tayt.api.auth.AuthSessionService;
 import org.larpconnect.tayt.api.health.HealthStatusEvaluator;
 import org.larpconnect.tayt.api.health.HealthzController;
 import org.larpconnect.tayt.api.profile.ProfileController;
@@ -52,10 +52,11 @@ public final class ApiModuleConfiguration {
         parsedBaseUrl, resolvedCookieName, parsedSessionTtl, resolvedOauthStateCookieName);
   }
 
-  /** Registers the public {@link AuthController} exposing {@code /api/auth/*} endpoints. */
+  /** Registers the public {@link AuthController} exposing {@code GET /api/auth/session}. */
   @Bean
-  public AuthController authController(AuthService authService, AuthHttpSettings authHttpSettings) {
-    return AuthController.create(authService, authHttpSettings);
+  public AuthController authController(
+      AuthSessionService authSessionService, AuthHttpSettings authHttpSettings) {
+    return AuthController.create(authSessionService, authHttpSettings);
   }
 
   /** Registers the public {@link ProfileController} exposing {@code /api/v1/users/*} endpoints. */
@@ -88,12 +89,12 @@ public final class ApiModuleConfiguration {
   }
 
   /**
-   * Registers the {@link ApiMutationGuardFilter} enforcing pre-body same-origin headers and 32 KB
-   * request body limits on mutating endpoints after security and trace-id headers are applied.
+   * Registers the {@link ApiMutationGuardFilter} enforcing JSON {@code Content-Type} and 32 KB
+   * request body limits on mutating {@code /api/v1/*} endpoints after Spring Security runs.
    */
   @Bean
-  public ApiMutationGuardFilter apiMutationGuardFilter(AuthHttpSettings authHttpSettings) {
-    return ApiMutationGuardFilter.create(authHttpSettings);
+  public ApiMutationGuardFilter apiMutationGuardFilter() {
+    return ApiMutationGuardFilter.create();
   }
 
   /**

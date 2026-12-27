@@ -1,6 +1,6 @@
 package org.larpconnect.tayt.api.profile;
 
-import org.jspecify.annotations.Nullable;
+import org.larpconnect.tayt.api.auth.TaytAuthenticatedPrincipal;
 import org.larpconnect.tayt.common.id.EntityId;
 
 /**
@@ -13,9 +13,9 @@ public interface PronounPresetService {
    * an authenticated caller.
    */
   ListPronounPresetsResult listPronounPresets(
-      @Nullable String rawSessionToken, PronounPresetPageRequest pageRequest);
+      TaytAuthenticatedPrincipal principal, PronounPresetPageRequest pageRequest);
 
   /** Retrieves a single curated pronoun preset by its RFC 9562 UUIDv7 identifier. */
   GetPronounPresetResult fetchPronounPreset(
-      @Nullable String rawSessionToken, EntityId pronounPresetId);
+      TaytAuthenticatedPrincipal principal, EntityId pronounPresetId);
 }
