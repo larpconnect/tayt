@@ -2,6 +2,7 @@ package org.larpconnect.tayt.test.openapi;
 
 import static com.google.common.collect.ImmutableList.toImmutableList;
 import static com.google.common.collect.ImmutableMap.toImmutableMap;
+import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.google.common.collect.ImmutableList;
@@ -24,6 +25,7 @@ import java.util.stream.StreamSupport;
 import org.jspecify.annotations.Nullable;
 import org.larpconnect.tayt.test.openapi.OpenApiHeaderValidator.HeaderRule;
 import org.larpconnect.tayt.test.openapi.OpenApiHeaderValidator.ResolvedNode;
+import org.larpconnect.tayt.test.openapi.OpenApiPathMatcher.MatchResult;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.StreamReadFeature;
 import tools.jackson.databind.JsonNode;
@@ -42,14 +44,17 @@ public final class OpenApiContractValidator {
   private final ImmutableSet<OpenApiRoute> declaredRoutes;
   private final ImmutableMap<OpenApiRoute, ImmutableSet<String>> declaredStatusCodes;
   private final ImmutableMap<ResponseKey, ResponseSpec> responseSpecs;
+  private final OpenApiPathMatcher pathMatcher;
 
   private OpenApiContractValidator(
       ImmutableSet<OpenApiRoute> declaredRoutes,
       ImmutableMap<OpenApiRoute, ImmutableSet<String>> declaredStatusCodes,
-      ImmutableMap<ResponseKey, ResponseSpec> responseSpecs) {
+      ImmutableMap<ResponseKey, ResponseSpec> responseSpecs,
+      OpenApiPathMatcher pathMatcher) {
     this.declaredRoutes = declaredRoutes;
     this.declaredStatusCodes = declaredStatusCodes;
     this.responseSpecs = responseSpecs;
+    this.pathMatcher = pathMatcher;
   }
 
   /** Loads the validator using {@link #DEFAULT_SPEC_RESOURCE} from the classpath. */
@@ -68,7 +73,8 @@ public final class OpenApiContractValidator {
     var root = jsonMapper.readTree(rawOpenApiJson);
     var schemaRegistry = createSchemaRegistry(rawOpenApiJson);
     var parsedSpec = parseSpec(root, schemaRegistry);
-    return create(parsedSpec);
+    var pathMatcher = OpenApiPathMatcher.compile(parsedSpec.routes());
+    return create(parsedSpec, pathMatcher);
   }
 
   /** Returns all routes declared under {@code paths} in the loaded OpenAPI specification. */
@@ -198,11 +204,26 @@ public final class OpenApiContractValidator {
       @Nullable String contentType,
       String body,
       @Nullable Map<String, ? extends Collection<String>> responseHeaders) {
-    var route = new OpenApiRoute(method.toUpperCase(Locale.ROOT), stripQuery(path));
-    var statusCodes = declaredStatusCodes.get(route);
-    if (statusCodes == null) {
-      return ImmutableList.of("Undocumented route: " + route.format());
-    }
+    var requestedRoute = new OpenApiRoute(method.toUpperCase(Locale.ROOT), stripQuery(path));
+    return switch (pathMatcher.resolve(requestedRoute)) {
+      case MatchResult.Exact(var route) ->
+          validateMatchedRoute(route, statusCode, contentType, body, responseHeaders);
+      case MatchResult.Matched(var route) ->
+          validateMatchedRoute(route, statusCode, contentType, body, responseHeaders);
+      case MatchResult.Unmatched() ->
+          ImmutableList.of("Undocumented route: " + requestedRoute.format());
+      case MatchResult.Ambiguous(var candidates) ->
+          ImmutableList.of(formatAmbiguousRouteViolation(requestedRoute, candidates));
+    };
+  }
+
+  private ImmutableList<String> validateMatchedRoute(
+      OpenApiRoute route,
+      int statusCode,
+      @Nullable String contentType,
+      String body,
+      @Nullable Map<String, ? extends Collection<String>> responseHeaders) {
+    var statusCodes = requireNonNull(declaredStatusCodes.get(route));
     var statusKey = String.valueOf(statusCode);
     if (!statusCodes.contains(statusKey)) {
       return ImmutableList.of(
@@ -226,6 +247,12 @@ public final class OpenApiContractValidator {
               route, statusKey, spec.headerRules(), responseHeaders, jsonMapper));
     }
     return violations.build();
+  }
+
+  private static String formatAmbiguousRouteViolation(
+      OpenApiRoute requestedRoute, ImmutableList<OpenApiRoute> candidates) {
+    var matched = candidates.stream().map(OpenApiRoute::format).collect(toImmutableList());
+    return "Ambiguous route: " + requestedRoute.format() + "; matched " + matched;
   }
 
   private ImmutableList<String> validateResponsePayload(
@@ -260,9 +287,10 @@ public final class OpenApiContractValidator {
         .isEmpty();
   }
 
-  private static OpenApiContractValidator create(ParsedSpec parsedSpec) {
+  private static OpenApiContractValidator create(
+      ParsedSpec parsedSpec, OpenApiPathMatcher pathMatcher) {
     return new OpenApiContractValidator(
-        parsedSpec.routes(), parsedSpec.statusCodes(), parsedSpec.responseSpecs());
+        parsedSpec.routes(), parsedSpec.statusCodes(), parsedSpec.responseSpecs(), pathMatcher);
   }
 
   private static JsonMapper createJsonMapper() {

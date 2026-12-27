@@ -256,7 +256,8 @@ public final class AuthProtocolStepDefinitions {
             ImmutableMap.of(
                 "Cookie", AuthHttpFlowSupport.SESSION_COOKIE_NAME + "=" + rawSessionToken));
     AuthStepAssertions.assertValidOpenApiJson(validator(), sessionResponse, 200, JSON_MEDIA_TYPE);
-    AuthStepAssertions.assertAuthenticatedSessionMatchesDatabase(fixture, sessionResponse.body());
+    AuthStepAssertions.assertAuthenticatedSessionMatchesDatabase(
+        fixture, sessionResponse.body(), false);
     assertThat(
             ComposeAuthDatabaseInspector.countTableRowsAsAdmin(
                 fixture, "tayt_admin.oauth_authorization_requests"))

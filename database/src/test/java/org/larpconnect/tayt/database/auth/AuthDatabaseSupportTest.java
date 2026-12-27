@@ -12,7 +12,10 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.larpconnect.tayt.common.crypto.TokenDigests;
 import org.larpconnect.tayt.common.id.EntityId;
+import org.larpconnect.tayt.common.id.PublicUserId;
 import org.larpconnect.tayt.common.id.UserId;
+import org.larpconnect.tayt.database.user.OnboardingCompletionRecord;
+import org.larpconnect.tayt.database.user.UserProfileRecord;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
 
@@ -20,6 +23,8 @@ final class AuthDatabaseSupportTest {
   private static final EntityId PROVIDER_ID =
       EntityId.parse("01a2aa7f-5000-7000-8000-000000000001");
   private static final UserId USER_ID = UserId.parse("01960b6a-7e20-7c10-8000-000000000001");
+  private static final PublicUserId PUBLIC_USER_ID =
+      PublicUserId.parse("550e8400-e29b-41d4-a716-446655440000");
   private static final Instant CREATED_AT = Instant.parse("2026-12-25T12:00:00Z");
   private static final Instant EXPIRES_AT = Instant.parse("2026-12-25T13:00:00Z");
 
@@ -83,7 +88,7 @@ final class AuthDatabaseSupportTest {
   }
 
   @Test
-  void utcConversionAndRowDeletion_instantAndCounts_convertsAndChecksThreshold() {
+  void utcConversionAndRowCounts_instantAndCounts_convertsAndChecksThreshold() {
     assertThat(AuthDatabaseSupport.toUtcOffsetDateTime(CREATED_AT))
         .isEqualTo(OffsetDateTime.ofInstant(CREATED_AT, ZoneOffset.UTC));
     assertThat(AuthDatabaseSupport.hasDeletedRows(0)).isFalse();
@@ -186,6 +191,34 @@ final class AuthDatabaseSupportTest {
             AuthDatabaseSupport.routeEmailAvailability(
                 false, () -> new OidcProvisionOutcome.Provisioned(USER_ID)))
         .isEqualTo(new OidcProvisionOutcome.Provisioned(USER_ID));
+  }
+
+  @Test
+  void routeProfilePresent_presentAndEmpty_routesWithoutIo() {
+    var profile =
+        new UserProfileRecord(
+            USER_ID, PUBLIC_USER_ID, "Ada", Optional.empty(), Optional.empty(), CREATED_AT);
+
+    assertThat(
+            AuthDatabaseSupport.routeProfilePresent(
+                Optional.of(profile), found -> Optional.of(found.displayName())))
+        .contains("Ada");
+    assertThat(
+            AuthDatabaseSupport.routeProfilePresent(
+                Optional.empty(), found -> Optional.of(found.displayName())))
+        .isEmpty();
+  }
+
+  @Test
+  void combineOnboardingCompletion_presentAndEmptyCompleteTime_combinesOrReturnsEmpty() {
+    var profile =
+        new UserProfileRecord(
+            USER_ID, PUBLIC_USER_ID, "Ada", Optional.empty(), Optional.empty(), CREATED_AT);
+
+    assertThat(AuthDatabaseSupport.combineOnboardingCompletion(profile, Optional.of(CREATED_AT)))
+        .contains(new OnboardingCompletionRecord(profile, CREATED_AT));
+    assertThat(AuthDatabaseSupport.combineOnboardingCompletion(profile, Optional.empty()))
+        .isEmpty();
   }
 
   @Test

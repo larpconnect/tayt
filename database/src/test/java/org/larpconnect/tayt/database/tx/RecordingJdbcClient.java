@@ -43,6 +43,12 @@ public final class RecordingJdbcClient implements JdbcClient {
     return this;
   }
 
+  /** Queues multiple {@link ResultSet} rows to pass through the caller's {@link RowMapper}. */
+  public RecordingJdbcClient enqueueQueryRows(List<ResultSet> rows) {
+    outcomes.addLast(new QueryRowsAction(ImmutableList.copyOf(rows)));
+    return this;
+  }
+
   /** Queues an empty query result. */
   public RecordingJdbcClient enqueueEmptyQuery() {
     outcomes.addLast(new EmptyQueryAction());
@@ -98,7 +104,12 @@ public final class RecordingJdbcClient implements JdbcClient {
       boolean transactionActive) {}
 
   private sealed interface QueuedAction
-      permits QueryRowAction, EmptyQueryAction, ScalarAction, UpdateAction, FailureAction {
+      permits QueryRowAction,
+          QueryRowsAction,
+          EmptyQueryAction,
+          ScalarAction,
+          UpdateAction,
+          FailureAction {
     default <T> List<@Nullable T> executeScalar(Class<T> mappedClass) {
       throw new IllegalStateException("Unexpected action for scalar query: " + this);
     }
@@ -123,6 +134,27 @@ public final class RecordingJdbcClient implements JdbcClient {
     public <T extends @Nullable Object> List<T> executeMapped(RowMapper<T> rowMapper) {
       try {
         return List.of(rowMapper.mapRow(row, 0));
+      } catch (SQLException ex) {
+        throw new IllegalStateException("Test ResultSet threw SQLException", ex);
+      }
+    }
+  }
+
+  private static final class QueryRowsAction implements QueuedAction {
+    private final ImmutableList<ResultSet> rows;
+
+    private QueryRowsAction(ImmutableList<ResultSet> rows) {
+      this.rows = rows;
+    }
+
+    @Override
+    public <T extends @Nullable Object> List<T> executeMapped(RowMapper<T> rowMapper) {
+      var mapped = new ArrayList<T>(rows.size());
+      try {
+        for (int index = 0; index < rows.size(); index++) {
+          mapped.add(rowMapper.mapRow(rows.get(index), index));
+        }
+        return List.copyOf(mapped);
       } catch (SQLException ex) {
         throw new IllegalStateException("Test ResultSet threw SQLException", ex);
       }

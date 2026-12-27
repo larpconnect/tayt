@@ -11,6 +11,9 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.larpconnect.tayt.api.ApiModuleConfiguration;
+import org.larpconnect.tayt.api.profile.ProfileService;
+import org.larpconnect.tayt.api.profile.PronounPresetService;
+import org.larpconnect.tayt.api.profile.TestProfileStubs;
 import org.larpconnect.tayt.common.id.PublicUserId;
 import org.larpconnect.tayt.test.openapi.OpenApiContractValidator;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -100,7 +103,7 @@ final class AuthWebMvcTest {
 
   @Test
   void session_signedInCookie_returnsOpenApiValid200WithUuidV4PublicId() {
-    var user = new AuthenticatedUserResponse(PUBLIC_USER_ID, "Morgan", "morgan@example.com");
+    var user = new AuthenticatedUserResponse(PUBLIC_USER_ID, "Morgan", "morgan@example.com", false);
     authService.sessionResult = new SessionLookupResult.Authenticated(true, user);
 
     var result =
@@ -120,7 +123,8 @@ final class AuthWebMvcTest {
         .isEqualTo(
             "{\"authenticated\":true,\"googleLoginEnabled\":true,"
                 + "\"user\":{\"id\":\"f47ac10b-58cc-4372-a567-0e02b2c3d479\","
-                + "\"displayName\":\"Morgan\",\"primaryEmail\":\"morgan@example.com\"}}");
+                + "\"displayName\":\"Morgan\",\"primaryEmail\":\"morgan@example.com\","
+                + "\"onboardingCompleted\":false}}");
     contractValidator.assertValidResponse(
         "GET",
         "/api/auth/session",
@@ -338,21 +342,27 @@ final class AuthWebMvcTest {
   }
 
   @Test
-  void logout_crossSiteSameSiteOrMismatchedOrigin_returnsOpenApiValid403() {
-    assertLogoutForbidden("https://attacker.example", "cross-site");
-    assertLogoutForbidden("http://localhost:8080", "same-site");
-    assertLogoutForbidden("https://attacker.example", "same-origin");
+  void logout_crossSiteSameSiteNoneOrDuplicateHeaders_returnsOpenApiValid403() {
+    assertLogoutForbidden(List.of("https://attacker.example"), List.of("cross-site"));
+    assertLogoutForbidden(List.of("http://localhost:8080"), List.of("same-site"));
+    assertLogoutForbidden(List.of("http://localhost:8080"), List.of("none"));
+    assertLogoutForbidden(List.of("https://attacker.example"), List.of("same-origin"));
+    assertLogoutForbidden(
+        List.of("http://localhost:8080", "http://localhost:8080"), List.of("same-origin"));
+    assertLogoutForbidden(List.of("http://localhost:8080"), List.of("same-origin", "same-origin"));
     assertThat(authService.loggedOutTokens).isEmpty();
   }
 
-  private void assertLogoutForbidden(String origin, String secFetchSite) {
+  private void assertLogoutForbidden(List<String> origins, List<String> secFetchSites) {
     var result =
         restTestClient
             .post()
             .uri("/api/auth/logout")
-            .header(HttpHeaders.ORIGIN, origin)
-            .header("Sec-Fetch-Site", secFetchSite)
-            .header(HttpHeaders.COOKIE, "tayt_session=keep-me")
+            .headers(headers -> {
+              headers.addAll(HttpHeaders.ORIGIN, origins);
+              headers.addAll("Sec-Fetch-Site", secFetchSites);
+              headers.add(HttpHeaders.COOKIE, "tayt_session=keep-me");
+            })
             .exchange()
             .expectBody()
             .returnResult();
@@ -422,6 +432,16 @@ final class AuthWebMvcTest {
     @Bean
     MutableAuthService authService() {
       return new MutableAuthService();
+    }
+
+    @Bean
+    ProfileService profileService() {
+      return TestProfileStubs.unauthorizedProfileService();
+    }
+
+    @Bean
+    PronounPresetService pronounPresetService() {
+      return TestProfileStubs.unauthorizedPronounPresetService();
     }
   }
 

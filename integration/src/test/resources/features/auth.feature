@@ -1,8 +1,8 @@
 Feature: Google OIDC browser authentication, 3NF-5NF identity persistence, and RLS isolation
   Visitors sign in with Google through the HAProxy Front Door Proxy using OIDC PKCE S256,
   nonce, and RS256 JWKS verification, persist normalized identity records across tayt_user
-  and tayt_admin with forced Row-Level Security, view the distinct signed-in workspace in
-  headless Chromium, and revoke sessions cleanly on sign-out.
+  and tayt_admin with forced Row-Level Security, land first-time users on the post-auth
+  onboarding gate in headless Chromium, and revoke sessions cleanly on sign-out.
 
   Rule: Unauthenticated visitors see the signed-out welcome view and OpenAPI-valid session state
 
@@ -16,18 +16,18 @@ Feature: Google OIDC browser authentication, 3NF-5NF identity persistence, and R
       Then headless Chromium renders the signed-out welcome view with a Google sign-in link and healthy status
       And the session API returns OpenAPI-valid unauthenticated JSON with Google login enabled
 
-  Rule: Clicking Sign in with Google completes OIDC PKCE verification, persists normalized records, and renders the signed-in workspace
+  Rule: Clicking Sign in with Google completes OIDC PKCE verification, persists normalized records, and renders the onboarding gate
 
     Background:
       Given the serving stack is running and ready behind the Front Door Proxy
 
     @tier1
-    Scenario: First-time Google visitor signs in via headless Chromium and persists 3NF-5NF identity records
+    Scenario: First-time Google visitor signs in via headless Chromium, lands on onboarding, and persists 3NF-5NF identity records
       Given authentication state is clean and the Google OIDC identity is "Alice Vane" with email "Alice.Vane@Example.org" and subject "google-sub-alice-001"
       When the visitor clicks Sign in with Google in headless Chromium
-      Then headless Chromium renders the distinct signed-in workspace for "Alice Vane" and "alice.vane@example.org"
+      Then headless Chromium renders the post-authentication onboarding view pre-filled with "Alice Vane" and all 8 pronoun quick-pick chips
       And the browser holds an HttpOnly SameSite Lax session cookie backed by a hashed database session
-      And the authenticated session API returns OpenAPI-valid JSON exposing a UUIDv4 user id distinct from the internal UUIDv7 primary key
+      And the authenticated session API returns OpenAPI-valid JSON exposing a UUIDv4 user id distinct from the internal UUIDv7 primary key with onboardingCompleted false
       And PostgreSQL persists complete 3NF-5NF identity, email verification, OAuth, and consumed handshake records for "alice.vane@example.org"
 
     @tier1
@@ -43,19 +43,19 @@ Feature: Google OIDC browser authentication, 3NF-5NF identity persistence, and R
       When a second Google OIDC subject "google-sub-alice-002" attempts to sign in with verified email "ALICE.VANE@example.org" for "Alice Vane"
       Then the callback fails with OpenAPI-valid status 409 problem details, clears tayt_oauth_state, and leaves exactly 1 user, 1 OAuth identity, and 1 session
 
-  Rule: PostgreSQL schema ACLs and forced Row-Level Security strictly isolate user identity records
+  Rule: PostgreSQL schema ACLs and forced Row-Level Security strictly isolate user identity and onboarding records
 
     Background:
       Given the serving stack is running and ready behind the Front Door Proxy
 
     @tier1
-    Scenario: Database role tayt_user cannot read tayt_admin tables, cannot mutate read-only identity tables, and sees only its own RLS-scoped rows
-      Given authentication state is clean and two distinct Google users have signed in through headless Chromium
+    Scenario: Database role tayt_user respects secret tayt_admin denials, read-only presets, own-row RLS, and write boundaries
+      Given authentication state is clean and two distinct Google users have signed in and completed onboarding through headless Chromium
       When PostgreSQL schema ACLs and forced Row-Level Security policies are audited as role tayt_user
-      Then role tayt_user is denied access to every tayt_admin authentication table
-      And role tayt_user sees zero userland rows when tayt.current_user_id is unset
+      Then role tayt_user is denied access to secret tayt_admin authentication tables while reading all 8 seeded pronoun presets
+      And role tayt_user sees zero userland and onboarding rows when tayt.current_user_id is unset
       And role tayt_user sees exclusively each user's own rows when scoped via transaction-local tayt.current_user_id
-      And role tayt_user is denied writes to users, user_emails, and user_email_verifications even when scoped to its own user id
+      And role tayt_user can update its own profile details while denied writes to identity, preset, onboarding completion, and other users' tables
 
   Rule: Signing out revokes the server session, clears the browser cookie, and returns to the signed-out view
 
@@ -63,7 +63,7 @@ Feature: Google OIDC browser authentication, 3NF-5NF identity persistence, and R
       Given the serving stack is running and ready behind the Front Door Proxy
 
     @tier1
-    Scenario: Authenticated user signs out in headless Chromium and invalidates their session cookie
+    Scenario: Authenticated user signs out from the onboarding view in headless Chromium and invalidates their session cookie
       Given authentication state is clean and the Google OIDC identity is "Alice Vane" with email "Alice.Vane@Example.org" and subject "google-sub-alice-001"
       And the visitor has completed an initial Google sign-in in headless Chromium
       When the authenticated user clicks Sign out in headless Chromium

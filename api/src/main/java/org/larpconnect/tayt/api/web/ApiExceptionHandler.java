@@ -1,19 +1,15 @@
 package org.larpconnect.tayt.api.web;
 
-import com.google.common.collect.ImmutableMap;
 import jakarta.servlet.http.HttpServletRequest;
-import java.net.URI;
-import java.util.function.Consumer;
 import org.larpconnect.tayt.api.auth.AuthController;
 import org.larpconnect.tayt.api.auth.AuthProblemResponse;
+import org.larpconnect.tayt.api.profile.ProfileController;
+import org.larpconnect.tayt.api.profile.PronounPresetController;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.TypeMismatchException;
-import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.HttpStatusCode;
-import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.resilience.InvocationRejectedException;
@@ -31,23 +27,22 @@ import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
 
 /**
- * Fail-closed RFC 9457 exception handler scoped to {@link AuthController} preserving Spring MVC
- * {@link ErrorResponse} client errors, converting concurrency rejections to HTTP 503 with {@code
- * Retry-After}, and converting unexpected failures to HTTP 500 without leaking diagnostics.
+ * Fail-closed RFC 9457 exception handler scoped to {@link AuthController}, {@link
+ * ProfileController}, and {@link PronounPresetController}, preserving Spring MVC {@link
+ * ErrorResponse} client errors, mapping bounded body-size violations to HTTP 413, converting
+ * concurrency rejections to HTTP 503 with {@code Retry-After}, and converting unexpected failures
+ * to HTTP 500 without leaking diagnostics.
  */
-@RestControllerAdvice(assignableTypes = {AuthController.class})
+@RestControllerAdvice(
+    assignableTypes = {
+      AuthController.class,
+      ProfileController.class,
+      PronounPresetController.class
+    })
 public final class ApiExceptionHandler {
-  private static final URI ABOUT_BLANK_TYPE = URI.create("about:blank");
-  private static final URI FALLBACK_INSTANCE = URI.create("/api/auth");
-  private static final ImmutableMap<String, URI> KNOWN_AUTH_INSTANCES =
-      ImmutableMap.of(
-          AuthController.SESSION_PATH, URI.create(AuthController.SESSION_PATH),
-          AuthController.GOOGLE_LOGIN_PATH, URI.create(AuthController.GOOGLE_LOGIN_PATH),
-          AuthController.GOOGLE_CALLBACK_PATH, URI.create(AuthController.GOOGLE_CALLBACK_PATH),
-          AuthController.LOGOUT_PATH, URI.create(AuthController.LOGOUT_PATH));
+  static final String BUSY_DETAIL = "Service is temporarily busy; please retry";
+
   private static final String RETRY_AFTER_SECONDS = "1";
-  private static final String BUSY_DETAIL =
-      "Authentication service is temporarily busy; please retry";
   private static final String BAD_REQUEST_DETAIL = "Request could not be parsed or bound";
   private static final String CLIENT_ERROR_TITLE = "Request Error";
   private static final String INTERNAL_ERROR_DETAIL = "An unexpected internal error occurred";
@@ -80,33 +75,42 @@ public final class ApiExceptionHandler {
   public ResponseEntity<AuthProblemResponse> handleErrorResponse(
       ErrorResponse ex, HttpServletRequest request) {
     var statusCode = ex.getStatusCode();
-    var instance = resolveSafeInstance(request);
+    var instance = ApiProblemSupport.resolveSafeInstance(request);
     logger.debug(
-        "event=auth.request.client_error status={} path={} exception={}",
+        "event=api.request.client_error status={} path={} exception={}",
         statusCode.value(),
         instance,
         ex.getClass().getSimpleName());
     var resolved = HttpStatus.resolve(statusCode.value());
     var title = resolved != null ? resolved.getReasonPhrase() : CLIENT_ERROR_TITLE;
-    return buildProblemResponse(
+    return ApiProblemSupport.buildProblemResponse(
         statusCode, title, title, instance, headers -> headers.addAll(ex.getHeaders()));
   }
 
-  /** Maps Spring MVC message-reading and type-mismatch failures to HTTP 400 ProblemDetail. */
+  /** Maps bounded request body size violations directly to HTTP 413 {@code ProblemDetail}. */
+  @ExceptionHandler(PayloadTooLargeException.class)
+  public ResponseEntity<AuthProblemResponse> handlePayloadTooLarge(HttpServletRequest request) {
+    var instance = ApiProblemSupport.resolveSafeInstance(request);
+    logger.warn("event=api.request.rejected reason=payload_too_large path={}", instance);
+    return ApiProblemSupport.buildProblemResponse(
+        HttpStatus.CONTENT_TOO_LARGE,
+        HttpStatus.CONTENT_TOO_LARGE.getReasonPhrase(),
+        ApiProblemSupport.PAYLOAD_TOO_LARGE_DETAIL,
+        instance,
+        headers -> {});
+  }
+
+  /**
+   * Maps Spring MVC message-reading and type-mismatch failures to HTTP 400 ProblemDetail, or HTTP
+   * 413 when {@link HttpMessageNotReadableException} wraps a {@link PayloadTooLargeException}.
+   */
   @ExceptionHandler({HttpMessageNotReadableException.class, TypeMismatchException.class})
   public ResponseEntity<AuthProblemResponse> handleBadRequest(
       Exception ex, HttpServletRequest request) {
-    var instance = resolveSafeInstance(request);
-    logger.debug(
-        "event=auth.request.client_error status=400 path={} exception={}",
-        instance,
-        ex.getClass().getSimpleName());
-    return buildProblemResponse(
-        HttpStatus.BAD_REQUEST,
-        HttpStatus.BAD_REQUEST.getReasonPhrase(),
-        BAD_REQUEST_DETAIL,
-        instance,
-        headers -> {});
+    if (ApiProblemSupport.hasPayloadTooLargeCause(ex)) {
+      return handlePayloadTooLarge(request);
+    }
+    return buildBadRequestProblem(ex, request);
   }
 
   /**
@@ -115,9 +119,9 @@ public final class ApiExceptionHandler {
    */
   @ExceptionHandler(InvocationRejectedException.class)
   public ResponseEntity<AuthProblemResponse> handleInvocationRejected(HttpServletRequest request) {
-    var instance = resolveSafeInstance(request);
-    logger.warn("event=auth.request.rejected reason=concurrency_limit path={}", instance);
-    return buildProblemResponse(
+    var instance = ApiProblemSupport.resolveSafeInstance(request);
+    logger.warn("event=api.request.rejected reason=concurrency_limit path={}", instance);
+    return ApiProblemSupport.buildProblemResponse(
         HttpStatus.SERVICE_UNAVAILABLE,
         HttpStatus.SERVICE_UNAVAILABLE.getReasonPhrase(),
         BUSY_DETAIL,
@@ -126,20 +130,20 @@ public final class ApiExceptionHandler {
   }
 
   /**
-   * Fail-closed catch-all for unexpected {@link AuthController} failures after Spring MVC {@link
-   * ErrorResponse} and resilience exceptions are handled, ensuring internal diagnostics and stack
-   * traces never leak to HTTP clients.
+   * Fail-closed catch-all for unexpected controller failures after Spring MVC {@link ErrorResponse}
+   * and resilience exceptions are handled, ensuring internal diagnostics and stack traces never
+   * leak to HTTP clients.
    */
   @ExceptionHandler(Exception.class)
   public ResponseEntity<AuthProblemResponse> handleUnexpectedException(
       Exception ex, HttpServletRequest request) {
-    var instance = resolveSafeInstance(request);
+    var instance = ApiProblemSupport.resolveSafeInstance(request);
     logger.error(
-        "event=auth.request.failed path={} exception={}",
+        "event=api.request.failed path={} exception={}",
         instance,
         ex.getClass().getSimpleName(),
         ex);
-    return buildProblemResponse(
+    return ApiProblemSupport.buildProblemResponse(
         HttpStatus.INTERNAL_SERVER_ERROR,
         HttpStatus.INTERNAL_SERVER_ERROR.getReasonPhrase(),
         INTERNAL_ERROR_DETAIL,
@@ -147,25 +151,18 @@ public final class ApiExceptionHandler {
         headers -> {});
   }
 
-  private static URI resolveSafeInstance(HttpServletRequest request) {
-    var uri = request.getRequestURI();
-    return uri == null
-        ? FALLBACK_INSTANCE
-        : KNOWN_AUTH_INSTANCES.getOrDefault(uri, FALLBACK_INSTANCE);
-  }
-
-  private static ResponseEntity<AuthProblemResponse> buildProblemResponse(
-      HttpStatusCode statusCode,
-      String title,
-      String detail,
-      URI instance,
-      Consumer<HttpHeaders> headerCustomizer) {
-    var payload =
-        new AuthProblemResponse(ABOUT_BLANK_TYPE, title, statusCode.value(), detail, instance);
-    return ResponseEntity.status(statusCode)
-        .headers(headerCustomizer)
-        .contentType(MediaType.APPLICATION_PROBLEM_JSON)
-        .cacheControl(CacheControl.noStore())
-        .body(payload);
+  private ResponseEntity<AuthProblemResponse> buildBadRequestProblem(
+      Exception ex, HttpServletRequest request) {
+    var instance = ApiProblemSupport.resolveSafeInstance(request);
+    logger.debug(
+        "event=api.request.client_error status=400 path={} exception={}",
+        instance,
+        ex.getClass().getSimpleName());
+    return ApiProblemSupport.buildProblemResponse(
+        HttpStatus.BAD_REQUEST,
+        HttpStatus.BAD_REQUEST.getReasonPhrase(),
+        BAD_REQUEST_DETAIL,
+        instance,
+        headers -> {});
   }
 }

@@ -89,6 +89,75 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/users/{user}/profile": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Retrieve the authenticated User's singleton Profile resource. */
+    get: operations["getProfile"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /** Partially update the authenticated User's singleton Profile resource using an optional AIP-161 updateMask. */
+    patch: operations["updateProfile"];
+    trace?: never;
+  };
+  "/api/v1/users/{user}:completeOnboarding": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Atomically apply initial Profile fields and record onboarding completion for the authenticated User. */
+    post: operations["completeOnboarding"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/pronounPresets": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List curated quick-pick pronoun presets in deterministic sort order with AIP-158 pagination. */
+    get: operations["listPronounPresets"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/pronounPresets/{pronounPreset}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Retrieve a single curated pronoun preset by its UUIDv7 identifier. */
+    get: operations["getPronounPreset"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -117,6 +186,62 @@ export interface components {
       displayName: string;
       /** Format: email */
       primaryEmail: string;
+      /** @description Whether the authenticated User has completed initial Profile onboarding. */
+      onboardingCompleted: boolean;
+    };
+    /** @description Portable Profile singleton resource for a User (AIP-156). */
+    Profile: {
+      /** @description Canonical AIP-122 resource name of the Profile (users/<public_id>/profile). */
+      name: string;
+      /** @description Single-line display name chosen by the User. */
+      displayName: string;
+      /** @description Optional single-line pronouns displayed on the User's Profile; omitted when unset. */
+      pronouns?: string;
+      /** @description Optional multi-line player background bio (normalized to LF line endings); omitted when unset. */
+      background?: string;
+      /**
+       * Format: date-time
+       * @description RFC 3339 UTC timestamp of the most recent update to the User's Profile (AIP-142).
+       */
+      updateTime: string;
+    };
+    /** @description Mutable Profile fields submitted to PATCH /api/v1/users/{user}/profile or nested inside CompleteOnboardingRequest. */
+    ProfileUpdateRequest: {
+      /** @description Single-line display name chosen by the User. */
+      displayName?: string;
+      /** @description Optional single-line pronouns; supply an empty or blank string (or omit) alongside updateMask=pronouns to clear. */
+      pronouns?: string;
+      /** @description Optional multi-line player background bio (CRLF/CR normalized to LF); supply an empty or blank string (or omit) alongside updateMask=background to clear. */
+      background?: string;
+    };
+    /** @description Request payload for POST /api/v1/users/{user}:completeOnboarding (AIP-136). */
+    CompleteOnboardingRequest: {
+      profile: components["schemas"]["ProfileUpdateRequest"];
+      /** @description Optional comma-separated AIP-161 camelCase field mask (displayName, pronouns, background, or *) restricting which Profile fields are updated during onboarding. */
+      updateMask?: string;
+    };
+    /** @description Response payload returned by POST /api/v1/users/{user}:completeOnboarding (AIP-136). */
+    CompleteOnboardingResponse: {
+      profile: components["schemas"]["Profile"];
+      /**
+       * Format: date-time
+       * @description RFC 3339 UTC timestamp when the User first completed onboarding (AIP-142).
+       */
+      completeTime: string;
+    };
+    /** @description Curated quick-pick pronoun preset resource (AIP-121, AIP-140). */
+    PronounPreset: {
+      /** @description Canonical AIP-122 resource name of the pronoun preset (pronounPresets/<uuidv7>). */
+      name: string;
+      /** @description Human-readable pronoun preset label (for example, he/him or she/they). */
+      displayName: string;
+    };
+    /** @description Paginated list response returned by GET /api/v1/pronounPresets (AIP-132, AIP-158). */
+    ListPronounPresetsResponse: {
+      /** @description Ordered slice of curated pronoun presets. */
+      pronounPresets: components["schemas"]["PronounPreset"][];
+      /** @description Opaque pagination token for fetching the next page, or an empty string when no further pages exist. */
+      nextPageToken: string;
     };
     ProblemDetail: {
       /** Format: uri-reference */
@@ -134,16 +259,18 @@ export interface components {
   parameters: never;
   requestBodies: never;
   headers: {
-    /** @description Prevents browser and intermediary caching of health and authentication responses. */
+    /** @description Prevents browser and intermediary caching of /healthz, /api/auth/*, and /api/v1/* API responses. */
     CacheControlNoStore: string;
     /** @description Prevents MIME type sniffing by browsers. */
     XContentTypeOptionsNosniff: "nosniff";
-    /** @description Suppresses Referer header emission on auth and health responses. */
+    /** @description Suppresses Referer header emission on /healthz, /api/auth/*, and /api/v1/* API responses. */
     ReferrerPolicyNoReferrer: "no-referrer";
     /** @description Locks down document framing and active content execution on API responses. */
     ContentSecurityPolicy: "default-src 'none'; frame-ancestors 'none'";
     /** @description Disables sensitive browser hardware and payment features on API responses. */
     PermissionsPolicy: "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()";
+    /** @description W3C OpenTelemetry 128-bit lowercase hexadecimal trace identifier correlating the HTTP response with server structured logs. */
+    XTraceId: components["schemas"]["TraceId"];
   };
   pathItems: never;
 }
@@ -166,8 +293,7 @@ export interface operations {
           "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
           "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
           "Permissions-Policy": components["headers"]["PermissionsPolicy"];
-          /** @description W3C OpenTelemetry 128-bit lowercase hexadecimal trace identifier correlating the HTTP response with server structured logs. */
-          "X-Trace-Id"?: components["schemas"]["TraceId"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
           [name: string]: unknown;
         };
         content: {
@@ -185,8 +311,7 @@ export interface operations {
           "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
           "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
           "Permissions-Policy": components["headers"]["PermissionsPolicy"];
-          /** @description W3C OpenTelemetry 128-bit lowercase hexadecimal trace identifier correlating the HTTP response with server structured logs. */
-          "X-Trace-Id"?: components["schemas"]["TraceId"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
           [name: string]: unknown;
         };
         content: {
@@ -215,8 +340,7 @@ export interface operations {
           "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
           "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
           "Permissions-Policy": components["headers"]["PermissionsPolicy"];
-          /** @description W3C OpenTelemetry 128-bit lowercase hexadecimal trace identifier correlating the HTTP response with server structured logs. */
-          "X-Trace-Id"?: components["schemas"]["TraceId"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
           /** @description Optional expired HttpOnly SameSite=Lax session cookie header (tayt_session, prefixed with __Host- and marked Secure when publicBaseUrl uses https://; Path=/; Max-Age=0) emitted when clearing a stale or revoked cookie. */
           "Set-Cookie"?: string;
           [name: string]: unknown;
@@ -233,8 +357,7 @@ export interface operations {
           "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
           "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
           "Permissions-Policy": components["headers"]["PermissionsPolicy"];
-          /** @description W3C OpenTelemetry 128-bit lowercase hexadecimal trace identifier correlating the HTTP response with server structured logs. */
-          "X-Trace-Id"?: components["schemas"]["TraceId"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
           [name: string]: unknown;
         };
         content: {
@@ -260,8 +383,7 @@ export interface operations {
           "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
           "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
           "Permissions-Policy": components["headers"]["PermissionsPolicy"];
-          /** @description W3C OpenTelemetry 128-bit lowercase hexadecimal trace identifier correlating the HTTP response with server structured logs. */
-          "X-Trace-Id"?: components["schemas"]["TraceId"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
           /** @description Google OIDC authorization URL containing client_id, redirect_uri, state, nonce, code_challenge, and code_challenge_method=S256. */
           Location: string;
           /** @description HttpOnly SameSite=Lax login correlation cookie (tayt_oauth_state, prefixed with __Secure- and marked Secure when publicBaseUrl uses https://; Path=/api/auth/callback/google) binding the authorization request to the initiating browser. */
@@ -278,8 +400,7 @@ export interface operations {
           "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
           "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
           "Permissions-Policy": components["headers"]["PermissionsPolicy"];
-          /** @description W3C OpenTelemetry 128-bit lowercase hexadecimal trace identifier correlating the HTTP response with server structured logs. */
-          "X-Trace-Id"?: components["schemas"]["TraceId"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
           [name: string]: unknown;
         };
         content: {
@@ -294,8 +415,7 @@ export interface operations {
           "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
           "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
           "Permissions-Policy": components["headers"]["PermissionsPolicy"];
-          /** @description W3C OpenTelemetry 128-bit lowercase hexadecimal trace identifier correlating the HTTP response with server structured logs. */
-          "X-Trace-Id"?: components["schemas"]["TraceId"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
           /** @description Optional delay in seconds before retrying a temporarily throttled login request. */
           "Retry-After"?: number;
           [name: string]: unknown;
@@ -332,8 +452,7 @@ export interface operations {
           "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
           "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
           "Permissions-Policy": components["headers"]["PermissionsPolicy"];
-          /** @description W3C OpenTelemetry 128-bit lowercase hexadecimal trace identifier correlating the HTTP response with server structured logs. */
-          "X-Trace-Id"?: components["schemas"]["TraceId"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
           /** @description Application root redirect target (/). */
           Location: "/";
           /** @description HttpOnly SameSite=Lax session cookie (tayt_session, prefixed with __Host- and marked Secure when publicBaseUrl uses https://; Path=/) containing the opaque session token and expired login correlation cookie (tayt_oauth_state, prefixed with __Secure- and marked Secure when publicBaseUrl uses https://; Path=/api/auth/callback/google; Max-Age=0). */
@@ -350,8 +469,7 @@ export interface operations {
           "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
           "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
           "Permissions-Policy": components["headers"]["PermissionsPolicy"];
-          /** @description W3C OpenTelemetry 128-bit lowercase hexadecimal trace identifier correlating the HTTP response with server structured logs. */
-          "X-Trace-Id"?: components["schemas"]["TraceId"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
           /** @description Optional expired HttpOnly SameSite=Lax login correlation cookie (tayt_oauth_state, prefixed with __Secure- and marked Secure when publicBaseUrl uses https://; Path=/api/auth/callback/google; Max-Age=0) emitted only when the initiating handshake was consumed. */
           "Set-Cookie"?: string;
           [name: string]: unknown;
@@ -368,8 +486,7 @@ export interface operations {
           "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
           "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
           "Permissions-Policy": components["headers"]["PermissionsPolicy"];
-          /** @description W3C OpenTelemetry 128-bit lowercase hexadecimal trace identifier correlating the HTTP response with server structured logs. */
-          "X-Trace-Id"?: components["schemas"]["TraceId"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
           /** @description Optional expired HttpOnly SameSite=Lax login correlation cookie (tayt_oauth_state, prefixed with __Secure- and marked Secure when publicBaseUrl uses https://; Path=/api/auth/callback/google; Max-Age=0) emitted only when the initiating handshake was consumed. */
           "Set-Cookie"?: string;
           [name: string]: unknown;
@@ -386,8 +503,7 @@ export interface operations {
           "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
           "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
           "Permissions-Policy": components["headers"]["PermissionsPolicy"];
-          /** @description W3C OpenTelemetry 128-bit lowercase hexadecimal trace identifier correlating the HTTP response with server structured logs. */
-          "X-Trace-Id"?: components["schemas"]["TraceId"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
           /** @description Optional expired HttpOnly SameSite=Lax login correlation cookie (tayt_oauth_state, prefixed with __Secure- and marked Secure when publicBaseUrl uses https://; Path=/api/auth/callback/google; Max-Age=0) emitted when the initiating handshake was consumed. */
           "Set-Cookie"?: string;
           [name: string]: unknown;
@@ -404,8 +520,7 @@ export interface operations {
           "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
           "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
           "Permissions-Policy": components["headers"]["PermissionsPolicy"];
-          /** @description W3C OpenTelemetry 128-bit lowercase hexadecimal trace identifier correlating the HTTP response with server structured logs. */
-          "X-Trace-Id"?: components["schemas"]["TraceId"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
           /** @description Optional expired HttpOnly SameSite=Lax login correlation cookie (tayt_oauth_state, prefixed with __Secure- and marked Secure when publicBaseUrl uses https://; Path=/api/auth/callback/google; Max-Age=0). */
           "Set-Cookie"?: string;
           [name: string]: unknown;
@@ -422,8 +537,7 @@ export interface operations {
           "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
           "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
           "Permissions-Policy": components["headers"]["PermissionsPolicy"];
-          /** @description W3C OpenTelemetry 128-bit lowercase hexadecimal trace identifier correlating the HTTP response with server structured logs. */
-          "X-Trace-Id"?: components["schemas"]["TraceId"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
           /** @description Optional expired HttpOnly SameSite=Lax login correlation cookie (tayt_oauth_state, prefixed with __Secure- and marked Secure when publicBaseUrl uses https://; Path=/api/auth/callback/google; Max-Age=0) emitted only when the initiating handshake was consumed. */
           "Set-Cookie"?: string;
           [name: string]: unknown;
@@ -451,15 +565,14 @@ export interface operations {
           "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
           "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
           "Permissions-Policy": components["headers"]["PermissionsPolicy"];
-          /** @description W3C OpenTelemetry 128-bit lowercase hexadecimal trace identifier correlating the HTTP response with server structured logs. */
-          "X-Trace-Id"?: components["schemas"]["TraceId"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
           /** @description Expired HttpOnly SameSite=Lax session cookie (tayt_session, prefixed with __Host- and marked Secure when publicBaseUrl uses https://; Path=/; Max-Age=0). */
           "Set-Cookie": string;
           [name: string]: unknown;
         };
         content?: never;
       };
-      /** @description Cross-site request rejected by Origin or Sec-Fetch-Site protection. */
+      /** @description Cross-site, non-same-origin, or duplicate-header request rejected by Origin or Sec-Fetch-Site protection. */
       403: {
         headers: {
           "Cache-Control": components["headers"]["CacheControlNoStore"];
@@ -467,8 +580,7 @@ export interface operations {
           "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
           "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
           "Permissions-Policy": components["headers"]["PermissionsPolicy"];
-          /** @description W3C OpenTelemetry 128-bit lowercase hexadecimal trace identifier correlating the HTTP response with server structured logs. */
-          "X-Trace-Id"?: components["schemas"]["TraceId"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
           [name: string]: unknown;
         };
         content: {
@@ -483,8 +595,607 @@ export interface operations {
           "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
           "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
           "Permissions-Policy": components["headers"]["PermissionsPolicy"];
-          /** @description W3C OpenTelemetry 128-bit lowercase hexadecimal trace identifier correlating the HTTP response with server structured logs. */
-          "X-Trace-Id"?: components["schemas"]["TraceId"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+    };
+  };
+  getProfile: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Target User resource identifier: either the programmatic alias 'me' or the authenticated User's external RFC 9562 UUIDv4 public_id. */
+        user: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Canonical Profile singleton resource for the authenticated User. */
+      200: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Profile"];
+        };
+      };
+      /** @description User path parameter is neither 'me' nor a valid UUIDv4 public_id. */
+      400: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+      /** @description Authentication required; no active session cookie was presented. */
+      401: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          /** @description Optional expired HttpOnly SameSite=Lax session cookie header (tayt_session, prefixed with __Host- and marked Secure when publicBaseUrl uses https://; Path=/; Max-Age=0) emitted when clearing a stale or revoked cookie. */
+          "Set-Cookie"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+      /** @description Authenticated User is not authorized to access another User's Profile. */
+      403: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+      /** @description Unexpected internal error while retrieving the Profile. */
+      500: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+      /** @description Service is temporarily busy due to concurrency limits; retry after the hinted delay. */
+      503: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          /** @description Optional retry delay hint in seconds (or HTTP-date) before retrying a temporarily throttled request. */
+          "Retry-After"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+    };
+  };
+  updateProfile: {
+    parameters: {
+      query?: {
+        /** @description Optional comma-separated AIP-161 camelCase field paths to update (displayName, pronouns, background, or *). When omitted, populated non-empty fields in the request body are updated; when empty, the request is a no-op; listing an optional field with an omitted or blank value clears it. */
+        updateMask?: string;
+      };
+      header?: never;
+      path: {
+        /** @description Target User resource identifier: either the programmatic alias 'me' or the authenticated User's external RFC 9562 UUIDv4 public_id. */
+        user: string;
+      };
+      cookie?: never;
+    };
+    /** @description Partial Profile fields to update or clear. */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["ProfileUpdateRequest"];
+      };
+    };
+    responses: {
+      /** @description Updated canonical Profile singleton resource. */
+      200: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Profile"];
+        };
+      };
+      /** @description Request path, updateMask, or Profile field values failed validation. */
+      400: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+      /** @description Authentication required; no active session cookie was presented. */
+      401: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          /** @description Optional expired HttpOnly SameSite=Lax session cookie header (tayt_session, prefixed with __Host- and marked Secure when publicBaseUrl uses https://; Path=/; Max-Age=0) emitted when clearing a stale or revoked cookie. */
+          "Set-Cookie"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+      /** @description Cross-site, non-same-origin, or duplicate-header request rejected by Origin or Sec-Fetch-Site protection, or caller attempted to update another User's Profile. */
+      403: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+      /** @description Request payload exceeds the maximum permitted size of 32768 bytes. */
+      413: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+      /** @description Request Content-Type is missing or not application/json. */
+      415: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+      /** @description Unexpected internal error while updating the Profile. */
+      500: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+      /** @description Service is temporarily busy due to concurrency limits; retry after the hinted delay. */
+      503: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          /** @description Optional retry delay hint in seconds (or HTTP-date) before retrying a temporarily throttled request. */
+          "Retry-After"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+    };
+  };
+  completeOnboarding: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Target User resource identifier: either the programmatic alias 'me' or the authenticated User's external RFC 9562 UUIDv4 public_id. */
+        user: string;
+      };
+      cookie?: never;
+    };
+    /** @description Initial Profile values and optional updateMask for completing User onboarding. */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CompleteOnboardingRequest"];
+      };
+    };
+    responses: {
+      /** @description Onboarding completed (idempotent); returns canonical Profile and original completeTime. */
+      200: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CompleteOnboardingResponse"];
+        };
+      };
+      /** @description Request path, updateMask, or initial Profile values failed validation. */
+      400: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+      /** @description Authentication required; no active session cookie was presented. */
+      401: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          /** @description Optional expired HttpOnly SameSite=Lax session cookie header (tayt_session, prefixed with __Host- and marked Secure when publicBaseUrl uses https://; Path=/; Max-Age=0) emitted when clearing a stale or revoked cookie. */
+          "Set-Cookie"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+      /** @description Cross-site, non-same-origin, or duplicate-header request rejected by Origin or Sec-Fetch-Site protection, or caller attempted to complete onboarding for another User. */
+      403: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+      /** @description Request payload exceeds the maximum permitted size of 32768 bytes. */
+      413: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+      /** @description Request Content-Type is missing or not application/json. */
+      415: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+      /** @description Unexpected internal error while completing User onboarding. */
+      500: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+      /** @description Service is temporarily busy due to concurrency limits; retry after the hinted delay. */
+      503: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          /** @description Optional retry delay hint in seconds (or HTTP-date) before retrying a temporarily throttled request. */
+          "Retry-After"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+    };
+  };
+  listPronounPresets: {
+    parameters: {
+      query?: {
+        /** @description Maximum number of pronoun presets to return per page (default 50; values above 100 are coerced to 100; negative values are rejected with 400). */
+        pageSize?: number;
+        /** @description Opaque pagination token returned by a previous listPronounPresets response. */
+        pageToken?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Ordered page of curated pronoun presets. */
+      200: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ListPronounPresetsResponse"];
+        };
+      };
+      /** @description Query parameter pageSize is negative or non-integer, or pageToken is malformed. */
+      400: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+      /** @description Authentication required; no active session cookie was presented. */
+      401: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          /** @description Optional expired HttpOnly SameSite=Lax session cookie header (tayt_session, prefixed with __Host- and marked Secure when publicBaseUrl uses https://; Path=/; Max-Age=0) emitted when clearing a stale or revoked cookie. */
+          "Set-Cookie"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+      /** @description Unexpected internal error while listing pronoun presets. */
+      500: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+      /** @description Service is temporarily busy due to concurrency limits; retry after the hinted delay. */
+      503: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          /** @description Optional retry delay hint in seconds (or HTTP-date) before retrying a temporarily throttled request. */
+          "Retry-After"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+    };
+  };
+  getPronounPreset: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description RFC 9562 UUIDv7 identifier of the pronoun preset. */
+        pronounPreset: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Requested curated pronoun preset resource. */
+      200: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PronounPreset"];
+        };
+      };
+      /** @description Path parameter pronounPreset is not a valid RFC 9562 UUIDv7. */
+      400: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+      /** @description Authentication required; no active session cookie was presented. */
+      401: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          /** @description Optional expired HttpOnly SameSite=Lax session cookie header (tayt_session, prefixed with __Host- and marked Secure when publicBaseUrl uses https://; Path=/; Max-Age=0) emitted when clearing a stale or revoked cookie. */
+          "Set-Cookie"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+      /** @description No pronoun preset exists with the requested UUIDv7 identifier. */
+      404: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+      /** @description Unexpected internal error while retrieving the pronoun preset. */
+      500: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+      /** @description Service is temporarily busy due to concurrency limits; retry after the hinted delay. */
+      503: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          /** @description Optional retry delay hint in seconds (or HTTP-date) before retrying a temporarily throttled request. */
+          "Retry-After"?: string;
           [name: string]: unknown;
         };
         content: {

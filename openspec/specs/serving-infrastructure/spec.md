@@ -6,10 +6,10 @@ Defines the self-contained Docker Compose serving stack fronting `:server` with 
 ## Requirements
 
 ### Requirement: Self-contained Docker Compose serving stack with Front Door Proxy
-The repository SHALL define a self-contained `compose.yaml` (`docker/server/`, `docker/frontend/`, `docker/haproxy/`, `docker/database/`) running `haproxy` (**Front Door Proxy**), `frontend` (**Static Web Tier**), `server` (running pre-launch `:migration` before `:server` and accepting optional `TAYT_AUTH_GOOGLE_*` and `TAYT_PUBLIC_BASE_URL` settings), and `database` on an internal network with four fail-closed role passwords and only `haproxy` published on the host.
+The repository SHALL define a self-contained `compose.yaml` (`docker/server/`, `docker/frontend/`, `docker/haproxy/`, `docker/database/`) running `haproxy` (**Front Door Proxy**), `frontend` (**Static Web Tier**), `server` (running pre-launch `:migration` before `:server` with optional `TAYT_AUTH_GOOGLE_*` and `TAYT_PUBLIC_BASE_URL` settings), and `database` on an internal network with four fail-closed role passwords.
 
 #### Scenario: Healthy Compose stack serves 200 UP at /healthz through the Front Door Proxy
-- **GIVEN** the `compose.yaml` stack is started from a clean checkout with `TAYT_DATABASE_SUPERUSER_PASSWORD`, `TAYT_DATABASE_MIGRATION_PASSWORD`, `TAYT_DATABASE_ADMIN_PASSWORD`, and `TAYT_DATABASE_USER_PASSWORD` supplied (whether `TAYT_AUTH_GOOGLE_CLIENT_ID` and `TAYT_AUTH_GOOGLE_CLIENT_SECRET` are set or omitted) and `database`, `frontend`, and `server` complete initialization and pre-launch Flyway `V1` and `V2` migrations
+- **GIVEN** the `compose.yaml` stack is started from a clean checkout with `TAYT_DATABASE_SUPERUSER_PASSWORD`, `TAYT_DATABASE_MIGRATION_PASSWORD`, `TAYT_DATABASE_ADMIN_PASSWORD`, and `TAYT_DATABASE_USER_PASSWORD` supplied (whether `TAYT_AUTH_GOOGLE_CLIENT_ID` and `TAYT_AUTH_GOOGLE_CLIENT_SECRET` are set or omitted) and `database`, `frontend`, and `server` complete initialization and pre-launch Flyway `V1`, `V2`, and `V3` migrations
 - **WHEN** an external client sends `GET /healthz` and `GET /api/auth/session` to the **Front Door Proxy**
 - **THEN** the **Front Door Proxy** forwards both requests to `:server`, `:server` verifies `SELECT 1` across both `tayt_user` and `tayt_admin` pools against `database`, `GET /healthz` returns HTTP `200` with `Content-Type: application/json` and body `{"status": "UP"}` conforming to `openapi.json`, and `GET /api/auth/session` returns HTTP `200` conforming to `openapi.json`
 
@@ -47,7 +47,7 @@ The HAProxy **Front Door Proxy** MUST deny external requests targeting `/actuato
 - **THEN** `haproxy` routes the request to `frontend` and returns HTTP `404` without falling back to `{"status": "DOWN"}` or rewriting to `index.html`
 
 ### Requirement: Automated Cucumber acceptance and ArchUnit verification in `:integration`
-The `:integration` module MUST contain exclusively Cucumber integration tests and ArchUnit restriction tests, and `./gradlew check` SHALL execute both suites—booting the four-service `compose.yaml` stack via Testcontainers `ComposeContainer` with per-run `SecureRandom` **Ephemeral Credential** values alongside an in-network hermetic Testcontainers OIDC provider stub and Testcontainers headless Chromium, and verifying Java module boundaries via ArchUnit.
+The `:integration` module MUST contain exclusively Cucumber integration tests and ArchUnit restriction tests, and `./gradlew check` SHALL execute both suites—booting `compose.yaml` via Testcontainers `ComposeContainer` with per-run `SecureRandom` **Ephemeral Credential** values alongside a hermetic Testcontainers OIDC provider stub and headless Chromium, and verifying Java module boundaries via ArchUnit.
 
 #### Scenario: Gradle check executes Cucumber end-to-end healthcheck scenarios against Compose
 - **GIVEN** Docker is available on the host executing the build
@@ -56,12 +56,12 @@ The `:integration` module MUST contain exclusively Cucumber integration tests an
 
 #### Scenario: Gradle check executes Cucumber end-to-end OIDC browser sign-in, RLS, and sign-out scenarios
 - **GIVEN** Docker is available and `:integration` attaches a hermetic Testcontainers OIDC provider stub with ephemeral RS256 JWKS signing keys to `tayt-internal`
-- **WHEN** `./gradlew :integration:check` executes the authentication acceptance scenarios in headless Chromium
-- **THEN** Chromium loads the signed-out welcome view at `http://haproxy:8080/`, follows "Sign in with Google" through `/api/auth/login/google` and `/api/auth/callback/google` with PKCE `S256` and `nonce` validation, persists the 3NF–5NF records across `tayt_admin` and `tayt_user` with verified Row-Level Security and schema ACL isolation, renders the distinct signed-in workspace view displaying the **User**'s **Profile** `displayName` and `primaryEmail`, and returns to the signed-out view upon activating "Sign out"
+- **WHEN** `./gradlew :integration:check` executes the authentication, onboarding, and **Profile** acceptance scenarios in headless Chromium
+- **THEN** Chromium loads the signed-out welcome view at `http://haproxy:8080/`, follows "Sign in with Google" through `/api/auth/login/google` and `/api/auth/callback/google` with PKCE `S256` and `nonce` validation, lands first-time **Users** on the post-authentication onboarding view (`onboardingCompleted: false`) pre-filled with their Google display name and database-seeded pronoun quick-pick chips, persists onboarding completion and optional `1:0..1` **Profile** projections (`pronouns`, multi-line `background`) across `tayt_admin` and `tayt_user` with verified Row-Level Security and schema ACL boundaries (`tayt_user` granted read-only `SELECT` on `tayt_admin.pronoun_presets` and own-row `tayt_admin.user_onboarding_completions` while denied all access to `tayt_admin` auth/session tables), transitions into the signed-in workspace view supporting inline **Profile** re-editing via `PATCH /api/v1/users/me/profile`, validates templated `/api/v1/*` OpenAPI wire responses, and returns to the signed-out view upon activating "Sign out"
 
 #### Scenario: Gradle check executes Cucumber end-to-end structured JSON logging and trace correlation scenarios against Compose
 - **GIVEN** the four-service `compose.yaml` stack is running in `:integration` with `:server`'s `:8081` **Internal Management Port** **Liveness Probe** and **Readiness Probe** reporting `200` behind the HAProxy **Front Door Proxy**
-- **WHEN** external clients send requests with and without W3C `traceparent` headers to `/healthz` and `/api/auth/*` (including a request triggering a logged `:server` warning or error response)
+- **WHEN** external clients send requests with and without W3C `traceparent` headers to `/healthz`, `/api/auth/*`, and `/api/v1/*` (including a request triggering a logged `:server` warning or error response)
 - **THEN** `:server` responses carry OpenAPI-valid `X-Trace-Id` **Correlation ID** headers (continuing the caller's 32-hex `traceId` when `traceparent` is supplied and generating a fresh 32-hex `traceId` otherwise), every `:server` log line written to `server` container stdout after pre-launch `:migration` completes parses as a single-line Elastic Common Schema (`ecs`) JSON object with `"service":{"name":"tayt-server"}`, correlated log records contain matching `"traceId"` and 16-hex `"spanId"` fields, and `server` container logs contain zero OTLP collector connection-refused errors
 
 #### Scenario: ArchUnit enforces module DAG, configuration isolation, and Testcontainers containment

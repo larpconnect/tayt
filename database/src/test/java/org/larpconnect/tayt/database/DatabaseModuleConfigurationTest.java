@@ -19,6 +19,7 @@ import org.larpconnect.tayt.database.health.DatabaseProbe;
 import org.larpconnect.tayt.database.pool.DatabaseConnectionSettings;
 import org.larpconnect.tayt.database.tx.AdminTransactionRunner;
 import org.larpconnect.tayt.database.tx.UserRlsTransactionRunner;
+import org.larpconnect.tayt.database.user.PronounPresetRepository;
 import org.larpconnect.tayt.database.user.UserAccountRepository;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -193,6 +194,7 @@ final class DatabaseModuleConfigurationTest {
     assertThat(consumer.uuidGenerator()).isNotNull();
     assertThat(consumer.adminAuthRepository()).isNotNull();
     assertThat(consumer.userAccountRepository()).isNotNull();
+    assertThat(consumer.pronounPresetRepository()).isNotNull();
   }
 
   private static void assertPoolProperties(
@@ -276,5 +278,6 @@ final class DatabaseModuleConfigurationTest {
       @AdminDatabase AdminTransactionRunner adminTransactionRunner,
       UuidGenerator uuidGenerator,
       AdminAuthRepository adminAuthRepository,
-      UserAccountRepository userAccountRepository) {}
+      UserAccountRepository userAccountRepository,
+      PronounPresetRepository pronounPresetRepository) {}
 }

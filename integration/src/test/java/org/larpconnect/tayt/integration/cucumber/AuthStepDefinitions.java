@@ -9,13 +9,14 @@ import io.cucumber.java.en.Given;
 import io.cucumber.java.en.Then;
 import io.cucumber.java.en.When;
 import java.time.Duration;
+import java.util.Locale;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.larpconnect.tayt.test.openapi.OpenApiContractValidator;
 
 /**
- * Cucumber step definitions verifying end-to-end Google OIDC browser login, 3NF-5NF persistence,
- * PostgreSQL forced RLS, session revocation, and negative security contracts.
+ * Cucumber step definitions verifying end-to-end Google OIDC browser login, post-auth onboarding
+ * gate, 3NF-5NF persistence, PostgreSQL forced RLS, session revocation, and CSRF contracts.
  */
 public final class AuthStepDefinitions {
 
@@ -36,6 +37,7 @@ public final class AuthStepDefinitions {
   private ComposeAuthBrowserSupport.@Nullable LogoutBrowserOutcome logoutOutcome;
   private @Nullable HttpProbeResponse lastAuthResponse;
   private @Nullable String capturedRawSessionToken;
+  private @Nullable String selectedNormalizedEmail;
   private @Nullable UUID firstInternalUserId;
   private @Nullable UUID firstPublicUserId;
   private @Nullable UUID aliceInternalUserId;
@@ -59,6 +61,7 @@ public final class AuthStepDefinitions {
     var fixture = ServingStackFixture.acquire();
     ComposeAuthDatabaseInspector.resetAuthTables(fixture);
     fixture.resetOidcStub();
+    selectedNormalizedEmail = null;
   }
 
   /** Resets authentication tables and selects the active Google OIDC test persona. */
@@ -70,36 +73,38 @@ public final class AuthStepDefinitions {
     var fixture = ServingStackFixture.acquire();
     ComposeAuthDatabaseInspector.resetAuthTables(fixture);
     fixture.resetOidcStub();
+    selectedNormalizedEmail = email.trim().toLowerCase(Locale.ROOT);
     fixture.selectOidcPersona(
         new ComposeOidcStubSupport.OidcPersona(subject, email, displayName, true, false));
   }
 
-  /** Completes an initial browser Google sign-in and records its active session token and IDs. */
+  /** Completes an initial browser Google sign-in landing on onboarding and records its IDs. */
   @Given("the visitor has completed an initial Google sign-in in headless Chromium")
   public void theVisitorHasCompletedInitialGoogleSignIn() {
     var fixture = ServingStackFixture.acquire();
     var browser = ComposeBrowserSupport.acquire(fixture);
     closeActiveBrowserSession();
-    activeBrowserSession = ComposeAuthBrowserSupport.openAndSignIn(browser, BROWSER_TIMEOUT);
+    activeBrowserSession =
+        ComposeAuthBrowserSupport.openAndSignInExpectingOnboarding(browser, BROWSER_TIMEOUT);
     capturedRawSessionToken = requireSessionCookie(activeBrowserSession).value();
     var persisted =
         ComposeAuthDatabaseInspector.inspectPersistedUserByEmail(
-            fixture, activeBrowserSession.signedInView().primaryEmail());
+            fixture, requireRecorded(selectedNormalizedEmail, "selected OIDC persona email"));
     firstInternalUserId = persisted.internalUserId();
     firstPublicUserId = persisted.publicUserId();
   }
 
-  /** Registers two distinct Google users (Alice and Bob) through headless Chromium sign-in. */
+  /** Registers and onboards two distinct Google users (Alice and Bob) through headless Chromium. */
   @Given(
-      "authentication state is clean and two distinct Google users have signed in through headless"
-          + " Chromium")
-  public void twoDistinctGoogleUsersHaveSignedIn() {
+      "authentication state is clean and two distinct Google users have signed in and completed"
+          + " onboarding through headless Chromium")
+  public void twoDistinctGoogleUsersHaveSignedInAndOnboarded() {
     var fixture = ServingStackFixture.acquire();
     ComposeAuthDatabaseInspector.resetAuthTables(fixture);
     fixture.resetOidcStub();
     var browser = ComposeBrowserSupport.acquire(fixture);
-    signInPersonaAndClose(fixture, browser, ALICE_PERSONA);
-    signInPersonaAndClose(fixture, browser, BOB_PERSONA);
+    signInOnboardAndClose(fixture, browser, ALICE_PERSONA, "she/they", "Alice larp bio.");
+    signInOnboardAndClose(fixture, browser, BOB_PERSONA, "he/him", "Bob larp bio.");
     aliceInternalUserId =
         ComposeAuthDatabaseInspector.inspectPersistedUserByEmail(fixture, ALICE_PERSONA.email())
             .internalUserId();
@@ -127,38 +132,47 @@ public final class AuthStepDefinitions {
   public void visitorClicksSignInWithGoogle() {
     var browser = ComposeBrowserSupport.acquire(ServingStackFixture.acquire());
     closeActiveBrowserSession();
-    activeBrowserSession = ComposeAuthBrowserSupport.openAndSignIn(browser, BROWSER_TIMEOUT);
+    activeBrowserSession =
+        ComposeAuthBrowserSupport.openAndSignInExpectingOnboarding(browser, BROWSER_TIMEOUT);
     capturedRawSessionToken = requireSessionCookie(activeBrowserSession).value();
   }
 
-  /** Signs in a second time in a fresh Chromium session with the same OIDC subject. */
+  /** Signs in a second time in a fresh Chromium session with the same un-onboarded OIDC subject. */
   @When("the same Google user completes a second sign-in in a fresh headless Chromium session")
   public void sameGoogleUserCompletesSecondSignIn() {
     closeActiveBrowserSession();
     var browser = ComposeBrowserSupport.acquire(ServingStackFixture.acquire());
-    try (var secondSession = ComposeAuthBrowserSupport.openAndSignIn(browser, BROWSER_TIMEOUT)) {
-      assertThat(secondSession.signedInView().hasSignedInView()).isTrue();
-      assertThat(secondSession.signedInView().severeConsoleErrors()).isEmpty();
+    try (var secondSession =
+        ComposeAuthBrowserSupport.openAndSignInExpectingOnboarding(browser, BROWSER_TIMEOUT)) {
+      var onboardingView = requireOnboardingView(secondSession);
+      assertThat(onboardingView.hasOnboardingView()).isTrue();
+      assertThat(onboardingView.severeConsoleErrors()).isEmpty();
       assertThat(requireSessionCookie(secondSession).value()).isNotEqualTo(capturedRawSessionToken);
     }
   }
 
-  /** Audits tayt_user schema ACL denials, write denials, fail-closed RLS, and per-user scoping. */
+  /** Audits tayt_user schema ACLs, preset reads, write denials, fail-closed RLS, and scoping. */
   @When(
       "PostgreSQL schema ACLs and forced Row-Level Security policies are audited as role tayt_user")
   public void postgresSchemaAclsAndForcedRlsAreAudited() {
     var fixture = ServingStackFixture.acquire();
-    var aliceId = requireAliceInternalUserId();
-    var adminProbes = ComposeAuthDatabaseInspector.probeUserRoleOnAdminTables(fixture);
-    var writeDenials = ComposeAuthDatabaseInspector.probeUserRoleWriteDenials(fixture, aliceId);
-    var unsetView = ComposeAuthDatabaseInspector.queryUserlandRlsView(fixture, null);
-    var aliceView = ComposeAuthDatabaseInspector.queryUserlandRlsView(fixture, aliceId);
-    var bobView =
-        ComposeAuthDatabaseInspector.queryUserlandRlsView(fixture, requireBobInternalUserId());
-    rlsAuditResult = new RlsAuditResult(adminProbes, writeDenials, unsetView, aliceView, bobView);
+    var aliceId = requireRecorded(aliceInternalUserId, "Alice internal user ID");
+    var bobId = requireRecorded(bobInternalUserId, "Bob internal user ID");
+    rlsAuditResult =
+        new RlsAuditResult(
+            ComposeAuthDatabaseInspector.probeUserRoleOnAdminTables(fixture),
+            ComposeProfileDatabaseInspector.queryPronounPresetsAsUser(fixture),
+            ComposeAuthDatabaseInspector.probeUserRoleWriteDenials(fixture, aliceId),
+            ComposeProfileDatabaseInspector.probeV3AdminWriteDenials(fixture, aliceId),
+            ComposeProfileDatabaseInspector.probeOwnProfileWritesAllowed(fixture, aliceId),
+            ComposeProfileDatabaseInspector.probeCrossUserProfileWriteDenied(
+                fixture, aliceId, bobId),
+            ComposeAuthDatabaseInspector.queryUserlandRlsView(fixture, null),
+            ComposeAuthDatabaseInspector.queryUserlandRlsView(fixture, aliceId),
+            ComposeAuthDatabaseInspector.queryUserlandRlsView(fixture, bobId));
   }
 
-  /** Clicks the Sign out button inside the active signed-in headless Chromium session. */
+  /** Clicks the Sign out button inside the active authenticated headless Chromium session. */
   @When("the authenticated user clicks Sign out in headless Chromium")
   public void authenticatedUserClicksSignOut() {
     logoutOutcome =
@@ -169,7 +183,7 @@ public final class AuthStepDefinitions {
   /** Sends a cross-site POST /api/auth/logout carrying the active session cookie. */
   @When("a cross-site client posts to logout with the active session cookie")
   public void crossSiteClientPostsToLogout() {
-    var token = requireCapturedRawSessionToken();
+    var token = requireRecorded(capturedRawSessionToken, "raw session cookie token");
     lastAuthResponse =
         ServingStackFixture.acquire()
             .sendRequestWithHeaders(
@@ -187,7 +201,7 @@ public final class AuthStepDefinitions {
   /** Sends a same-site POST /api/auth/logout with Sec-Fetch-Site: same-site and no Origin. */
   @When("a same-site client posts to logout with Sec-Fetch-Site same-site and no Origin header")
   public void sameSiteClientPostsToLogoutWithoutOrigin() {
-    var token = requireCapturedRawSessionToken();
+    var token = requireRecorded(capturedRawSessionToken, "raw session cookie token");
     lastAuthResponse =
         ServingStackFixture.acquire()
             .sendRequestWithHeaders(
@@ -213,23 +227,25 @@ public final class AuthStepDefinitions {
       "headless Chromium renders the signed-out welcome view with a Google sign-in link and"
           + " healthy status")
   public void headlessChromiumRendersSignedOutView() {
-    AuthStepAssertions.assertSignedOutViewValid(requireSignedOutSnapshot());
+    AuthStepAssertions.assertSignedOutViewValid(
+        requireRecorded(signedOutSnapshot, "signed-out browser snapshot"));
   }
 
   /** Asserts GET /api/auth/session returned OpenAPI-valid signed-out JSON with Google enabled. */
   @Then("the session API returns OpenAPI-valid unauthenticated JSON with Google login enabled")
   public void sessionApiReturnsValidUnauthenticatedJson() {
-    var response = requireLastAuthResponse();
+    var response = requireRecorded(lastAuthResponse, "auth HTTP response");
     AuthStepAssertions.assertValidOpenApiJson(validator(), response, 200, JSON_MEDIA_TYPE);
     AuthStepAssertions.assertUnauthenticatedSessionBody(response.body(), true);
   }
 
-  /** Asserts headless Chromium transitioned to the distinct signed-in workspace view. */
-  @Then("headless Chromium renders the distinct signed-in workspace for {string} and {string}")
-  public void headlessChromiumRendersSignedInWorkspace(
-      String expectedDisplayName, String expectedPrimaryEmail) {
-    AuthStepAssertions.assertSignedInWorkspaceValid(
-        requireActiveBrowserSession().signedInView(), expectedDisplayName, expectedPrimaryEmail);
+  /** Asserts headless Chromium rendered the post-auth onboarding view with pre-filled name. */
+  @Then(
+      "headless Chromium renders the post-authentication onboarding view pre-filled with {string}"
+          + " and all 8 pronoun quick-pick chips")
+  public void headlessChromiumRendersOnboardingView(String expectedDisplayName) {
+    AuthStepAssertions.assertOnboardingViewValid(
+        requireOnboardingView(requireActiveBrowserSession()), expectedDisplayName);
   }
 
   /** Asserts the browser session cookie has HttpOnly, SameSite=Lax, Path=/ and a DB hash row. */
@@ -242,19 +258,20 @@ public final class AuthStepDefinitions {
   }
 
   /**
-   * Asserts GET /api/auth/session conforms to OpenAPI and exposes UUIDv4 public_id != UUIDv7 id.
+   * Asserts GET /api/auth/session conforms to OpenAPI, exposes UUIDv4 != UUIDv7, and reports
+   * onboardingCompleted false.
    */
   @Then(
       "the authenticated session API returns OpenAPI-valid JSON exposing a UUIDv4 user id distinct"
-          + " from the internal UUIDv7 primary key")
-  public void authenticatedSessionApiExposesUuidV4PublicId() {
+          + " from the internal UUIDv7 primary key with onboardingCompleted false")
+  public void authenticatedSessionApiExposesUuidV4PublicIdAndOnboardingFalse() {
     var fixture = ServingStackFixture.acquire();
     var cookie = requireSessionCookie(requireActiveBrowserSession());
     var response =
         fixture.sendRequestWithHeaders(
             "GET", SESSION_PATH, ImmutableMap.of("Cookie", cookie.name() + "=" + cookie.value()));
     AuthStepAssertions.assertValidOpenApiJson(validator(), response, 200, JSON_MEDIA_TYPE);
-    AuthStepAssertions.assertAuthenticatedSessionMatchesDatabase(fixture, response.body());
+    AuthStepAssertions.assertAuthenticatedSessionMatchesDatabase(fixture, response.body(), false);
   }
 
   /** Verifies all 3NF-5NF identity, email verification, OAuth, and consumed handshake rows. */
@@ -288,16 +305,21 @@ public final class AuthStepDefinitions {
     assertThat(persisted.userSessionCount()).isEqualTo(expectedSessions);
   }
 
-  /** Asserts tayt_user received permission denied on every tayt_admin table. */
-  @Then("role tayt_user is denied access to every tayt_admin authentication table")
-  public void roleTaytUserDeniedAccessToAdminTables() {
-    AuthStepAssertions.assertAdminTablesDenied(requireRlsAuditResult().adminAccessResults());
+  /** Asserts tayt_user is denied the 4 secret tayt_admin tables while reading 8 pronoun presets. */
+  @Then(
+      "role tayt_user is denied access to secret tayt_admin authentication tables while reading all"
+          + " 8 seeded pronoun presets")
+  public void roleTaytUserDeniedSecretAdminTablesAndReadsPresets() {
+    var audit = requireRecorded(rlsAuditResult, "RLS audit result");
+    AuthStepAssertions.assertAdminTablesDenied(audit.adminAccessResults());
+    AuthStepAssertions.assertPronounPresetsReadableByUser(audit.pronounPresetLabels());
   }
 
-  /** Asserts tayt_user sees zero rows across all five userland tables without current_user_id. */
-  @Then("role tayt_user sees zero userland rows when tayt.current_user_id is unset")
+  /** Asserts tayt_user sees zero rows across all 8 user-scoped tables without current_user_id. */
+  @Then("role tayt_user sees zero userland and onboarding rows when tayt.current_user_id is unset")
   public void roleTaytUserSeesZeroRowsWhenUnset() {
-    AuthStepAssertions.assertZeroUserlandRows(requireRlsAuditResult().unsetView());
+    AuthStepAssertions.assertZeroUserlandRows(
+        requireRecorded(rlsAuditResult, "RLS audit result").unsetView());
   }
 
   /** Asserts tayt_user sees exclusively the active user's rows when scoped via set_config. */
@@ -305,24 +327,30 @@ public final class AuthStepDefinitions {
       "role tayt_user sees exclusively each user's own rows when scoped via transaction-local"
           + " tayt.current_user_id")
   public void roleTaytUserSeesOnlyScopedUserRows() {
-    var audit = requireRlsAuditResult();
-    AuthStepAssertions.assertSingleUserRlsView(audit.aliceView(), requireAliceInternalUserId());
-    AuthStepAssertions.assertSingleUserRlsView(audit.bobView(), requireBobInternalUserId());
+    var audit = requireRecorded(rlsAuditResult, "RLS audit result");
+    AuthStepAssertions.assertSingleUserRlsView(
+        audit.aliceView(), requireRecorded(aliceInternalUserId, "Alice internal user ID"));
+    AuthStepAssertions.assertSingleUserRlsView(
+        audit.bobView(), requireRecorded(bobInternalUserId, "Bob internal user ID"));
   }
 
-  /** Asserts tayt_user receives permission denied on writes to read-only identity tables. */
+  /** Asserts tayt_user write permissions across protected identity/admin and own profile tables. */
   @Then(
-      "role tayt_user is denied writes to users, user_emails, and user_email_verifications even"
-          + " when scoped to its own user id")
-  public void roleTaytUserDeniedWritesToProtectedUserlandTables() {
-    AuthStepAssertions.assertUserWritesDenied(requireRlsAuditResult().writeDenialResults());
+      "role tayt_user can update its own profile details while denied writes to identity, preset,"
+          + " onboarding completion, and other users' tables")
+  public void roleTaytUserWriteBoundariesEnforced() {
+    var audit = requireRecorded(rlsAuditResult, "RLS audit result");
+    AuthStepAssertions.assertUserWritesDenied(audit.writeDenialResults());
+    AuthStepAssertions.assertV3AdminWritesDenied(audit.v3AdminWriteDenialResults());
+    AuthStepAssertions.assertOwnProfileWritesAllowed(audit.ownProfileWriteResults());
+    AuthStepAssertions.assertCrossUserProfileWriteDenied(audit.crossUserProfileWriteDenial());
   }
 
   /** Asserts Chromium transitioned back to signed-out view and cleared tayt_session cookie. */
   @Then(
       "headless Chromium transitions back to the signed-out welcome view without a session cookie")
   public void headlessChromiumTransitionsBackToSignedOutView() {
-    var outcome = requireLogoutOutcome();
+    var outcome = requireRecorded(logoutOutcome, "logout outcome");
     AuthStepAssertions.assertSignedOutViewValid(outcome.signedOutView());
     assertThat(outcome.sessionCookieStillPresent())
         .as("tayt_session cookie must be cleared after logout")
@@ -335,7 +363,7 @@ public final class AuthStepDefinitions {
           + " session API")
   public void revokedSessionDeletedAndRejectedBySessionApi() {
     var fixture = ServingStackFixture.acquire();
-    var token = requireCapturedRawSessionToken();
+    var token = requireRecorded(capturedRawSessionToken, "raw session cookie token");
     assertThat(ComposeAuthDatabaseInspector.countSessionsMatchingRawToken(fixture, token))
         .as("revoked session rows in tayt_admin.user_sessions")
         .isZero();
@@ -353,11 +381,11 @@ public final class AuthStepDefinitions {
       "the logout attempt fails with OpenAPI-valid status {int} problem details and leaves the"
           + " active session intact")
   public void logoutFailsWithProblemDetailsAndKeepsSession(int expectedStatus) {
-    var response = requireLastAuthResponse();
+    var response = requireRecorded(lastAuthResponse, "auth HTTP response");
     AuthStepAssertions.assertValidOpenApiJson(
         validator(), response, expectedStatus, PROBLEM_JSON_MEDIA_TYPE);
     var fixture = ServingStackFixture.acquire();
-    var token = requireCapturedRawSessionToken();
+    var token = requireRecorded(capturedRawSessionToken, "raw session cookie token");
     assertThat(ComposeAuthDatabaseInspector.countSessionsMatchingRawToken(fixture, token))
         .as("active session must remain intact after rejected cross-site logout")
         .isEqualTo(1);
@@ -375,13 +403,19 @@ public final class AuthStepDefinitions {
         .isZero();
   }
 
-  private static void signInPersonaAndClose(
+  private static void signInOnboardAndClose(
       ServingStackFixture fixture,
       ComposeBrowserSupport browser,
-      ComposeOidcStubSupport.OidcPersona persona) {
+      ComposeOidcStubSupport.OidcPersona persona,
+      String pronounChip,
+      String background) {
     fixture.selectOidcPersona(persona);
-    try (var session = ComposeAuthBrowserSupport.openAndSignIn(browser, BROWSER_TIMEOUT)) {
-      assertThat(session.signedInView().primaryEmail()).isEqualTo(persona.email());
+    try (var session =
+        ComposeAuthBrowserSupport.openAndSignInExpectingOnboarding(browser, BROWSER_TIMEOUT)) {
+      var workspace =
+          ComposeProfileBrowserSupport.completeOnboarding(
+              session, null, pronounChip, null, background, BROWSER_TIMEOUT);
+      assertThat(workspace.primaryEmail()).isEqualTo(persona.email());
     }
   }
 
@@ -393,69 +427,25 @@ public final class AuthStepDefinitions {
     }
   }
 
-  private ComposeAuthBrowserSupport.SignedOutViewSnapshot requireSignedOutSnapshot() {
-    if (signedOutSnapshot == null) {
-      throw new AssertionError("No signed-out browser snapshot recorded");
+  private static <T> T requireRecorded(@Nullable T value, String description) {
+    if (value == null) {
+      throw new AssertionError("Missing " + description);
     }
-    return signedOutSnapshot;
+    return value;
   }
 
   private ComposeAuthBrowserSupport.ActiveAuthBrowserSession requireActiveBrowserSession() {
-    if (activeBrowserSession == null) {
-      throw new AssertionError("No active authenticated browser session recorded");
-    }
-    return activeBrowserSession;
+    return requireRecorded(activeBrowserSession, "active authenticated browser session");
+  }
+
+  private static ComposeAuthBrowserSupport.OnboardingViewSnapshot requireOnboardingView(
+      ComposeAuthBrowserSupport.ActiveAuthBrowserSession session) {
+    return requireRecorded(session.onboardingView(), "onboarding view snapshot");
   }
 
   private static ComposeAuthBrowserSupport.SessionCookieSnapshot requireSessionCookie(
       ComposeAuthBrowserSupport.ActiveAuthBrowserSession session) {
-    var cookie = session.sessionCookie();
-    if (cookie == null) {
-      throw new AssertionError("Expected tayt_session cookie in Chromium browser after login");
-    }
-    return cookie;
-  }
-
-  private ComposeAuthBrowserSupport.LogoutBrowserOutcome requireLogoutOutcome() {
-    if (logoutOutcome == null) {
-      throw new AssertionError("No logout outcome recorded");
-    }
-    return logoutOutcome;
-  }
-
-  private HttpProbeResponse requireLastAuthResponse() {
-    if (lastAuthResponse == null) {
-      throw new AssertionError("No auth HTTP response recorded");
-    }
-    return lastAuthResponse;
-  }
-
-  private String requireCapturedRawSessionToken() {
-    if (capturedRawSessionToken == null) {
-      throw new AssertionError("No raw session cookie token captured");
-    }
-    return capturedRawSessionToken;
-  }
-
-  private UUID requireAliceInternalUserId() {
-    if (aliceInternalUserId == null) {
-      throw new AssertionError("Alice internal user ID was not captured");
-    }
-    return aliceInternalUserId;
-  }
-
-  private UUID requireBobInternalUserId() {
-    if (bobInternalUserId == null) {
-      throw new AssertionError("Bob internal user ID was not captured");
-    }
-    return bobInternalUserId;
-  }
-
-  private RlsAuditResult requireRlsAuditResult() {
-    if (rlsAuditResult == null) {
-      throw new AssertionError("No RLS audit result recorded");
-    }
-    return rlsAuditResult;
+    return requireRecorded(session.sessionCookie(), "tayt_session browser cookie");
   }
 
   private OpenApiContractValidator validator() {
@@ -467,7 +457,11 @@ public final class AuthStepDefinitions {
 
   private record RlsAuditResult(
       ImmutableList<ComposeAuthDatabaseInspector.AdminTableAccessResult> adminAccessResults,
+      ImmutableList<String> pronounPresetLabels,
       ImmutableList<ComposeAuthDatabaseInspector.AdminTableAccessResult> writeDenialResults,
+      ImmutableList<ComposeAuthDatabaseInspector.AdminTableAccessResult> v3AdminWriteDenialResults,
+      ImmutableList<ComposeAuthDatabaseInspector.AdminTableAccessResult> ownProfileWriteResults,
+      ComposeAuthDatabaseInspector.AdminTableAccessResult crossUserProfileWriteDenial,
       ComposeAuthDatabaseInspector.UserlandRlsView unsetView,
       ComposeAuthDatabaseInspector.UserlandRlsView aliceView,
       ComposeAuthDatabaseInspector.UserlandRlsView bobView) {}

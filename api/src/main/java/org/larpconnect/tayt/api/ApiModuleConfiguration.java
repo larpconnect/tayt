@@ -5,7 +5,12 @@ import org.larpconnect.tayt.api.auth.AuthHttpSettings;
 import org.larpconnect.tayt.api.auth.AuthService;
 import org.larpconnect.tayt.api.health.HealthStatusEvaluator;
 import org.larpconnect.tayt.api.health.HealthzController;
+import org.larpconnect.tayt.api.profile.ProfileController;
+import org.larpconnect.tayt.api.profile.ProfileService;
+import org.larpconnect.tayt.api.profile.PronounPresetController;
+import org.larpconnect.tayt.api.profile.PronounPresetService;
 import org.larpconnect.tayt.api.web.ApiExceptionHandler;
+import org.larpconnect.tayt.api.web.ApiMutationGuardFilter;
 import org.larpconnect.tayt.api.web.ApiSecurityHeadersFilter;
 import org.larpconnect.tayt.api.web.ApiTraceIdFilter;
 import org.springframework.beans.factory.annotation.Value;
@@ -53,6 +58,23 @@ public final class ApiModuleConfiguration {
     return AuthController.create(authService, authHttpSettings);
   }
 
+  /** Registers the public {@link ProfileController} exposing {@code /api/v1/users/*} endpoints. */
+  @Bean
+  public ProfileController profileController(
+      ProfileService profileService, AuthHttpSettings authHttpSettings) {
+    return ProfileController.create(profileService, authHttpSettings);
+  }
+
+  /**
+   * Registers the public {@link PronounPresetController} exposing {@code /api/v1/pronounPresets*}
+   * endpoints.
+   */
+  @Bean
+  public PronounPresetController pronounPresetController(
+      PronounPresetService pronounPresetService, AuthHttpSettings authHttpSettings) {
+    return PronounPresetController.create(pronounPresetService, authHttpSettings);
+  }
+
   /** Registers the {@link ApiSecurityHeadersFilter} applying defense-in-depth HTTP headers. */
   @Bean
   public ApiSecurityHeadersFilter apiSecurityHeadersFilter() {
@@ -65,7 +87,19 @@ public final class ApiModuleConfiguration {
     return ApiTraceIdFilter.create();
   }
 
-  /** Registers the fail-closed {@link ApiExceptionHandler} scoped to {@link AuthController}. */
+  /**
+   * Registers the {@link ApiMutationGuardFilter} enforcing pre-body same-origin headers and 32 KB
+   * request body limits on mutating endpoints after security and trace-id headers are applied.
+   */
+  @Bean
+  public ApiMutationGuardFilter apiMutationGuardFilter(AuthHttpSettings authHttpSettings) {
+    return ApiMutationGuardFilter.create(authHttpSettings);
+  }
+
+  /**
+   * Registers the fail-closed {@link ApiExceptionHandler} scoped to {@link AuthController}, {@link
+   * ProfileController}, and {@link PronounPresetController}.
+   */
   @Bean
   public ApiExceptionHandler apiExceptionHandler() {
     return ApiExceptionHandler.create();

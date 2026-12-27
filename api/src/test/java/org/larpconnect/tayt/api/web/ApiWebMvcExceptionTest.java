@@ -10,6 +10,9 @@ import org.larpconnect.tayt.api.auth.AuthService;
 import org.larpconnect.tayt.api.auth.CallbackResult;
 import org.larpconnect.tayt.api.auth.LoginStartResult;
 import org.larpconnect.tayt.api.auth.SessionLookupResult;
+import org.larpconnect.tayt.api.profile.ProfileService;
+import org.larpconnect.tayt.api.profile.PronounPresetService;
+import org.larpconnect.tayt.api.profile.TestProfileStubs;
 import org.larpconnect.tayt.test.openapi.OpenApiContractValidator;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.availability.ApplicationAvailabilityBean;
@@ -48,7 +51,9 @@ final class ApiWebMvcExceptionTest {
 
     assertThat(result.getStatus().value()).isEqualTo(503);
     assertThat(result.getResponseHeaders().getFirst(HttpHeaders.RETRY_AFTER)).isEqualTo("1");
-    assertThat(body).contains("\"instance\":\"/api/auth/login/google\"");
+    assertThat(body)
+        .contains("\"instance\":\"/api/auth/login/google\"")
+        .contains("\"detail\":\"Service is temporarily busy; please retry\"");
     var mediaType = result.getResponseHeaders().getContentType();
     contractValidator.assertValidResponse(
         "GET",
@@ -143,6 +148,16 @@ final class ApiWebMvcExceptionTest {
     @Bean
     AuthService authService() {
       return new ThrowingAuthService();
+    }
+
+    @Bean
+    ProfileService profileService() {
+      return TestProfileStubs.unauthorizedProfileService();
+    }
+
+    @Bean
+    PronounPresetService pronounPresetService() {
+      return TestProfileStubs.unauthorizedPronounPresetService();
     }
   }
 

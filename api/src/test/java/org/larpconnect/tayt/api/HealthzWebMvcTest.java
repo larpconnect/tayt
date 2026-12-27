@@ -9,6 +9,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.larpconnect.tayt.api.auth.AuthService;
+import org.larpconnect.tayt.api.profile.ProfileService;
+import org.larpconnect.tayt.api.profile.PronounPresetService;
 import org.larpconnect.tayt.test.openapi.OpenApiContractValidator;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.availability.ApplicationAvailabilityBean;
@@ -244,6 +246,16 @@ final class HealthzWebMvcTest {
     @Bean
     AuthService authService() {
       return new StubAuthService();
+    }
+
+    @Bean
+    ProfileService profileService() {
+      return new StubProfileService();
+    }
+
+    @Bean
+    PronounPresetService pronounPresetService() {
+      return new StubPronounPresetService();
     }
   }
 }

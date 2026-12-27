@@ -3,15 +3,19 @@ package org.larpconnect.tayt.api.web;
 import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.ByteArrayInputStream;
 import java.net.URI;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.larpconnect.tayt.api.auth.AuthController;
 import org.springframework.beans.TypeMismatchException;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpInputMessage;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.mock.http.MockHttpInputMessage;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.web.ErrorResponseException;
 import org.springframework.web.HttpMediaTypeNotAcceptableException;
@@ -22,19 +26,57 @@ final class ApiExceptionHandlerTest {
   private final ApiExceptionHandler handler = ApiExceptionHandler.create();
 
   @Test
-  void handleInvocationRejected_knownAuthPath_returns503WithRetryAfterAndExplicitInstance() {
-    var request = new MockHttpServletRequest("GET", AuthController.GOOGLE_LOGIN_PATH);
+  void handleInvocationRejected_knownAuthAndV1Paths_returns503WithGeneralizedDetailAndRetryAfter() {
+    var authRequest = new MockHttpServletRequest("GET", AuthController.GOOGLE_LOGIN_PATH);
+    var v1Request = new MockHttpServletRequest("GET", "/api/v1/users/me/profile");
 
-    var response = handler.handleInvocationRejected(request);
+    var authResponse = handler.handleInvocationRejected(authRequest);
+    var v1Response = handler.handleInvocationRejected(v1Request);
+    var authBody = requireNonNull(authResponse.getBody());
+    var v1Body = requireNonNull(v1Response.getBody());
+
+    assertThat(authResponse.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+    assertThat(authResponse.getHeaders().getContentType())
+        .isEqualTo(MediaType.APPLICATION_PROBLEM_JSON);
+    assertThat(authResponse.getHeaders().getCacheControl()).isEqualTo("no-store");
+    assertThat(authResponse.getHeaders().getFirst(HttpHeaders.RETRY_AFTER)).isEqualTo("1");
+    assertThat(authBody.status()).isEqualTo(503);
+    assertThat(authBody.detail()).isEqualTo("Service is temporarily busy; please retry");
+    assertThat(authBody.instance()).isEqualTo(URI.create(AuthController.GOOGLE_LOGIN_PATH));
+    assertThat(v1Body.detail()).isEqualTo("Service is temporarily busy; please retry");
+    assertThat(v1Body.instance()).isEqualTo(URI.create("/api/v1/users/me/profile"));
+  }
+
+  @Test
+  void handlePayloadTooLarge_v1MutationPath_returns413ProblemWithNoStore() {
+    var request = new MockHttpServletRequest("PATCH", "/api/v1/users/me/profile");
+
+    var response = handler.handlePayloadTooLarge(request);
     var body = requireNonNull(response.getBody());
 
-    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONTENT_TOO_LARGE);
     assertThat(response.getHeaders().getContentType())
         .isEqualTo(MediaType.APPLICATION_PROBLEM_JSON);
     assertThat(response.getHeaders().getCacheControl()).isEqualTo("no-store");
-    assertThat(response.getHeaders().getFirst(HttpHeaders.RETRY_AFTER)).isEqualTo("1");
-    assertThat(body.status()).isEqualTo(503);
-    assertThat(body.instance()).isEqualTo(URI.create(AuthController.GOOGLE_LOGIN_PATH));
+    assertThat(body.status()).isEqualTo(413);
+    assertThat(body.title()).isEqualTo("Content Too Large");
+    assertThat(body.instance()).isEqualTo(URI.create("/api/v1/users/me/profile"));
+  }
+
+  @Test
+  void handleBadRequest_httpMessageNotReadableWrappingPayloadTooLarge_returns413Problem() {
+    var request = new MockHttpServletRequest("POST", "/api/v1/users/me:completeOnboarding");
+    HttpInputMessage emptyMessage = new MockHttpInputMessage(new ByteArrayInputStream(new byte[0]));
+    var cause = new IllegalStateException("wrapped", PayloadTooLargeException.exceeding(32_768L));
+    var exception = new HttpMessageNotReadableException("JSON parse error", cause, emptyMessage);
+
+    var response = handler.handleBadRequest(exception, request);
+    var body = requireNonNull(response.getBody());
+
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONTENT_TOO_LARGE);
+    assertThat(response.getHeaders().getCacheControl()).isEqualTo("no-store");
+    assertThat(body.status()).isEqualTo(413);
+    assertThat(body.instance()).isEqualTo(URI.create("/api/v1/users/me:completeOnboarding"));
   }
 
   @Test
@@ -125,5 +167,52 @@ final class ApiExceptionHandlerTest {
     assertThat(knownBody.detail()).doesNotContain("secret-sql-error").doesNotContain("password");
     assertThat(unknownBody.instance()).isEqualTo(URI.create("/api/auth"));
     assertThat(nullUriBody.instance()).isEqualTo(URI.create("/api/auth"));
+  }
+
+  @Test
+  void handleUnexpectedException_v1Paths_preservesSafeV1InstancesAndFallsBackOnUntrustedV1Paths() {
+    var profileMe = new MockHttpServletRequest("GET", "/api/v1/users/me/profile");
+    var profileUuid =
+        new MockHttpServletRequest(
+            "PATCH", "/api/v1/users/f47ac10b-58cc-4372-a567-0e02b2c3d479/profile");
+    var onboardingMe = new MockHttpServletRequest("POST", "/api/v1/users/me:completeOnboarding");
+    var onboardingUuid =
+        new MockHttpServletRequest(
+            "POST", "/api/v1/users/f47ac10b-58cc-4372-a567-0e02b2c3d479:completeOnboarding");
+    var presets = new MockHttpServletRequest("GET", "/api/v1/pronounPresets");
+    var preset =
+        new MockHttpServletRequest(
+            "GET", "/api/v1/pronounPresets/01a2afa5-ac00-7000-8000-000000000001");
+    var untrustedV1 = new MockHttpServletRequest("GET", "/api/v1/users/../evil/profile");
+    var failure = new IllegalStateException("secret-v1-db-error");
+
+    assertThat(
+            requireNonNull(handler.handleUnexpectedException(failure, profileMe).getBody())
+                .instance())
+        .isEqualTo(URI.create("/api/v1/users/me/profile"));
+    assertThat(
+            requireNonNull(handler.handleUnexpectedException(failure, profileUuid).getBody())
+                .instance())
+        .isEqualTo(URI.create("/api/v1/users/f47ac10b-58cc-4372-a567-0e02b2c3d479/profile"));
+    assertThat(
+            requireNonNull(handler.handleUnexpectedException(failure, onboardingMe).getBody())
+                .instance())
+        .isEqualTo(URI.create("/api/v1/users/me:completeOnboarding"));
+    assertThat(
+            requireNonNull(handler.handleUnexpectedException(failure, onboardingUuid).getBody())
+                .instance())
+        .isEqualTo(
+            URI.create("/api/v1/users/f47ac10b-58cc-4372-a567-0e02b2c3d479:completeOnboarding"));
+    assertThat(
+            requireNonNull(handler.handleUnexpectedException(failure, presets).getBody())
+                .instance())
+        .isEqualTo(URI.create("/api/v1/pronounPresets"));
+    assertThat(
+            requireNonNull(handler.handleUnexpectedException(failure, preset).getBody()).instance())
+        .isEqualTo(URI.create("/api/v1/pronounPresets/01a2afa5-ac00-7000-8000-000000000001"));
+    assertThat(
+            requireNonNull(handler.handleUnexpectedException(failure, untrustedV1).getBody())
+                .instance())
+        .isEqualTo(URI.create("/api/v1"));
   }
 }

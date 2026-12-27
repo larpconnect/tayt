@@ -1,6 +1,7 @@
 package org.larpconnect.tayt.integration.cucumber;
 
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableListMultimap;
 import com.google.common.collect.ImmutableMap;
 import java.io.IOException;
 import java.net.URI;
@@ -44,12 +45,61 @@ final class ServingStackClient implements AutoCloseable {
 
   HttpProbeResponse sendWithHeaders(
       String method, String path, ImmutableMap<String, String> requestHeaders) {
+    return executeRequest(
+        method, path, HttpRequest.BodyPublishers.noBody(), toMultimap(requestHeaders));
+  }
+
+  HttpProbeResponse sendWithBody(
+      String method,
+      String path,
+      String contentType,
+      String body,
+      ImmutableMap<String, String> requestHeaders) {
+    var headersWithContentType =
+        ImmutableMap.<String, String>builder()
+            .put("Content-Type", contentType)
+            .putAll(requestHeaders)
+            .buildKeepingLast();
+    return executeRequest(
+        method,
+        path,
+        HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8),
+        toMultimap(headersWithContentType));
+  }
+
+  HttpProbeResponse sendWithJsonBody(
+      String method, String path, String jsonBody, ImmutableMap<String, String> requestHeaders) {
+    return sendWithBody(method, path, "application/json", jsonBody, requestHeaders);
+  }
+
+  HttpProbeResponse sendWithJsonBodyAndMultiHeaders(
+      String method,
+      String path,
+      String jsonBody,
+      ImmutableListMultimap<String, String> requestHeaders) {
+    var headersBuilder = ImmutableListMultimap.<String, String>builder();
+    if (!requestHeaders.containsKey("Content-Type")) {
+      headersBuilder.put("Content-Type", "application/json");
+    }
+    headersBuilder.putAll(requestHeaders);
+    return executeRequest(
+        method,
+        path,
+        HttpRequest.BodyPublishers.ofString(jsonBody, StandardCharsets.UTF_8),
+        headersBuilder.build());
+  }
+
+  private HttpProbeResponse executeRequest(
+      String method,
+      String path,
+      HttpRequest.BodyPublisher bodyPublisher,
+      ImmutableListMultimap<String, String> requestHeaders) {
     var builder =
         HttpRequest.newBuilder()
             .uri(URI.create(baseUrl + normalizePath(path)))
             .timeout(REQUEST_TIMEOUT)
-            .method(method, HttpRequest.BodyPublishers.noBody());
-    for (var entry : requestHeaders.entrySet()) {
+            .method(method, bodyPublisher);
+    for (var entry : requestHeaders.entries()) {
       builder.header(entry.getKey(), entry.getValue());
     }
     var request = builder.build();
@@ -68,6 +118,15 @@ final class ServingStackClient implements AutoCloseable {
     } catch (IOException ex) {
       throw new IllegalStateException("HTTP request failed for " + method + " " + path, ex);
     }
+  }
+
+  private static ImmutableListMultimap<String, String> toMultimap(
+      ImmutableMap<String, String> headers) {
+    var builder = ImmutableListMultimap.<String, String>builder();
+    for (var entry : headers.entrySet()) {
+      builder.put(entry);
+    }
+    return builder.build();
   }
 
   private static ImmutableMap<String, ImmutableList<String>> extractHeaders(

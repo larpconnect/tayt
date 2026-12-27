@@ -15,6 +15,9 @@ import org.larpconnect.tayt.api.auth.AuthService;
 import org.larpconnect.tayt.api.auth.CallbackResult;
 import org.larpconnect.tayt.api.auth.LoginStartResult;
 import org.larpconnect.tayt.api.auth.SessionLookupResult;
+import org.larpconnect.tayt.api.profile.ProfileService;
+import org.larpconnect.tayt.api.profile.PronounPresetService;
+import org.larpconnect.tayt.api.profile.TestProfileStubs;
 import org.larpconnect.tayt.test.openapi.OpenApiContractValidator;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -245,6 +248,16 @@ final class ApiTraceIdWebMvcTest {
     @Bean
     ConfigurableAuthService authService() {
       return new ConfigurableAuthService();
+    }
+
+    @Bean
+    ProfileService profileService() {
+      return TestProfileStubs.unauthorizedProfileService();
+    }
+
+    @Bean
+    PronounPresetService pronounPresetService() {
+      return TestProfileStubs.unauthorizedPronounPresetService();
     }
   }
 

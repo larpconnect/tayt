@@ -11,6 +11,8 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 import org.larpconnect.tayt.common.crypto.TokenDigests;
 import org.larpconnect.tayt.common.id.UserId;
+import org.larpconnect.tayt.database.user.OnboardingCompletionRecord;
+import org.larpconnect.tayt.database.user.UserProfileRecord;
 import org.springframework.dao.DuplicateKeyException;
 
 /** Pure validation, normalization, and continuation-routing helpers for auth persistence. */
@@ -120,6 +122,22 @@ final class AuthDatabaseSupport {
       return new OidcProvisionOutcome.EmailAlreadyRegistered();
     }
     return onEmailAvailable.get();
+  }
+
+  static <T> Optional<T> routeProfilePresent(
+      Optional<UserProfileRecord> profile, Function<UserProfileRecord, Optional<T>> onPresent) {
+    if (profile.isEmpty()) {
+      return Optional.empty();
+    }
+    return onPresent.apply(profile.orElseThrow());
+  }
+
+  static Optional<OnboardingCompletionRecord> combineOnboardingCompletion(
+      UserProfileRecord profile, Optional<Instant> completeTime) {
+    if (completeTime.isEmpty()) {
+      return Optional.empty();
+    }
+    return Optional.of(new OnboardingCompletionRecord(profile, completeTime.orElseThrow()));
   }
 
   static <T> T retryOnceOnDuplicateKey(

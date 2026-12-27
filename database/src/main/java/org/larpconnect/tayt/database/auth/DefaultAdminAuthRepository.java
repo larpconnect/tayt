@@ -6,6 +6,10 @@ import org.larpconnect.tayt.common.id.EntityId;
 import org.larpconnect.tayt.common.id.UserId;
 import org.larpconnect.tayt.common.id.UuidGenerator;
 import org.larpconnect.tayt.database.tx.AdminTransactionRunner;
+import org.larpconnect.tayt.database.user.OnboardingCompletionRecord;
+import org.larpconnect.tayt.database.user.ProfileUpdateCommand;
+import org.larpconnect.tayt.database.user.UserProfileRecord;
+import org.larpconnect.tayt.database.user.UserProfileSqlOperations;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DuplicateKeyException;
@@ -13,21 +17,28 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 
 /**
  * Default {@link AdminAuthRepository} orchestrating explicit {@code tayt_admin} transactions over
- * {@link AdminAuthQueries} and pure validation/routing operations in {@link AuthDatabaseSupport}.
+ * {@link AdminAuthQueries}, {@link AdminOnboardingQueries}, {@link UserProfileSqlOperations}, and
+ * pure validation/routing operations in {@link AuthDatabaseSupport}.
  */
 final class DefaultAdminAuthRepository implements AdminAuthRepository {
   private final Logger logger;
   private final AdminAuthQueries queries;
+  private final AdminOnboardingQueries onboardingQueries;
+  private final UserProfileSqlOperations profileOperations;
   private final AdminTransactionRunner adminTransactionRunner;
   private final UuidGenerator uuidGenerator;
 
   private DefaultAdminAuthRepository(
       Logger logger,
       AdminAuthQueries queries,
+      AdminOnboardingQueries onboardingQueries,
+      UserProfileSqlOperations profileOperations,
       AdminTransactionRunner adminTransactionRunner,
       UuidGenerator uuidGenerator) {
     this.logger = logger;
     this.queries = queries;
+    this.onboardingQueries = onboardingQueries;
+    this.profileOperations = profileOperations;
     this.adminTransactionRunner = adminTransactionRunner;
     this.uuidGenerator = uuidGenerator;
   }
@@ -39,6 +50,8 @@ final class DefaultAdminAuthRepository implements AdminAuthRepository {
     return createWithDependencies(
         LoggerFactory.getLogger(DefaultAdminAuthRepository.class),
         AdminAuthQueries.create(adminJdbcClient),
+        AdminOnboardingQueries.create(adminJdbcClient),
+        UserProfileSqlOperations.create(adminJdbcClient),
         adminTransactionRunner,
         uuidGenerator);
   }
@@ -46,9 +59,17 @@ final class DefaultAdminAuthRepository implements AdminAuthRepository {
   private static DefaultAdminAuthRepository createWithDependencies(
       Logger logger,
       AdminAuthQueries queries,
+      AdminOnboardingQueries onboardingQueries,
+      UserProfileSqlOperations profileOperations,
       AdminTransactionRunner adminTransactionRunner,
       UuidGenerator uuidGenerator) {
-    return new DefaultAdminAuthRepository(logger, queries, adminTransactionRunner, uuidGenerator);
+    return new DefaultAdminAuthRepository(
+        logger,
+        queries,
+        onboardingQueries,
+        profileOperations,
+        adminTransactionRunner,
+        uuidGenerator);
   }
 
   @Override
@@ -107,6 +128,13 @@ final class DefaultAdminAuthRepository implements AdminAuthRepository {
       OidcProvisionRequest request) {
     return AuthDatabaseSupport.retryOnceOnDuplicateKey(
         () -> executeProvisionTransaction(request), this::logDuplicateKeyRetry);
+  }
+
+  @Override
+  public Optional<OnboardingCompletionRecord> completeOnboarding(
+      UserId userId, ProfileUpdateCommand command, Instant now) {
+    return adminTransactionRunner.execute(
+        () -> completeOnboardingInTransaction(userId, command, now));
   }
 
   @Override
@@ -211,6 +239,20 @@ final class DefaultAdminAuthRepository implements AdminAuthRepository {
     queries.insertOauthIdentity(
         identityId, userId, request.providerId(), request.subject(), createdAt);
     return userId;
+  }
+
+  private Optional<OnboardingCompletionRecord> completeOnboardingInTransaction(
+      UserId userId, ProfileUpdateCommand command, Instant now) {
+    var updatedProfile = profileOperations.applyProfileMutation(userId, command, now);
+    return AuthDatabaseSupport.routeProfilePresent(
+        updatedProfile, profile -> recordCompletionAndReadCompleteTime(userId, profile, now));
+  }
+
+  private Optional<OnboardingCompletionRecord> recordCompletionAndReadCompleteTime(
+      UserId userId, UserProfileRecord profile, Instant now) {
+    onboardingQueries.insertOnboardingCompletionIfAbsent(userId, now);
+    var completeTime = profileOperations.findOnboardingCompletedAt(userId);
+    return AuthDatabaseSupport.combineOnboardingCompletion(profile, completeTime);
   }
 
   private boolean deleteSessionInTransaction(byte[] tokenHash) {

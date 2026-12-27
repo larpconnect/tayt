@@ -122,6 +122,11 @@ final class ServingStackFixture implements AutoCloseable {
     return client.sendWithHeaders(method, path, headers);
   }
 
+  HttpProbeResponse sendJsonRequest(
+      String method, String path, String jsonBody, ImmutableMap<String, String> headers) {
+    return client.sendWithJsonBody(method, path, jsonBody, headers);
+  }
+
   ImmutableList<HttpProbeResponse> sendConcurrentGets(String path, int requestCount) {
     return client.sendConcurrentGets(path, requestCount);
   }
@@ -132,6 +137,10 @@ final class ServingStackFixture implements AutoCloseable {
 
   void resetOidcStub() {
     oidcStubClient.reset();
+  }
+
+  ServingStackClient httpClient() {
+    return client;
   }
 
   ComposeOidcStubSupport.OidcStubClient oidcStubClient() {
@@ -270,14 +279,9 @@ final class ServingStackFixture implements AutoCloseable {
     var matcher = HTTP_STATUS_LINE_PATTERN.matcher(result.getStdout());
     if (!matcher.find()) {
       throw new IllegalStateException(
-          "Unexpected internal HTTP status line from 127.0.0.1:"
-              + port
-              + path
-              + ": stdout='"
-              + result.getStdout()
-              + "', stderr='"
-              + result.getStderr()
-              + "'");
+          String.format(
+              "Unexpected internal HTTP status line from 127.0.0.1:%d%s: stdout='%s', stderr='%s'",
+              port, path, result.getStdout(), result.getStderr()));
     }
     @Nullable String codeText = matcher.group(1);
     if (codeText == null) {
@@ -399,15 +403,9 @@ final class ServingStackFixture implements AutoCloseable {
   private static void assertZeroExit(Container.ExecResult result, String actionDescription) {
     if (result.getExitCode() != 0) {
       throw new IllegalStateException(
-          "Failed to "
-              + actionDescription
-              + " (exit="
-              + result.getExitCode()
-              + ", stdout='"
-              + result.getStdout()
-              + "', stderr='"
-              + result.getStderr()
-              + "')");
+          String.format(
+              "Failed to %s (exit=%d, stdout='%s', stderr='%s')",
+              actionDescription, result.getExitCode(), result.getStdout(), result.getStderr()));
     }
   }
 

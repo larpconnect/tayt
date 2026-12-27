@@ -1,4 +1,4 @@
-/** Text validation and control-character inspection helpers. */
+/** Text normalization, validation, and control-character inspection helpers. */
 @NullMarked
 package org.larpconnect.tayt.common.text;
 

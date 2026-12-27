@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -54,6 +55,8 @@ final class OpenApiContractValidatorTest {
       """;
 
   private final OpenApiContractValidator validator = OpenApiContractValidator.fromJson(HEALTH_SPEC);
+  private final OpenApiContractValidator templatedValidator =
+      OpenApiContractValidator.fromClasspath("openapi/templated-openapi.json");
 
   @Test
   void format_routeWithMethodAndPath_returnsSpaceDelimitedLabel() {
@@ -411,5 +414,81 @@ final class OpenApiContractValidatorTest {
     assertThatThrownBy(
             () -> OpenApiContractValidator.assertExclusiveStringField(body, "status", "UP"))
         .isInstanceOf(AssertionError.class);
+  }
+
+  @Test
+  void declaredRoutes_templatedSpec_preservesExactDeclaredOpenApiPaths() {
+    assertThat(templatedValidator.declaredRoutes())
+        .containsExactlyInAnyOrder(
+            new OpenApiRoute("GET", "/api/v1/users/me/profile"),
+            new OpenApiRoute("GET", "/api/v1/users/{user}/profile"),
+            new OpenApiRoute("PATCH", "/api/v1/users/{user}/profile"),
+            new OpenApiRoute("POST", "/api/v1/users/{user}:completeOnboarding"),
+            new OpenApiRoute("GET", "/api/v1/pronounPresets"),
+            new OpenApiRoute("GET", "/api/v1/pronounPresets/{pronounPreset}"));
+  }
+
+  @Test
+  void validateResponse_exactLiteralPrecedenceOverTemplate_selectsLiteralRoute() {
+    var uuidPath = "/api/v1/users/550e8400-e29b-41d4-a716-446655440000/profile";
+    var literalBody = "{\"route\":\"literal-me-profile\"}";
+    var templatedBody = "{\"route\":\"templated-user-profile\"}";
+
+    templatedValidator.assertValidResponse(
+        "GET", "/api/v1/users/me/profile", 200, "application/json", literalBody);
+    assertThat(
+            templatedValidator.validateResponse(
+                "GET", "/api/v1/users/me/profile", 200, "application/json", templatedBody))
+        .isNotEmpty();
+    templatedValidator.assertValidResponse("GET", uuidPath, 200, "application/json", templatedBody);
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "PATCH, /api/v1/users/me/profile?updateMask=displayName, patch-user-profile",
+    "PATCH, /api/v1/users/550e8400-e29b-41d4-a716-446655440000/profile, patch-user-profile",
+    "POST, /api/v1/users/me:completeOnboarding, onboarding",
+    "POST, /api/v1/users/550e8400-e29b-41d4-a716-446655440000:completeOnboarding, onboarding",
+    "POST, /api/v1/users/me:completeOnboarding?dryRun=true, onboarding",
+    "GET, /api/v1/pronounPresets?pageSize=20, list-pronoun-presets",
+    "GET, /api/v1/pronounPresets/01900000-0000-7000-8000-000000000001, get-pronoun-preset"
+  })
+  void validateResponse_templatedAndCustomMethodRoutes_validatesMatchingSchema(
+      String method, String path, String expectedRoute) {
+    templatedValidator.assertValidResponse(
+        method, path, 200, "application/json", "{\"route\":\"" + expectedRoute + "\"}");
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "GET, /api/v1/users//profile",
+    "GET, /api/v1/users/me/profile/extra",
+    "GET, /api/v1/users/me/profile/",
+    "GET, /api/v1/users/me/settings",
+    "GET, /api/v1/pronounPresets/",
+    "POST, /api/v1/users/:completeOnboarding",
+    "POST, /api/v1/users/a:b:completeOnboarding",
+    "POST, /api/v1/users/:a:completeOnboarding",
+    "POST, /api/v1/users/a::completeOnboarding",
+    "POST, /api/v1/users/me:otherVerb",
+    "POST, /api/v1/users/me",
+    "DELETE, /api/v1/users/me/profile"
+  })
+  void validateResponse_emptyMismatchedOrUndocumentedTemplatedPath_reportsUndocumentedRoute(
+      String method, String path) {
+    var violations =
+        templatedValidator.validateResponse(method, path, 200, "application/json", "{}");
+    assertThat(violations).singleElement().isEqualTo("Undocumented route: " + method + " " + path);
+  }
+
+  @Test
+  void validateResponse_ambiguousTemplatedPaths_reportsAmbiguousRoute() {
+    var ambiguous = OpenApiContractValidator.fromClasspath("openapi/ambiguous-openapi.json");
+    var violations = ambiguous.validateResponse("GET", "/api/v1/users/me/profile", 204, null, "");
+    assertThat(violations)
+        .singleElement()
+        .isEqualTo(
+            "Ambiguous route: GET /api/v1/users/me/profile; matched "
+                + "[GET /api/v1/users/{user}/profile, GET /api/v1/users/{account}/profile]");
   }
 }

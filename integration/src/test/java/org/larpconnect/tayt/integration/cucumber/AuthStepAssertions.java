@@ -20,8 +20,28 @@ final class AuthStepAssertions {
     assertThat(view.hasSignedOutView()).as("signed-out view present").isTrue();
     assertThat(view.hasGoogleLoginLink()).as("Google login link present").isTrue();
     assertThat(view.loginHref()).as("Google login href").isEqualTo("/api/auth/login/google");
+    assertThat(view.hasOnboardingView()).as("onboarding view omitted").isFalse();
     assertThat(view.hasSignedInView()).as("signed-in view omitted").isFalse();
     assertThat(view.hasLogoutButton()).as("logout button omitted").isFalse();
+    assertThat(view.severeConsoleErrors()).as("severe Chromium console errors").isEmpty();
+  }
+
+  static void assertOnboardingViewValid(
+      ComposeAuthBrowserSupport.OnboardingViewSnapshot view, String expectedDisplayName) {
+    assertThat(view.healthStatus()).as("onboarding health status").isEqualTo("UP");
+    assertThat(view.hasOnboardingView()).as("onboarding view present").isTrue();
+    assertThat(view.hasSignedInView())
+        .as("signed-in workspace omitted during onboarding")
+        .isFalse();
+    assertThat(view.hasSignedOutView()).as("signed-out view omitted during onboarding").isFalse();
+    assertThat(view.hasGoogleLoginLink()).as("google login link omitted").isFalse();
+    assertThat(view.hasLogoutButton()).as("logout button present on onboarding view").isTrue();
+    assertThat(view.prefilledDisplayName())
+        .as("pre-filled display name input")
+        .isEqualTo(expectedDisplayName);
+    assertThat(view.pronounPresetLabels())
+        .as("ordered pronoun quick-pick chips")
+        .containsExactlyElementsOf(ComposeProfileDatabaseInspector.EXPECTED_PRONOUN_PRESET_LABELS);
     assertThat(view.severeConsoleErrors()).as("severe Chromium console errors").isEmpty();
   }
 
@@ -31,6 +51,8 @@ final class AuthStepAssertions {
       String expectedPrimaryEmail) {
     assertThat(view.healthStatus()).as("signed-in health status").isEqualTo("UP");
     assertThat(view.hasSignedInView()).as("signed-in workspace present").isTrue();
+    assertThat(view.hasOnboardingView()).as("onboarding view omitted in workspace").isFalse();
+    assertThat(view.hasEditProfileButton()).as("edit profile button present").isTrue();
     assertThat(view.hasLogoutButton()).as("logout button present").isTrue();
     assertThat(view.displayName()).as("rendered displayName").isEqualTo(expectedDisplayName);
     assertThat(view.primaryEmail()).as("rendered primaryEmail").isEqualTo(expectedPrimaryEmail);
@@ -83,11 +105,15 @@ final class AuthStepAssertions {
   }
 
   static void assertAuthenticatedSessionMatchesDatabase(
-      ServingStackFixture fixture, String responseBody) {
+      ServingStackFixture fixture, String responseBody, boolean expectedOnboardingCompleted) {
     var json = jsonMapper.readTree(responseBody);
     assertThat(json.path("authenticated").asBoolean(false)).isTrue();
     assertThat(json.path("googleLoginEnabled").asBoolean(false)).isTrue();
     var userNode = json.path("user");
+    assertThat(userNode.has("onboardingCompleted")).as("user.onboardingCompleted present").isTrue();
+    assertThat(userNode.path("onboardingCompleted").asBoolean(!expectedOnboardingCompleted))
+        .as("user.onboardingCompleted")
+        .isEqualTo(expectedOnboardingCompleted);
     var exposedUserId = UUID.fromString(userNode.path("id").asString());
     assertThat(UuidVersions.isVersion(exposedUserId, UuidVersions.VERSION_4))
         .as("exposed user.id must be RFC 9562 UUIDv4")
@@ -140,7 +166,13 @@ final class AuthStepAssertions {
     assertThat(unset.emailsCount()).isZero();
     assertThat(unset.verificationsCount()).isZero();
     assertThat(unset.primaryEmailsCount()).isZero();
+    assertThat(unset.onboardingCompletionsCount()).isZero();
+    assertThat(unset.profilePronounsCount()).isZero();
+    assertThat(unset.profileBackgroundsCount()).isZero();
     assertThat(unset.visibleUserIds()).isEmpty();
+    assertThat(unset.visibleOnboardingUserIds()).isEmpty();
+    assertThat(unset.visiblePronounUserIds()).isEmpty();
+    assertThat(unset.visibleBackgroundUserIds()).isEmpty();
   }
 
   static void assertProblemDetailStatus(HttpProbeResponse response, int expectedStatus) {
@@ -153,14 +185,37 @@ final class AuthStepAssertions {
   static void assertUserWritesDenied(
       ImmutableList<ComposeAuthDatabaseInspector.AdminTableAccessResult> results) {
     assertThat(results).hasSize(5);
+    assertAllPermissionDenied(results);
+  }
+
+  static void assertV3AdminWritesDenied(
+      ImmutableList<ComposeAuthDatabaseInspector.AdminTableAccessResult> results) {
+    assertThat(results).hasSize(6);
+    assertAllPermissionDenied(results);
+  }
+
+  static void assertPronounPresetsReadableByUser(ImmutableList<String> labels) {
+    assertThat(labels)
+        .as("tayt_user SELECT on tayt_admin.pronoun_presets")
+        .containsExactlyElementsOf(ComposeProfileDatabaseInspector.EXPECTED_PRONOUN_PRESET_LABELS);
+  }
+
+  static void assertOwnProfileWritesAllowed(
+      ImmutableList<ComposeAuthDatabaseInspector.AdminTableAccessResult> results) {
+    assertThat(results).hasSize(2);
     for (var access : results) {
       assertThat(access.exitCode())
-          .as("tayt_user exit code executing %s", access.tableName())
-          .isNotZero();
-      assertThat(access.stderr().toLowerCase(Locale.ROOT))
-          .as("tayt_user permission denied stderr for %s", access.tableName())
-          .contains("permission denied");
+          .as("tayt_user own-row write %s (stderr: %s)", access.tableName(), access.stderr())
+          .isZero();
     }
+  }
+
+  static void assertCrossUserProfileWriteDenied(
+      ComposeAuthDatabaseInspector.AdminTableAccessResult result) {
+    assertThat(result.exitCode()).as("tayt_user cross-user insert exit code").isNotZero();
+    assertThat(result.stderr().toLowerCase(Locale.ROOT))
+        .as("tayt_user cross-user RLS violation stderr")
+        .contains("row-level security policy");
   }
 
   static void assertSingleUserRlsView(
@@ -170,6 +225,24 @@ final class AuthStepAssertions {
     assertThat(view.emailsCount()).isEqualTo(1);
     assertThat(view.verificationsCount()).isEqualTo(1);
     assertThat(view.primaryEmailsCount()).isEqualTo(1);
+    assertThat(view.onboardingCompletionsCount()).isEqualTo(1);
+    assertThat(view.profilePronounsCount()).isEqualTo(1);
+    assertThat(view.profileBackgroundsCount()).isEqualTo(1);
     assertThat(view.visibleUserIds()).containsExactly(expectedUserId);
+    assertThat(view.visibleOnboardingUserIds()).containsExactly(expectedUserId);
+    assertThat(view.visiblePronounUserIds()).containsExactly(expectedUserId);
+    assertThat(view.visibleBackgroundUserIds()).containsExactly(expectedUserId);
+  }
+
+  private static void assertAllPermissionDenied(
+      ImmutableList<ComposeAuthDatabaseInspector.AdminTableAccessResult> results) {
+    for (var access : results) {
+      assertThat(access.exitCode())
+          .as("tayt_user exit code executing %s", access.tableName())
+          .isNotZero();
+      assertThat(access.stderr().toLowerCase(Locale.ROOT))
+          .as("tayt_user permission denied stderr for %s", access.tableName())
+          .contains("permission denied");
+    }
   }
 }

@@ -210,6 +210,7 @@ final class ServerAuthFlowTest {
     assertThat(sessionBody)
         .contains("\"authenticated\":true")
         .contains("\"googleLoginEnabled\":true")
+        .contains("\"onboardingCompleted\":false")
         .contains(publicId.value().toString())
         .doesNotContain(userId.value().toString());
     contractValidator.assertValidResponse(
@@ -320,7 +321,7 @@ final class ServerAuthFlowTest {
     when(userAccountRepository.findAccountById(userId))
         .thenReturn(
             Optional.of(
-                new UserAccountSnapshot(userId, publicId, "Ada Lovelace", "ada@skein.dev")));
+                new UserAccountSnapshot(userId, publicId, "Ada Lovelace", "ada@skein.dev", false)));
   }
 
   private static String compositeHandshakeKey(byte[] stateHash, byte[] bindingHash) {

@@ -9,13 +9,20 @@ import java.util.Optional;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.MDC;
+import org.springframework.core.Ordered;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
  * Servlet filter echoing a validated 32-character lowercase hexadecimal SLF4J MDC {@code traceId}
  * onto the {@code X-Trace-Id} HTTP response header for both normal and error dispatches.
  */
-public final class ApiTraceIdFilter extends OncePerRequestFilter {
+public final class ApiTraceIdFilter extends OncePerRequestFilter implements Ordered {
+  /**
+   * Filter order executing after {@link ApiSecurityHeadersFilter#FILTER_ORDER} and before {@link
+   * ApiMutationGuardFilter#FILTER_ORDER}.
+   */
+  public static final int FILTER_ORDER = -19_990;
+
   static final String X_TRACE_ID = "X-Trace-Id";
   static final String MDC_TRACE_ID_KEY = "traceId";
 
@@ -27,6 +34,11 @@ public final class ApiTraceIdFilter extends OncePerRequestFilter {
   /** Creates a new {@link ApiTraceIdFilter}. */
   public static ApiTraceIdFilter create() {
     return new ApiTraceIdFilter();
+  }
+
+  @Override
+  public int getOrder() {
+    return FILTER_ORDER;
   }
 
   @Override

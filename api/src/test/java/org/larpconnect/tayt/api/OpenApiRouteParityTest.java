@@ -8,6 +8,8 @@ import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.Sets;
 import org.junit.jupiter.api.Test;
 import org.larpconnect.tayt.api.auth.AuthService;
+import org.larpconnect.tayt.api.profile.ProfileService;
+import org.larpconnect.tayt.api.profile.PronounPresetService;
 import org.larpconnect.tayt.test.openapi.OpenApiContractValidator;
 import org.larpconnect.tayt.test.openapi.OpenApiRoute;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -47,7 +49,12 @@ final class OpenApiRouteParityTest {
             new OpenApiRoute("GET", "/api/auth/session"),
             new OpenApiRoute("GET", "/api/auth/login/google"),
             new OpenApiRoute("GET", "/api/auth/callback/google"),
-            new OpenApiRoute("POST", "/api/auth/logout"));
+            new OpenApiRoute("POST", "/api/auth/logout"),
+            new OpenApiRoute("GET", "/api/v1/users/{user}/profile"),
+            new OpenApiRoute("PATCH", "/api/v1/users/{user}/profile"),
+            new OpenApiRoute("POST", "/api/v1/users/{user}:completeOnboarding"),
+            new OpenApiRoute("GET", "/api/v1/pronounPresets"),
+            new OpenApiRoute("GET", "/api/v1/pronounPresets/{pronounPreset}"));
     assertRouteParity(openApiRoutes, springRoutes);
   }
 
@@ -146,6 +153,16 @@ final class OpenApiRouteParityTest {
     @Bean
     AuthService authService() {
       return new StubAuthService();
+    }
+
+    @Bean
+    ProfileService profileService() {
+      return new StubProfileService();
+    }
+
+    @Bean
+    PronounPresetService pronounPresetService() {
+      return new StubPronounPresetService();
     }
   }
 

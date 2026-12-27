@@ -15,13 +15,16 @@ import tools.jackson.databind.annotation.JsonSerialize;
  * @param id external RFC 9562 UUIDv4 public identifier ({@code tayt_user.users.public_id})
  * @param displayName non-blank User profile display name (at most 200 characters, no control chars)
  * @param primaryEmail verified primary email address (at most 254 characters, no control chars)
+ * @param onboardingCompleted whether the authenticated User has completed initial Profile
+ *     onboarding
  */
 @Immutable
-@JsonPropertyOrder({"id", "displayName", "primaryEmail"})
+@JsonPropertyOrder({"id", "displayName", "primaryEmail", "onboardingCompleted"})
 public record AuthenticatedUserResponse(
     @JsonSerialize(using = PublicUserIdSerializer.class) PublicUserId id,
     String displayName,
-    String primaryEmail) {
+    String primaryEmail,
+    boolean onboardingCompleted) {
   static final int MAX_DISPLAY_NAME_LENGTH = 200;
   static final int MAX_PRIMARY_EMAIL_LENGTH = 254;
 
