@@ -216,7 +216,10 @@ final class AuthFlowSupport {
     var account = snapshot.orElseThrow();
     var response =
         new AuthenticatedUserResponse(
-            account.publicId(), account.displayName(), account.primaryEmail());
+            account.publicId(),
+            account.displayName(),
+            account.primaryEmail(),
+            account.onboardingCompleted());
     return new SessionLookupResult.Authenticated(googleLoginEnabled, response);
   }
 

@@ -115,8 +115,10 @@ final class AuthServiceTest {
     assertThat(result).isEqualTo(new SessionLookupResult.Unauthenticated(true, true));
   }
 
-  @Test
-  void inspectSession_activeSession_exposesOnlyPublicUuidV4FromRlsSnapshot() {
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  void inspectSession_activeSession_exposesPublicUuidV4AndOnboardingStatusFromRlsSnapshot(
+      boolean onboardingCompleted) {
     var rawToken = "valid-session-token";
     var userId = uuidGenerator.nextUserId();
     var publicId = uuidGenerator.nextPublicUserId();
@@ -125,14 +127,18 @@ final class AuthServiceTest {
             Optional.of(new UserSessionRecord(userId, NOW.minusSeconds(60), NOW.plusSeconds(600))));
     when(userAccountRepository.findAccountById(userId))
         .thenReturn(
-            Optional.of(new UserAccountSnapshot(userId, publicId, "Alice", "alice@example.com")));
+            Optional.of(
+                new UserAccountSnapshot(
+                    userId, publicId, "Alice", "alice@example.com", onboardingCompleted)));
 
     var result = configuredService().inspectSession(rawToken);
 
     assertThat(result)
         .isEqualTo(
             new SessionLookupResult.Authenticated(
-                true, new AuthenticatedUserResponse(publicId, "Alice", "alice@example.com")));
+                true,
+                new AuthenticatedUserResponse(
+                    publicId, "Alice", "alice@example.com", onboardingCompleted)));
   }
 
   @Test

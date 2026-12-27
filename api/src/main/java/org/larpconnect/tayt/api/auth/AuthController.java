@@ -32,13 +32,13 @@ public final class AuthController {
 
   private final AuthService authService;
   private final SessionCookieSupport cookieSupport;
-  private final LogoutOriginValidator originValidator;
+  private final SameOriginRequestValidator originValidator;
   private final AuthHttpResponseFactory responseFactory;
 
   private AuthController(
       AuthService authService,
       SessionCookieSupport cookieSupport,
-      LogoutOriginValidator originValidator,
+      SameOriginRequestValidator originValidator,
       AuthHttpResponseFactory responseFactory) {
     this.authService = authService;
     this.cookieSupport = cookieSupport;
@@ -49,7 +49,7 @@ public final class AuthController {
   /** Creates a new {@link AuthController} wired with the given service port and HTTP settings. */
   public static AuthController create(AuthService authService, AuthHttpSettings settings) {
     var cookieSupport = SessionCookieSupport.create(settings);
-    var originValidator = LogoutOriginValidator.create(settings);
+    var originValidator = SameOriginRequestValidator.create(settings);
     var responseFactory = AuthHttpResponseFactory.create(cookieSupport);
     return create(authService, cookieSupport, originValidator, responseFactory);
   }
@@ -57,7 +57,7 @@ public final class AuthController {
   static AuthController create(
       AuthService authService,
       SessionCookieSupport cookieSupport,
-      LogoutOriginValidator originValidator,
+      SameOriginRequestValidator originValidator,
       AuthHttpResponseFactory responseFactory) {
     return new AuthController(authService, cookieSupport, originValidator, responseFactory);
   }
@@ -106,12 +106,12 @@ public final class AuthController {
    * browser session cookie, and returns HTTP 204 (or HTTP 403 on cross-site/mismatched origin).
    */
   @PostMapping(path = LOGOUT_PATH)
-  public ResponseEntity<?> logout(
-      @RequestHeader(name = HttpHeaders.ORIGIN, required = false) @Nullable String origin,
-      @RequestHeader(name = SEC_FETCH_SITE_HEADER, required = false) @Nullable String secFetchSite,
-      @RequestHeader HttpHeaders headers) {
-    return originValidator.route(
-        origin, secFetchSite, () -> executeLogout(headers), responseFactory::logoutForbidden);
+  public ResponseEntity<?> logout(@RequestHeader HttpHeaders headers) {
+    return originValidator.routeHeaders(
+        headers.getOrEmpty(HttpHeaders.ORIGIN),
+        headers.getOrEmpty(SEC_FETCH_SITE_HEADER),
+        () -> executeLogout(headers),
+        responseFactory::logoutForbidden);
   }
 
   private ResponseEntity<Void> executeLogout(HttpHeaders headers) {

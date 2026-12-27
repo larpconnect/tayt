@@ -15,19 +15,23 @@ final class ComposeAuthDatabaseInspector {
 
   static final String MISMATCHED_ISSUER_URI = "https://mismatched.issuer.example";
 
-  private static final Pattern SAFE_EMAIL_PATTERN =
+  static final Pattern SAFE_EMAIL_PATTERN =
       Pattern.compile("^[a-z0-9._%+-]+@[a-z0-9.-]+\\.[a-z]{2,}$");
   private static final ImmutableSet<String> ALLOWED_COUNT_TABLES =
       ImmutableSet.of(
           "tayt_user.users",
           "tayt_user.user_profiles",
+          "tayt_user.user_profile_pronouns",
+          "tayt_user.user_profile_backgrounds",
           "tayt_user.user_emails",
           "tayt_user.user_email_verifications",
           "tayt_user.user_primary_emails",
           "tayt_admin.oauth_providers",
           "tayt_admin.oauth_identities",
           "tayt_admin.oauth_authorization_requests",
-          "tayt_admin.user_sessions");
+          "tayt_admin.user_sessions",
+          "tayt_admin.user_onboarding_completions",
+          "tayt_admin.pronoun_presets");
   private static final ImmutableList<String> ADMIN_TABLES =
       ImmutableList.of(
           "tayt_admin.oauth_providers",
@@ -45,14 +49,18 @@ final class ComposeAuthDatabaseInspector {
   private static final String READ_GOOGLE_ISSUER_SQL =
       "SELECT issuer_uri FROM tayt_admin.oauth_providers WHERE provider_key = 'google';";
   private static final int USER_JOIN_FIELD_COUNT = 13;
-  private static final int RLS_VIEW_FIELD_COUNT = 6;
+  private static final int RLS_VIEW_FIELD_COUNT = 12;
 
   private ComposeAuthDatabaseInspector() {}
 
   static void resetAuthTables(ServingStackFixture fixture) {
     queryAsAdmin(
         fixture,
-        "DELETE FROM tayt_user.users; DELETE FROM tayt_admin.oauth_authorization_requests;");
+        "DELETE FROM tayt_admin.user_onboarding_completions; "
+            + "DELETE FROM tayt_user.user_profile_pronouns; "
+            + "DELETE FROM tayt_user.user_profile_backgrounds; "
+            + "DELETE FROM tayt_user.users; "
+            + "DELETE FROM tayt_admin.oauth_authorization_requests;");
   }
 
   static void setMismatchedGoogleProviderIssuerUri(ServingStackFixture fixture) {
@@ -233,14 +241,7 @@ final class ComposeAuthDatabaseInspector {
 
   static UserlandRlsView queryUserlandRlsView(
       ServingStackFixture fixture, @Nullable UUID currentUserId) {
-    var selectSql =
-        "SELECT "
-            + "(SELECT count(*) FROM tayt_user.users)::text || '|' || "
-            + "(SELECT count(*) FROM tayt_user.user_profiles)::text || '|' || "
-            + "(SELECT count(*) FROM tayt_user.user_emails)::text || '|' || "
-            + "(SELECT count(*) FROM tayt_user.user_email_verifications)::text || '|' || "
-            + "(SELECT count(*) FROM tayt_user.user_primary_emails)::text || '|' || "
-            + "coalesce((SELECT string_agg(id::text, ',' ORDER BY id) FROM tayt_user.users), '');";
+    var selectSql = buildUserlandRlsQuery();
     var raw =
         currentUserId == null
             ? queryAsUser(fixture, selectSql)
@@ -250,14 +251,39 @@ final class ComposeAuthDatabaseInspector {
       throw new IllegalStateException(
           "Expected " + RLS_VIEW_FIELD_COUNT + " RLS fields but got '" + raw + "'");
     }
-    var visibleUserIds = parseVisibleUserIds(fields.get(5));
     return new UserlandRlsView(
         Integer.parseInt(fields.get(0)),
         Integer.parseInt(fields.get(1)),
         Integer.parseInt(fields.get(2)),
         Integer.parseInt(fields.get(3)),
         Integer.parseInt(fields.get(4)),
-        visibleUserIds);
+        Integer.parseInt(fields.get(5)),
+        Integer.parseInt(fields.get(6)),
+        Integer.parseInt(fields.get(7)),
+        parseVisibleUserIds(fields.get(8)),
+        parseVisibleUserIds(fields.get(9)),
+        parseVisibleUserIds(fields.get(10)),
+        parseVisibleUserIds(fields.get(11)));
+  }
+
+  private static String buildUserlandRlsQuery() {
+    return "SELECT "
+        + "(SELECT count(*) FROM tayt_user.users)::text || '|' || "
+        + "(SELECT count(*) FROM tayt_user.user_profiles)::text || '|' || "
+        + "(SELECT count(*) FROM tayt_user.user_emails)::text || '|' || "
+        + "(SELECT count(*) FROM tayt_user.user_email_verifications)::text || '|' || "
+        + "(SELECT count(*) FROM tayt_user.user_primary_emails)::text || '|' || "
+        + "(SELECT count(*) FROM tayt_admin.user_onboarding_completions)::text || '|' || "
+        + "(SELECT count(*) FROM tayt_user.user_profile_pronouns)::text || '|' || "
+        + "(SELECT count(*) FROM tayt_user.user_profile_backgrounds)::text || '|' || "
+        + "coalesce((SELECT string_agg(id::text, ',' ORDER BY id) FROM tayt_user.users), '') "
+        + "|| '|' || "
+        + "coalesce((SELECT string_agg(user_id::text, ',' ORDER BY user_id) "
+        + "FROM tayt_admin.user_onboarding_completions), '') || '|' || "
+        + "coalesce((SELECT string_agg(user_id::text, ',' ORDER BY user_id) "
+        + "FROM tayt_user.user_profile_pronouns), '') || '|' || "
+        + "coalesce((SELECT string_agg(user_id::text, ',' ORDER BY user_id) "
+        + "FROM tayt_user.user_profile_backgrounds), '');";
   }
 
   private static ImmutableSet<UUID> parseVisibleUserIds(String csv) {
@@ -271,7 +297,7 @@ final class ComposeAuthDatabaseInspector {
     return builder.build();
   }
 
-  private static String queryAsAdmin(ServingStackFixture fixture, String sql) {
+  static String queryAsAdmin(ServingStackFixture fixture, String sql) {
     return ComposeDatabaseSupport.queryDatabaseScalar(
         fixture.databaseContainer(),
         ServingStackFixture.DATABASE_ADMIN,
@@ -280,7 +306,7 @@ final class ComposeAuthDatabaseInspector {
         sql);
   }
 
-  private static String queryAsUser(ServingStackFixture fixture, String sql) {
+  static String queryAsUser(ServingStackFixture fixture, String sql) {
     return ComposeDatabaseSupport.queryDatabaseScalar(
         fixture.databaseContainer(),
         ServingStackFixture.DATABASE_USER,
@@ -289,7 +315,7 @@ final class ComposeAuthDatabaseInspector {
         sql);
   }
 
-  private static String queryAsUserWithRlsSubject(
+  static String queryAsUserWithRlsSubject(
       ServingStackFixture fixture, UUID currentUserId, String selectSql) {
     var script =
         "BEGIN;\n"
@@ -304,18 +330,14 @@ final class ComposeAuthDatabaseInspector {
     var result = runUserPsqlScript(fixture, script);
     if (result.exitCode() != 0) {
       throw new IllegalStateException(
-          "RLS transaction query failed (exit="
-              + result.exitCode()
-              + ", stdout='"
-              + result.stdout()
-              + "', stderr='"
-              + result.stderr()
-              + "')");
+          String.format(
+              "RLS transaction query failed (exit=%d, stdout='%s', stderr='%s')",
+              result.exitCode(), result.stdout(), result.stderr()));
     }
     return result.stdout().trim();
   }
 
-  private static ComposeDatabaseSupport.CommandOutcome execAsUserWithRlsSubject(
+  static ComposeDatabaseSupport.CommandOutcome execAsUserWithRlsSubject(
       ServingStackFixture fixture, UUID currentUserId, String statementSql) {
     var script =
         "BEGIN;\n"
@@ -387,5 +409,11 @@ final class ComposeAuthDatabaseInspector {
       int emailsCount,
       int verificationsCount,
       int primaryEmailsCount,
-      ImmutableSet<UUID> visibleUserIds) {}
+      int onboardingCompletionsCount,
+      int profilePronounsCount,
+      int profileBackgroundsCount,
+      ImmutableSet<UUID> visibleUserIds,
+      ImmutableSet<UUID> visibleOnboardingUserIds,
+      ImmutableSet<UUID> visiblePronounUserIds,
+      ImmutableSet<UUID> visibleBackgroundUserIds) {}
 }

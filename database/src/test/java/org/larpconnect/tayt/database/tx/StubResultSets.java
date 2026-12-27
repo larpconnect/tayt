@@ -44,6 +44,7 @@ public final class StubResultSets {
         case "getObject" -> readObject(args);
         case "getString" -> readString(args);
         case "getBoolean" -> readBoolean(args);
+        case "getInt" -> readInt(args);
         case "toString" -> "StubResultSet" + columns;
         case "hashCode" -> System.identityHashCode(proxy);
         case "equals" -> sameProxy(args);
@@ -85,6 +86,15 @@ public final class StubResultSets {
       }
       var label = (String) requireNonNull(args[0], "column label must not be null");
       return Boolean.TRUE.equals(columns.get(label));
+    }
+
+    private int readInt(@Nullable Object @Nullable [] args) {
+      if (args == null || args.length != 1) {
+        throw new UnsupportedOperationException("Expected getInt(String)");
+      }
+      var label = (String) requireNonNull(args[0], "column label must not be null");
+      var value = columns.get(label);
+      return value == null ? 0 : ((Number) value).intValue();
     }
   }
 }

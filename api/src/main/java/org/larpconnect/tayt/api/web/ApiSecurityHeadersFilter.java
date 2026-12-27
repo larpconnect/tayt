@@ -5,12 +5,16 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import org.springframework.core.Ordered;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
  * Servlet filter applying defense-in-depth HTTP security headers to all Spring MVC API responses.
  */
-public final class ApiSecurityHeadersFilter extends OncePerRequestFilter {
+public final class ApiSecurityHeadersFilter extends OncePerRequestFilter implements Ordered {
+  /** Filter order executing before {@link ApiTraceIdFilter} and {@link ApiMutationGuardFilter}. */
+  public static final int FILTER_ORDER = -20_000;
+
   static final String X_CONTENT_TYPE_OPTIONS = "X-Content-Type-Options";
   static final String NOSNIFF = "nosniff";
   static final String REFERRER_POLICY = "Referrer-Policy";
@@ -27,6 +31,11 @@ public final class ApiSecurityHeadersFilter extends OncePerRequestFilter {
   /** Creates a new {@link ApiSecurityHeadersFilter}. */
   public static ApiSecurityHeadersFilter create() {
     return new ApiSecurityHeadersFilter();
+  }
+
+  @Override
+  public int getOrder() {
+    return FILTER_ORDER;
   }
 
   @Override

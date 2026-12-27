@@ -5,6 +5,7 @@ const VALID_USER = {
   id: "550e8400-e29b-41d4-a716-446655440000",
   displayName: "Ada Lovelace",
   primaryEmail: "ada@example.com",
+  onboardingCompleted: true,
 };
 
 describe("parseAuthSessionPayload", () => {
@@ -34,7 +35,7 @@ describe("parseAuthSessionPayload", () => {
     });
   });
 
-  it("maps HTTP 200 authenticated payloads with valid user details", () => {
+  it("maps HTTP 200 authenticated payloads with valid user details for both onboarding states", () => {
     expect(
       parseAuthSessionPayload(200, true, {
         authenticated: true,
@@ -45,6 +46,21 @@ describe("parseAuthSessionPayload", () => {
       authenticated: true,
       googleLoginEnabled: true,
       user: VALID_USER,
+      httpStatus: 200,
+      errorDetail: null,
+    });
+
+    const pendingOnboardingUser = { ...VALID_USER, onboardingCompleted: false };
+    expect(
+      parseAuthSessionPayload(200, true, {
+        authenticated: true,
+        googleLoginEnabled: true,
+        user: pendingOnboardingUser,
+      }),
+    ).toEqual({
+      authenticated: true,
+      googleLoginEnabled: true,
+      user: pendingOnboardingUser,
       httpStatus: 200,
       errorDetail: null,
     });
@@ -64,7 +80,12 @@ describe("parseAuthSessionPayload", () => {
         {
           authenticated: true,
           googleLoginEnabled: true,
-          user: { id: " ", displayName: "Ada", primaryEmail: "ada@example.com" },
+          user: {
+            id: " ",
+            displayName: "Ada",
+            primaryEmail: "ada@example.com",
+            onboardingCompleted: true,
+          },
         },
       ],
       [
@@ -73,7 +94,12 @@ describe("parseAuthSessionPayload", () => {
         {
           authenticated: true,
           googleLoginEnabled: true,
-          user: { id: VALID_USER.id, displayName: "", primaryEmail: "ada@example.com" },
+          user: {
+            id: VALID_USER.id,
+            displayName: "",
+            primaryEmail: "ada@example.com",
+            onboardingCompleted: true,
+          },
         },
       ],
       [
@@ -82,7 +108,39 @@ describe("parseAuthSessionPayload", () => {
         {
           authenticated: true,
           googleLoginEnabled: true,
-          user: { id: VALID_USER.id, displayName: "Ada", primaryEmail: 123 },
+          user: {
+            id: VALID_USER.id,
+            displayName: "Ada",
+            primaryEmail: 123,
+            onboardingCompleted: true,
+          },
+        },
+      ],
+      [
+        200,
+        true,
+        {
+          authenticated: true,
+          googleLoginEnabled: true,
+          user: {
+            id: VALID_USER.id,
+            displayName: "Ada",
+            primaryEmail: "ada@example.com",
+          },
+        },
+      ],
+      [
+        200,
+        true,
+        {
+          authenticated: true,
+          googleLoginEnabled: true,
+          user: {
+            id: VALID_USER.id,
+            displayName: "Ada",
+            primaryEmail: "ada@example.com",
+            onboardingCompleted: "true",
+          },
         },
       ],
     ];

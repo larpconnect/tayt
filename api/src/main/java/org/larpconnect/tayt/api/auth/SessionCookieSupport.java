@@ -12,7 +12,7 @@ import org.springframework.http.ResponseCookie;
  * Extracts and formats {@code HttpOnly; SameSite=Lax} browser session and OIDC login correlation
  * cookies, rejecting ambiguous duplicate cookies of the same name.
  */
-final class SessionCookieSupport {
+public final class SessionCookieSupport {
   private static final String SESSION_COOKIE_PATH = "/";
   private static final String OAUTH_STATE_COOKIE_PATH = AuthController.GOOGLE_CALLBACK_PATH;
   private static final String SAME_SITE_LAX = "Lax";
@@ -27,11 +27,16 @@ final class SessionCookieSupport {
     this.settings = settings;
   }
 
-  static SessionCookieSupport create(AuthHttpSettings settings) {
+  /** Creates a new {@link SessionCookieSupport} bound to the given HTTP authentication settings. */
+  public static SessionCookieSupport create(AuthHttpSettings settings) {
     return new SessionCookieSupport(settings);
   }
 
-  @Nullable String extractSessionToken(HttpHeaders headers) {
+  /**
+   * Extracts the single browser session cookie value from {@code headers}, returning {@code null}
+   * if absent or if ambiguous duplicate cookies of the same name are present.
+   */
+  public @Nullable String extractSessionToken(HttpHeaders headers) {
     return extractCookie(headers, settings.effectiveSessionCookieName(), SESSION_LABEL);
   }
 
@@ -44,7 +49,8 @@ final class SessionCookieSupport {
         settings.effectiveSessionCookieName(), rawSessionToken, SESSION_COOKIE_PATH, sessionTtl);
   }
 
-  String formatClearSessionCookie() {
+  /** Formats an expired {@code Set-Cookie} header clearing the browser session cookie. */
+  public String formatClearSessionCookie() {
     return formatCookie(
         settings.effectiveSessionCookieName(), "", SESSION_COOKIE_PATH, Duration.ZERO);
   }

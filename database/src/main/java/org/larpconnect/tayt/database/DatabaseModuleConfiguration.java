@@ -10,6 +10,7 @@ import org.larpconnect.tayt.database.pool.DatabasePoolFactory;
 import org.larpconnect.tayt.database.tx.AdminTransactionRunner;
 import org.larpconnect.tayt.database.tx.DatabaseTransactionFactory;
 import org.larpconnect.tayt.database.tx.UserRlsTransactionRunner;
+import org.larpconnect.tayt.database.user.PronounPresetRepository;
 import org.larpconnect.tayt.database.user.UserAccountRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -261,8 +262,8 @@ public final class DatabaseModuleConfiguration {
   }
 
   /**
-   * Registers the {@link UserAccountRepository} executing RLS-scoped {@code tayt_user.*} reads over
-   * the primary {@code tayt_user} pool.
+   * Registers the {@link UserAccountRepository} executing RLS-scoped {@code tayt_user.*} reads and
+   * masked profile updates over the primary {@code tayt_user} pool.
    *
    * @param userJdbcClient primary userland {@link JdbcClient}
    * @param userRlsTransactionRunner userland RLS transaction runner
@@ -272,6 +273,18 @@ public final class DatabaseModuleConfiguration {
   public UserAccountRepository userAccountRepository(
       JdbcClient userJdbcClient, UserRlsTransactionRunner userRlsTransactionRunner) {
     return UserAccountRepository.create(userJdbcClient, userRlsTransactionRunner);
+  }
+
+  /**
+   * Registers the {@link PronounPresetRepository} reading curated {@code
+   * tayt_admin.pronoun_presets} rows over the primary {@code tayt_user} pool.
+   *
+   * @param userJdbcClient primary userland {@link JdbcClient}
+   * @return configured {@link PronounPresetRepository}
+   */
+  @Bean
+  public PronounPresetRepository pronounPresetRepository(JdbcClient userJdbcClient) {
+    return PronounPresetRepository.create(userJdbcClient);
   }
 
   /**

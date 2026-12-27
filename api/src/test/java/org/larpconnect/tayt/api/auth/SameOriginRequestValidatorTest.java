@@ -2,20 +2,21 @@ package org.larpconnect.tayt.api.auth;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.google.common.collect.ImmutableList;
 import java.net.URI;
 import java.time.Duration;
 import org.junit.jupiter.api.Test;
 
-final class LogoutOriginValidatorTest {
-  private final LogoutOriginValidator httpValidator =
-      LogoutOriginValidator.create(
+final class SameOriginRequestValidatorTest {
+  private final SameOriginRequestValidator httpValidator =
+      SameOriginRequestValidator.create(
           new AuthHttpSettings(
               URI.create("http://localhost:8080"),
               "tayt_session",
               Duration.ofHours(24),
               "tayt_oauth_state"));
-  private final LogoutOriginValidator httpsValidator =
-      LogoutOriginValidator.create(
+  private final SameOriginRequestValidator httpsValidator =
+      SameOriginRequestValidator.create(
           new AuthHttpSettings(
               URI.create("https://skein.example.com"),
               "tayt_session",
@@ -56,18 +57,55 @@ final class LogoutOriginValidatorTest {
   }
 
   @Test
-  void route_absentOriginAndNoneFetchSite_invokesOnAllowed() {
-    var outcome =
-        httpValidator.route(null, " NONE ", () -> "allowed", reason -> "denied:" + reason);
+  void route_absentOriginAndAbsentFetchSiteForNonBrowserClient_invokesOnAllowed() {
+    var outcome = httpValidator.route(null, null, () -> "allowed", reason -> "denied:" + reason);
 
     assertThat(outcome).isEqualTo("allowed");
   }
 
   @Test
-  void route_absentOriginAndAbsentFetchSiteForNonBrowserClient_invokesOnAllowed() {
-    var outcome = httpValidator.route(null, null, () -> "allowed", reason -> "denied:" + reason);
+  void routeHeaders_emptyHeaderListsForNonBrowserClient_invokesOnAllowed() {
+    var outcome =
+        httpValidator.routeHeaders(
+            ImmutableList.of(), ImmutableList.of(), () -> "allowed", reason -> "denied:" + reason);
 
     assertThat(outcome).isEqualTo("allowed");
+  }
+
+  @Test
+  void route_noneFetchSite_rejectsEvenWithMatchingOrAbsentOrigin() {
+    var withoutOrigin =
+        httpValidator.route(null, " NONE ", () -> "allowed", reason -> "denied:" + reason);
+    var withMatchingOrigin =
+        httpValidator.route(
+            "http://localhost:8080", "none", () -> "allowed", reason -> "denied:" + reason);
+
+    assertThat(withoutOrigin).startsWith("denied:Cross-site");
+    assertThat(withMatchingOrigin).startsWith("denied:Cross-site");
+  }
+
+  @Test
+  void routeHeaders_duplicateOriginHeaders_rejectsEvenWhenAllMatchExpectedOrigin() {
+    var outcome =
+        httpValidator.routeHeaders(
+            ImmutableList.of("http://localhost:8080", "http://localhost:8080"),
+            ImmutableList.of("same-origin"),
+            () -> "allowed",
+            reason -> "denied:" + reason);
+
+    assertThat(outcome).startsWith("denied:Duplicate Origin");
+  }
+
+  @Test
+  void routeHeaders_duplicateSecFetchSiteHeaders_rejectsEvenWhenAllSameOrigin() {
+    var outcome =
+        httpValidator.routeHeaders(
+            ImmutableList.of("http://localhost:8080"),
+            ImmutableList.of("same-origin", "same-origin"),
+            () -> "allowed",
+            reason -> "denied:" + reason);
+
+    assertThat(outcome).startsWith("denied:Duplicate Origin");
   }
 
   @Test
@@ -116,41 +154,41 @@ final class LogoutOriginValidatorTest {
                 "same-origin",
                 () -> "allowed",
                 reason -> "denied:" + reason))
-        .startsWith("denied:Logout request Origin");
+        .startsWith("denied:Request Origin");
     assertThat(httpValidator.route("null", null, () -> "allowed", reason -> "denied:" + reason))
-        .startsWith("denied:Logout request Origin");
+        .startsWith("denied:Request Origin");
     assertThat(httpValidator.route("  ", null, () -> "allowed", reason -> "denied:" + reason))
-        .startsWith("denied:Logout request Origin");
+        .startsWith("denied:Request Origin");
     assertThat(
             httpValidator.route(
                 "http://[invalid", null, () -> "allowed", reason -> "denied:" + reason))
-        .startsWith("denied:Logout request Origin");
+        .startsWith("denied:Request Origin");
     assertThat(
             httpValidator.route(
                 "ftp://localhost:8080", null, () -> "allowed", reason -> "denied:" + reason))
-        .startsWith("denied:Logout request Origin");
+        .startsWith("denied:Request Origin");
     assertThat(
             httpValidator.route(
                 "http:///missing-host", null, () -> "allowed", reason -> "denied:" + reason))
-        .startsWith("denied:Logout request Origin");
+        .startsWith("denied:Request Origin");
     assertThat(
             httpValidator.route(
                 "http://localhost:8080/path", null, () -> "allowed", reason -> "denied:" + reason))
-        .startsWith("denied:Logout request Origin");
+        .startsWith("denied:Request Origin");
     assertThat(
             httpValidator.route(
                 "http://localhost:8080?query=1",
                 null,
                 () -> "allowed",
                 reason -> "denied:" + reason))
-        .startsWith("denied:Logout request Origin");
+        .startsWith("denied:Request Origin");
     assertThat(
             httpValidator.route(
                 "http://localhost:8080#frag", null, () -> "allowed", reason -> "denied:" + reason))
-        .startsWith("denied:Logout request Origin");
+        .startsWith("denied:Request Origin");
     assertThat(
             httpValidator.route(
                 "http://user@localhost:8080", null, () -> "allowed", reason -> "denied:" + reason))
-        .startsWith("denied:Logout request Origin");
+        .startsWith("denied:Request Origin");
   }
 }

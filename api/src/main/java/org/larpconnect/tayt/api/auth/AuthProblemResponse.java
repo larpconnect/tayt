@@ -19,7 +19,9 @@ import org.larpconnect.tayt.common.text.ControlCharacters;
 @Immutable
 @JsonPropertyOrder({"type", "title", "status", "detail", "instance"})
 public record AuthProblemResponse(URI type, String title, int status, String detail, URI instance) {
-  static final int MAX_DETAIL_LENGTH = 1024;
+  /** Maximum permitted length for RFC 9457 {@code detail} strings. */
+  public static final int MAX_DETAIL_LENGTH = 1024;
+
   private static final int MAX_TYPE_LENGTH = 256;
   private static final int MAX_TITLE_LENGTH = 128;
   private static final int MAX_INSTANCE_LENGTH = 256;

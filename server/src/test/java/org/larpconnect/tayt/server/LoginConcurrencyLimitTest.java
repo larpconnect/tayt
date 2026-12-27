@@ -21,7 +21,9 @@ import org.larpconnect.tayt.test.openapi.OpenApiContractValidator;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.http.HttpHeaders;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.client.EntityExchangeResult;
 import org.springframework.test.web.servlet.client.RestTestClient;
 
 @SpringBootTest(
@@ -86,20 +88,27 @@ final class LoginConcurrencyLimitTest {
 
       var secondResult =
           publicClient.get().uri("/api/auth/login/google").exchange().expectBody().returnResult();
-      var secondBody = new String(secondResult.getResponseBodyContent(), StandardCharsets.UTF_8);
-      var mediaType = secondResult.getResponseHeaders().getContentType();
-      assertThat(secondResult.getStatus().value()).isEqualTo(503);
-      contractValidator.assertValidResponse(
-          "GET",
-          "/api/auth/login/google",
-          503,
-          mediaType == null ? null : mediaType.toString(),
-          secondBody,
-          OpenApiContractValidator.headerMap(secondResult.getResponseHeaders().headerSet()));
+      assertBusyLogin503(secondResult);
 
       release.countDown();
       var firstResult = firstFuture.get(5, TimeUnit.SECONDS);
       assertThat(firstResult.getStatus().value()).isEqualTo(302);
     }
+  }
+
+  private void assertBusyLogin503(EntityExchangeResult<byte[]> result) {
+    assertThat(result.getStatus().value()).isEqualTo(503);
+    assertThat(result.getResponseHeaders().getFirst(HttpHeaders.RETRY_AFTER)).isEqualTo("1");
+    var bodyBytes = result.getResponseBodyContent();
+    var body = bodyBytes == null ? "" : new String(bodyBytes, StandardCharsets.UTF_8);
+    assertThat(body).contains("Service is temporarily busy; please retry");
+    var mediaType = result.getResponseHeaders().getContentType();
+    contractValidator.assertValidResponse(
+        "GET",
+        "/api/auth/login/google",
+        503,
+        mediaType == null ? null : mediaType.toString(),
+        body,
+        OpenApiContractValidator.headerMap(result.getResponseHeaders().headerSet()));
   }
 }

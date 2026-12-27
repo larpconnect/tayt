@@ -3,14 +3,17 @@ package org.larpconnect.tayt.database.auth;
 import java.time.Instant;
 import java.util.Optional;
 import org.larpconnect.tayt.common.id.EntityId;
+import org.larpconnect.tayt.common.id.UserId;
 import org.larpconnect.tayt.common.id.UuidGenerator;
 import org.larpconnect.tayt.database.tx.AdminTransactionRunner;
+import org.larpconnect.tayt.database.user.OnboardingCompletionRecord;
+import org.larpconnect.tayt.database.user.ProfileUpdateCommand;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 /**
  * Administrative repository executing schema-qualified OIDC provider, single-use authorization
- * handshake, atomic 3NF-5NF User provisioning, and hashed session operations over the {@code
- * tayt_admin} pool.
+ * handshake, atomic 3NF-5NF User provisioning, atomic onboarding completion, and hashed session
+ * operations over the {@code tayt_admin} pool.
  */
 public interface AdminAuthRepository {
   /**
@@ -91,6 +94,22 @@ public interface AdminAuthRepository {
    *     OidcProvisionOutcome.EmailAlreadyRegistered}
    */
   OidcProvisionOutcome provisionOrResolveOidcUserAndCreateSession(OidcProvisionRequest request);
+
+  /**
+   * Atomically applies masked profile mutations across {@code tayt_user.user_profiles}, {@code
+   * tayt_user.user_profile_pronouns}, and {@code tayt_user.user_profile_backgrounds} and records
+   * {@code tayt_admin.user_onboarding_completions} ({@code ON CONFLICT (user_id) DO NOTHING})
+   * inside a single {@code tayt_admin} transaction, preserving the original {@code completeTime} on
+   * idempotent retries.
+   *
+   * @param userId internal UUIDv7 identifier of the authenticated User
+   * @param command immutable masked profile mutation command
+   * @param now UTC timestamp applied to updated profile rows and initial onboarding completion
+   * @return {@link OnboardingCompletionRecord} containing the re-read profile and persisted {@code
+   *     completeTime}, or empty when the User profile does not exist
+   */
+  Optional<OnboardingCompletionRecord> completeOnboarding(
+      UserId userId, ProfileUpdateCommand command, Instant now);
 
   /**
    * Deletes up to {@code batchSize} expired OIDC authorization request rows whose {@code expires_at

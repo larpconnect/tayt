@@ -1,0 +1,24 @@
+{
+  "openapi": "3.1.0",
+  "jsonSchemaDialect": "https://spec.openapis.org/oas/3.1/dialect/base",
+  "info": {
+    "title": "Ambiguous Route Fixture API",
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/api/v1/users/{user}/profile": {
+      "get": {
+        "responses": {
+          "204": { "description": "No Content" }
+        }
+      }
+    },
+    "/api/v1/users/{account}/profile": {
+      "get": {
+        "responses": {
+          "204": { "description": "No Content" }
+        }
+      }
+    }
+  }
+}

@@ -72,12 +72,20 @@ final class ApiModuleConfigurationTest {
         configuration.authHttpSettings(
             "http://localhost:8080", "tayt_session", "PT24H", "tayt_oauth_state");
     var controller = configuration.authController(new StubAuthService(), settings);
+    var profileController = configuration.profileController(new StubProfileService(), settings);
+    var presetController =
+        configuration.pronounPresetController(new StubPronounPresetService(), settings);
 
     var response = controller.initiateGoogleLogin();
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
-    assertThat(configuration.apiSecurityHeadersFilter()).isNotNull();
-    assertThat(configuration.apiTraceIdFilter()).isNotNull();
+    assertThat(profileController).isNotNull();
+    assertThat(presetController).isNotNull();
+    var securityFilter = configuration.apiSecurityHeadersFilter();
+    var traceFilter = configuration.apiTraceIdFilter();
+    var mutationFilter = configuration.apiMutationGuardFilter(settings);
+    assertThat(securityFilter.getOrder()).isLessThan(traceFilter.getOrder());
+    assertThat(traceFilter.getOrder()).isLessThan(mutationFilter.getOrder());
     assertThat(configuration.apiExceptionHandler()).isNotNull();
   }
 }

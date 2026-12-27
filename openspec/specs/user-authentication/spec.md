@@ -6,7 +6,7 @@ Defines the spec-first OpenAPI `3.1` `/api/auth/*` browser-for-frontend authenti
 ## Requirements
 
 ### Requirement: Spec-first OpenAPI 3.1 contract for browser-for-frontend authentication endpoints
-The `:api` module SHALL define closed JSON schemas (`additionalProperties: false`), optional `X-Trace-Id` **Correlation ID** headers referencing `#/components/schemas/TraceId`, and explicit Spring MVC controllers in `openapi.json` for `GET /api/auth/session`, `GET /api/auth/login/google`, `GET /api/auth/callback/google`, and `POST /api/auth/logout`, enforcing one-to-one route parity and wire conformance across all responses and RFC 9457 `ProblemDetail` errors.
+The `:api` module SHALL define closed JSON schemas (`additionalProperties: false`), optional `X-Trace-Id` **Correlation ID** headers, and explicit Spring MVC controllers in `openapi.json` for `GET /api/auth/session`, `GET /api/auth/login/google`, `GET /api/auth/callback/google`, and `POST /api/auth/logout`, enforcing one-to-one route parity across `:api` controllers and wire conformance across all responses and RFC 9457 `ProblemDetail` errors.
 
 #### Scenario: Signed-out session inspection returns unauthenticated 200 JSON
 - **GIVEN** a client sends `GET /api/auth/session` without a session cookie or with an unknown, expired, or revoked session cookie
@@ -16,7 +16,7 @@ The `:api` module SHALL define closed JSON schemas (`additionalProperties: false
 #### Scenario: Signed-in session inspection returns authenticated User Profile and primary email
 - **GIVEN** a **User** holds an active, unexpired session cookie matching a `token_hash` in `tayt_admin.user_sessions`
 - **WHEN** the client sends `GET /api/auth/session` with that cookie
-- **THEN** `:server` resolves the internal UUIDv7 `user_id` via `tayt_admin.user_sessions`, loads the **User**'s external UUIDv4 `public_id`, **Profile** display name, and primary email from `tayt_user` under Row-Level Security, and responds with HTTP `200`, `Content-Type: application/json`, an `X-Trace-Id` header matching `^[0-9a-f]{32}$`, and an OpenAPI-valid JSON payload reporting `"authenticated": true` and the **User**'s UUIDv4 `id` (`public_id`, never exposing the internal UUIDv7 `users.id`), `displayName`, and `primaryEmail`
+- **THEN** `:server` resolves the internal UUIDv7 `user_id` via `tayt_admin.user_sessions`, loads the **User**'s external UUIDv4 `public_id`, **Profile** display name, primary email, and own-user `tayt_admin.user_onboarding_completions` presence from `tayt_user` under Row-Level Security, and responds with HTTP `200`, `Content-Type: application/json`, an `X-Trace-Id` header matching `^[0-9a-f]{32}$`, and an OpenAPI-valid JSON payload reporting `"authenticated": true` and the **User**'s UUIDv4 `id` (`public_id`, never exposing the internal UUIDv7 `users.id`), `displayName`, `primaryEmail`, and boolean `onboardingCompleted`
 
 #### Scenario: Authentication redirects, logouts, and ProblemDetail errors emit OpenAPI-valid X-Trace-Id headers
 - **GIVEN** `:server` processes `GET /api/auth/login/google`, `GET /api/auth/callback/google`, or `POST /api/auth/logout` resulting in a `302` redirect, `204` logout, or `400`/`401`/`403`/`409`/`500`/`503` `application/problem+json` response
@@ -26,7 +26,7 @@ The `:api` module SHALL define closed JSON schemas (`additionalProperties: false
 #### Scenario: OpenAPI route-parity guard verifies all /api/auth/* endpoints
 - **GIVEN** `:api` registers its public Spring MVC request mappings
 - **WHEN** the OpenAPI route-parity verification runs during `./gradlew :api:check`
-- **THEN** `GET /healthz`, `GET /api/auth/session`, `GET /api/auth/login/google`, `GET /api/auth/callback/google`, and `POST /api/auth/logout` match `openapi.json` one-to-one with zero undocumented routes
+- **THEN** `GET /healthz`, `GET /api/auth/session`, `GET /api/auth/login/google`, `GET /api/auth/callback/google`, `POST /api/auth/logout`, `GET /api/v1/users/{user}/profile`, `PATCH /api/v1/users/{user}/profile`, `POST /api/v1/users/{user}:completeOnboarding`, `GET /api/v1/pronounPresets`, and `GET /api/v1/pronounPresets/{pronounPreset}` match `openapi.json` one-to-one with zero undocumented routes
 
 ### Requirement: Google OIDC authorization initiation with PKCE S256, browser binding, and state/nonce persistence
 When Google OIDC credentials are configured, `GET /api/auth/login/google` SHALL persist `state_hash`, 32-byte `browser_binding_hash`, `nonce`, `pkce_code_verifier`, and `expires_at` in `tayt_admin.oauth_authorization_requests`, set the `HttpOnly; SameSite=Lax; Path=/api/auth/callback/google` `tayt_oauth_state` cookie, and redirect (`302`) to the Google authorization endpoint with `code_challenge_method=S256`.

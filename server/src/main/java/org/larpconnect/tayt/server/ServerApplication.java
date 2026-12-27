@@ -6,9 +6,12 @@ import java.time.Clock;
 import org.larpconnect.tayt.api.ApiModuleConfiguration;
 import org.larpconnect.tayt.api.auth.AuthHttpSettings;
 import org.larpconnect.tayt.api.auth.AuthService;
+import org.larpconnect.tayt.api.profile.ProfileService;
+import org.larpconnect.tayt.api.profile.PronounPresetService;
 import org.larpconnect.tayt.common.crypto.OpaqueTokenGenerator;
 import org.larpconnect.tayt.database.DatabaseModuleConfiguration;
 import org.larpconnect.tayt.database.auth.AdminAuthRepository;
+import org.larpconnect.tayt.database.user.PronounPresetRepository;
 import org.larpconnect.tayt.database.user.UserAccountRepository;
 import org.larpconnect.tayt.server.auth.AuthExpiredRecordCleanupJob;
 import org.larpconnect.tayt.server.auth.DefaultAuthService;
@@ -17,6 +20,8 @@ import org.larpconnect.tayt.server.auth.GoogleOidcSettings;
 import org.larpconnect.tayt.server.auth.OidcDiscoveryClient;
 import org.larpconnect.tayt.server.auth.OidcIdTokenVerifier;
 import org.larpconnect.tayt.server.health.DrainFileHealthIndicator;
+import org.larpconnect.tayt.server.profile.DefaultProfileService;
+import org.larpconnect.tayt.server.profile.DefaultPronounPresetService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -206,6 +211,40 @@ public final class ServerApplication {
         userAccountRepository,
         opaqueTokenGenerator,
         clock);
+  }
+
+  /**
+   * Registers the {@link ProfileService} bridging {@code :api} singleton Profile and onboarding
+   * controllers with dual-schema {@code :database} repositories.
+   *
+   * @param adminAuthRepository {@code tayt_admin} session and onboarding completion repository
+   * @param userAccountRepository {@code tayt_user} RLS account and profile repository
+   * @param clock UTC clock
+   * @return configured {@link ProfileService}
+   */
+  @Bean
+  public ProfileService profileService(
+      AdminAuthRepository adminAuthRepository,
+      UserAccountRepository userAccountRepository,
+      Clock clock) {
+    return DefaultProfileService.create(adminAuthRepository, userAccountRepository, clock);
+  }
+
+  /**
+   * Registers the {@link PronounPresetService} serving curated {@code tayt_admin.pronoun_presets}
+   * rows backed by a bounded Caffeine cache.
+   *
+   * @param adminAuthRepository {@code tayt_admin} session lookup repository
+   * @param pronounPresetRepository {@code tayt_user} read-only pronoun preset repository
+   * @param clock UTC clock
+   * @return configured {@link PronounPresetService}
+   */
+  @Bean
+  public PronounPresetService pronounPresetService(
+      AdminAuthRepository adminAuthRepository,
+      PronounPresetRepository pronounPresetRepository,
+      Clock clock) {
+    return DefaultPronounPresetService.create(adminAuthRepository, pronounPresetRepository, clock);
   }
 
   /**

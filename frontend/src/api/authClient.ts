@@ -43,13 +43,19 @@ function parseAuthenticatedUser(value: unknown): AuthenticatedUser | null {
   if (typeof value !== "object" || value === null) {
     return null;
   }
-  if (!("id" in value) || !("displayName" in value) || !("primaryEmail" in value)) {
+  if (
+    !("id" in value) ||
+    !("displayName" in value) ||
+    !("primaryEmail" in value) ||
+    !("onboardingCompleted" in value)
+  ) {
     return null;
   }
   if (
     !isNonBlankString(value.id) ||
     !isNonBlankString(value.displayName) ||
-    !isNonBlankString(value.primaryEmail)
+    !isNonBlankString(value.primaryEmail) ||
+    typeof value.onboardingCompleted !== "boolean"
   ) {
     return null;
   }
@@ -57,6 +63,7 @@ function parseAuthenticatedUser(value: unknown): AuthenticatedUser | null {
     id: value.id,
     displayName: value.displayName,
     primaryEmail: value.primaryEmail,
+    onboardingCompleted: value.onboardingCompleted,
   };
 }
 

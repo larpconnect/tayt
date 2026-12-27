@@ -59,7 +59,7 @@ final class AuthControllerTest {
 
   @Test
   void session_authenticated_returns200WithPublicUserAndNoSetCookie() {
-    var user = new AuthenticatedUserResponse(PUBLIC_USER_ID, "Morgan", "morgan@example.com");
+    var user = new AuthenticatedUserResponse(PUBLIC_USER_ID, "Morgan", "morgan@example.com", false);
     var service = new RecordingAuthService();
     service.sessionResult = new SessionLookupResult.Authenticated(true, user);
     var controller = AuthController.create(service, HTTP_SETTINGS);
@@ -232,9 +232,11 @@ final class AuthControllerTest {
     var service = new RecordingAuthService();
     var controller = AuthController.create(service, HTTP_SETTINGS);
     var headers = new HttpHeaders();
+    headers.add(HttpHeaders.ORIGIN, "https://evil.example");
+    headers.add("Sec-Fetch-Site", "cross-site");
     headers.add(HttpHeaders.COOKIE, "tayt_session=active-token");
 
-    var response = controller.logout("https://evil.example", "cross-site", headers);
+    var response = controller.logout(headers);
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
     assertThat(response.getHeaders().getContentType())
@@ -244,13 +246,36 @@ final class AuthControllerTest {
   }
 
   @Test
+  void logout_noneFetchSiteOrDuplicateOrigin_returns403WithoutRevokingSession() {
+    var noneFetchSiteHeaders = new HttpHeaders();
+    noneFetchSiteHeaders.add(HttpHeaders.ORIGIN, "http://localhost:8080");
+    noneFetchSiteHeaders.add("Sec-Fetch-Site", "none");
+    noneFetchSiteHeaders.add(HttpHeaders.COOKIE, "tayt_session=active-token");
+    var duplicateOriginHeaders = new HttpHeaders();
+    duplicateOriginHeaders.add(HttpHeaders.ORIGIN, "http://localhost:8080");
+    duplicateOriginHeaders.add(HttpHeaders.ORIGIN, "http://localhost:8080");
+    duplicateOriginHeaders.add("Sec-Fetch-Site", "same-origin");
+    var service = new RecordingAuthService();
+    var controller = AuthController.create(service, HTTP_SETTINGS);
+
+    var noneResponse = controller.logout(noneFetchSiteHeaders);
+    var duplicateResponse = controller.logout(duplicateOriginHeaders);
+
+    assertThat(noneResponse.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+    assertThat(duplicateResponse.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+    assertThat(service.loggedOutTokens).isEmpty();
+  }
+
+  @Test
   void logout_sameOrigin_revokesSessionAndClearsCookie() {
     var service = new RecordingAuthService();
     var controller = AuthController.create(service, HTTP_SETTINGS);
     var headers = new HttpHeaders();
+    headers.add(HttpHeaders.ORIGIN, "http://localhost:8080");
+    headers.add("Sec-Fetch-Site", "same-origin");
     headers.add(HttpHeaders.COOKIE, "tayt_session=active-token");
 
-    var response = controller.logout("http://localhost:8080", "same-origin", headers);
+    var response = controller.logout(headers);
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
     assertThat(response.getHeaders().getFirst(HttpHeaders.SET_COOKIE))

@@ -19,61 +19,40 @@ final class AuthDtosTest {
 
   @Test
   void authenticatedUserResponse_validFields_serializesPublicUserIdAsUuidV4String() {
-    var user = new AuthenticatedUserResponse(SAMPLE_PUBLIC_ID, "Morgan", "morgan@example.com");
+    var user =
+        new AuthenticatedUserResponse(SAMPLE_PUBLIC_ID, "Morgan", "morgan@example.com", true);
 
     var json = jsonMapper.writeValueAsString(user);
 
     assertThat(json)
         .isEqualTo(
             "{\"id\":\"f47ac10b-58cc-4372-a567-0e02b2c3d479\","
-                + "\"displayName\":\"Morgan\",\"primaryEmail\":\"morgan@example.com\"}");
+                + "\"displayName\":\"Morgan\",\"primaryEmail\":\"morgan@example.com\","
+                + "\"onboardingCompleted\":true}");
   }
 
   @Test
   void authenticatedUserResponse_invalidFields_throwsIllegalArgumentException() {
-    assertThatThrownBy(
-            () -> new AuthenticatedUserResponse(SAMPLE_PUBLIC_ID, "   ", "morgan@example.com"))
+    assertThatThrownBy(() ->
+            new AuthenticatedUserResponse(SAMPLE_PUBLIC_ID, "   ", "morgan@example.com", false))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("displayName");
-    assertThatThrownBy(() -> new AuthenticatedUserResponse(SAMPLE_PUBLIC_ID, "Morgan", ""))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("primaryEmail");
-    assertThatThrownBy(() -> new AuthenticatedUserResponse(SAMPLE_PUBLIC_ID, "Morgan", "  "))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("primaryEmail");
-    assertThatThrownBy(() -> new AuthenticatedUserResponse(SAMPLE_PUBLIC_ID, "Morgan", "a@"))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("primaryEmail");
+    assertInvalidEmail("");
+    assertInvalidEmail("  ");
+    assertInvalidEmail("a@");
+    assertInvalidEmail("@example.com");
+    assertInvalidEmail("no-at.example.com");
+    assertInvalidEmail("a@b@example.com");
+    assertInvalidEmail("morgan@localhost");
+    assertInvalidEmail("morgan@.example.com");
+    assertInvalidEmail("morgan@example.com.");
+    assertInvalidEmail("morgan@example..com");
+    assertInvalidEmail("morgan @example.com");
+  }
+
+  private static void assertInvalidEmail(String email) {
     assertThatThrownBy(
-            () -> new AuthenticatedUserResponse(SAMPLE_PUBLIC_ID, "Morgan", "@example.com"))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("primaryEmail");
-    assertThatThrownBy(
-            () -> new AuthenticatedUserResponse(SAMPLE_PUBLIC_ID, "Morgan", "no-at.example.com"))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("primaryEmail");
-    assertThatThrownBy(
-            () -> new AuthenticatedUserResponse(SAMPLE_PUBLIC_ID, "Morgan", "a@b@example.com"))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("primaryEmail");
-    assertThatThrownBy(
-            () -> new AuthenticatedUserResponse(SAMPLE_PUBLIC_ID, "Morgan", "morgan@localhost"))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("primaryEmail");
-    assertThatThrownBy(
-            () -> new AuthenticatedUserResponse(SAMPLE_PUBLIC_ID, "Morgan", "morgan@.example.com"))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("primaryEmail");
-    assertThatThrownBy(
-            () -> new AuthenticatedUserResponse(SAMPLE_PUBLIC_ID, "Morgan", "morgan@example.com."))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("primaryEmail");
-    assertThatThrownBy(
-            () -> new AuthenticatedUserResponse(SAMPLE_PUBLIC_ID, "Morgan", "morgan@example..com"))
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("primaryEmail");
-    assertThatThrownBy(
-            () -> new AuthenticatedUserResponse(SAMPLE_PUBLIC_ID, "Morgan", "morgan @example.com"))
+            () -> new AuthenticatedUserResponse(SAMPLE_PUBLIC_ID, "Morgan", email, false))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("primaryEmail");
   }
@@ -81,20 +60,24 @@ final class AuthDtosTest {
   @Test
   void authenticatedUserResponse_oversizedOrControlChars_throwsIllegalArgumentException() {
     assertThatThrownBy(() ->
-            new AuthenticatedUserResponse(SAMPLE_PUBLIC_ID, "a".repeat(201), "morgan@example.com"))
-        .isInstanceOf(IllegalArgumentException.class);
-    assertThatThrownBy(() ->
-            new AuthenticatedUserResponse(SAMPLE_PUBLIC_ID, "Bad\nName", "morgan@example.com"))
-        .isInstanceOf(IllegalArgumentException.class);
-    assertThatThrownBy(() ->
-            new AuthenticatedUserResponse(SAMPLE_PUBLIC_ID, "Bad\u007FName", "morgan@example.com"))
+            new AuthenticatedUserResponse(
+                SAMPLE_PUBLIC_ID, "a".repeat(201), "morgan@example.com", false))
         .isInstanceOf(IllegalArgumentException.class);
     assertThatThrownBy(() ->
             new AuthenticatedUserResponse(
-                SAMPLE_PUBLIC_ID, "Morgan", "a".repeat(244) + "@example.com"))
+                SAMPLE_PUBLIC_ID, "Bad\nName", "morgan@example.com", false))
         .isInstanceOf(IllegalArgumentException.class);
-    assertThatThrownBy(
-            () -> new AuthenticatedUserResponse(SAMPLE_PUBLIC_ID, "Morgan", "a\u0000b@example.com"))
+    assertThatThrownBy(() ->
+            new AuthenticatedUserResponse(
+                SAMPLE_PUBLIC_ID, "Bad\u007FName", "morgan@example.com", false))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() ->
+            new AuthenticatedUserResponse(
+                SAMPLE_PUBLIC_ID, "Morgan", "a".repeat(244) + "@example.com", false))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() ->
+            new AuthenticatedUserResponse(
+                SAMPLE_PUBLIC_ID, "Morgan", "a\u0000b@example.com", false))
         .isInstanceOf(IllegalArgumentException.class);
   }
 
@@ -113,7 +96,8 @@ final class AuthDtosTest {
 
   @Test
   void authSessionResponse_authenticated_serializesClosedJsonWithPublicUser() {
-    var user = new AuthenticatedUserResponse(SAMPLE_PUBLIC_ID, "Morgan", "morgan@example.com");
+    var user =
+        new AuthenticatedUserResponse(SAMPLE_PUBLIC_ID, "Morgan", "morgan@example.com", false);
     AuthSessionResponse response = new AuthSessionResponse.Authenticated(true, user);
 
     var json = jsonMapper.writeValueAsString(response);
@@ -124,7 +108,8 @@ final class AuthDtosTest {
         .isEqualTo(
             "{\"authenticated\":true,\"googleLoginEnabled\":true,"
                 + "\"user\":{\"id\":\"f47ac10b-58cc-4372-a567-0e02b2c3d479\","
-                + "\"displayName\":\"Morgan\",\"primaryEmail\":\"morgan@example.com\"}}");
+                + "\"displayName\":\"Morgan\",\"primaryEmail\":\"morgan@example.com\","
+                + "\"onboardingCompleted\":false}}");
     contractValidator.assertValidResponse(
         "GET", "/api/auth/session", 200, "application/json", json);
   }
