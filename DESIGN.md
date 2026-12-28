@@ -154,10 +154,10 @@ Java modules are typically of the form: `org.larpconnect.<module-name>[.<subpack
     - OpenGraph
     - Caddy
 - **Database**: PSQL 18+, Flyway (schema migrations)
-- **Message Queue**: RabbitMQ 4.4+, AMQP 1.0
+- **Message Queue**: RabbitMQ 4.4+ / AMQP 1.0
 - **Reverse Proxy**: HAProxy (others may be used)
 - **Deployment**: Docker Compose
-- **Caching**: Caffeine, Memecached
+- **Caching**: Caffeine, Memcached
 
 ### Deployment
 
