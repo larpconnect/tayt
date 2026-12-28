@@ -184,6 +184,12 @@ If you want to contribute, fork the repository and work on a feature branch. Pul
 
 Please do not open public issues for security vulnerabilities. Report them following [SECURITY.md](SECURITY.md).
 
+This project uses [OpenSpec](https://openspec.dev) with the [intent-driven](https://intent-driven.dev/knowledge/openspec/) schema. It also provides three agents to help streamline improvements:
+
+- `tayt-review` is a general purpose reviewer.
+- `tayt-java-readability` checks to ensure that the code meets standards around readability that are hard for the static analyzers to enforce.
+- `tayt-security` is a specialized reviewer that analyzes the code to detect security faults.
+
 ## Links
 
 - Repository: https://github.com/larpconnect/tayt
