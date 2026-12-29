@@ -43,7 +43,7 @@ import org.springframework.test.web.servlet.client.RestTestClient;
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
     properties = {
       "management.server.port=0",
-      "tayt.auth.public-base-url=http://localhost:8080",
+      "tayt.public-base-url=http://localhost:8080",
       "tayt.auth.admin.max-concurrency=4",
       "tayt.profile.max-concurrency=1",
       "tayt.profile.presets.max-concurrency=1"

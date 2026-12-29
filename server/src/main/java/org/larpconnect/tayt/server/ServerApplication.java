@@ -1,7 +1,6 @@
 package org.larpconnect.tayt.server;
 
 import com.google.common.net.InetAddresses;
-import java.nio.file.Path;
 import java.time.Clock;
 import org.larpconnect.tayt.api.ApiModuleConfiguration;
 import org.larpconnect.tayt.api.auth.AuthHttpSettings;
@@ -11,6 +10,7 @@ import org.larpconnect.tayt.api.profile.PronounPresetService;
 import org.larpconnect.tayt.common.crypto.OpaqueTokenGenerator;
 import org.larpconnect.tayt.database.DatabaseModuleConfiguration;
 import org.larpconnect.tayt.database.auth.AdminAuthRepository;
+import org.larpconnect.tayt.database.pool.DatabaseConnectionSettings;
 import org.larpconnect.tayt.database.user.PronounPresetRepository;
 import org.larpconnect.tayt.database.user.UserAccountRepository;
 import org.larpconnect.tayt.server.auth.AdminAuthBulkhead;
@@ -26,11 +26,12 @@ import org.larpconnect.tayt.server.profile.DefaultPronounPresetService;
 import org.larpconnect.tayt.server.security.TaytSecurityConfiguration;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.core.env.ConfigurableEnvironment;
 import org.springframework.resilience.annotation.EnableResilientMethods;
 import org.springframework.scheduling.annotation.EnableScheduling;
 
@@ -38,6 +39,7 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 @SpringBootApplication(proxyBeanMethods = false)
 @EnableResilientMethods(proxyTargetClass = false)
 @EnableScheduling
+@EnableConfigurationProperties({HealthProperties.class, GoogleOidcProperties.class})
 @Import({
   ApiModuleConfiguration.class,
   DatabaseModuleConfiguration.class,
@@ -56,15 +58,28 @@ public final class ServerApplication {
   }
 
   /**
+   * Registers the fail-closed {@link ConfigurationStartupGuard} validating explicit external
+   * config/secret paths, forbidden migration/superuser keys, and bulkhead concurrency ceilings.
+   *
+   * @param environment Spring configurable environment
+   * @param databaseSettings validated dual-pool database settings
+   * @return configured {@link ConfigurationStartupGuard}
+   */
+  @Bean
+  ConfigurationStartupGuard configurationStartupGuard(
+      ConfigurableEnvironment environment, DatabaseConnectionSettings databaseSettings) {
+    return ConfigurationStartupGuard.create(environment, databaseSettings);
+  }
+
+  /**
    * Registers the {@link DrainFileHealthIndicator} watching the configured drain sentinel file.
    *
-   * @param drainFilePath filesystem path of the drain sentinel file
+   * @param properties bound {@code tayt.health.*} properties
    * @return configured {@link DrainFileHealthIndicator} bean
    */
   @Bean
-  public DrainFileHealthIndicator drainFileHealthIndicator(
-      @Value("${tayt.health.drain-file:/tmp/tayt-drain}") String drainFilePath) {
-    return DrainFileHealthIndicator.create(Path.of(drainFilePath));
+  public DrainFileHealthIndicator drainFileHealthIndicator(HealthProperties properties) {
+    return DrainFileHealthIndicator.create(properties.drainFilePath());
   }
 
   /**
@@ -89,36 +104,14 @@ public final class ServerApplication {
   }
 
   /**
-   * Binds immutable Google OIDC settings from {@code tayt.auth.google.*} properties.
+   * Projects bound {@code tayt.auth.google.*} properties into immutable {@link GoogleOidcSettings}.
    *
-   * @param clientId optional Google OAuth client ID
-   * @param clientSecret optional Google OAuth client secret
-   * @param issuerUri OIDC issuer URI (blank falls back to Google's canonical issuer)
-   * @param authorizationRequestTtl lifetime for single-use authorization handshake rows
-   * @param httpConnectTimeout outbound OIDC HTTP connect timeout
-   * @param httpReadTimeout outbound OIDC HTTP read timeout
+   * @param properties bound {@code tayt.auth.google.*} properties
    * @return immutable {@link GoogleOidcSettings}
    */
   @Bean
-  public GoogleOidcSettings googleOidcSettings(
-      @Value("${tayt.auth.google.client-id:}") String clientId,
-      @Value("${tayt.auth.google.client-secret:}") String clientSecret,
-      @Value("${tayt.auth.google.issuer-uri:https://accounts.google.com}") String issuerUri,
-      @Value("${tayt.auth.google.authorization-request-ttl:PT10M}") String authorizationRequestTtl,
-      @Value("${tayt.auth.google.http-connect-timeout:PT5S}") String httpConnectTimeout,
-      @Value("${tayt.auth.google.http-read-timeout:PT5S}") String httpReadTimeout) {
-    var parsedIssuerUri = GoogleOidcSettings.parseIssuerUri(issuerUri);
-    var parsedRequestTtl = GoogleOidcSettings.parseAuthorizationRequestTtl(authorizationRequestTtl);
-    var parsedConnectTimeout = GoogleOidcSettings.parseHttpConnectTimeout(httpConnectTimeout);
-    var parsedReadTimeout = GoogleOidcSettings.parseHttpReadTimeout(httpReadTimeout);
-    var settings =
-        new GoogleOidcSettings(
-            clientId,
-            clientSecret,
-            parsedIssuerUri,
-            parsedRequestTtl,
-            parsedConnectTimeout,
-            parsedReadTimeout);
+  public GoogleOidcSettings googleOidcSettings(GoogleOidcProperties properties) {
+    var settings = properties.toGoogleOidcSettings();
     logOidcConfigurationWarnings(settings);
     return settings;
   }

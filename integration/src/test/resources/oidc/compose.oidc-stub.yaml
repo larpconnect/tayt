@@ -1,4 +1,22 @@
 services:
+  server:
+    # Docker Compose implements inline configs[].content and secrets[].environment via
+    # CopyToContainer, which is rejected when read_only: true is active; file-backed mounts in
+    # production compose.override.yaml remain compatible with compose.yaml's read_only: true.
+    read_only: false
+    configs:
+      - source: tayt_yaml
+        target: /etc/tayt/tayt.yaml
+        uid: "10001"
+        gid: "10001"
+        mode: 0400
+    secrets:
+      - source: google_client_secret
+        target: /run/secrets/tayt/tayt.auth.google.client-secret
+        uid: "10001"
+        gid: "10001"
+        mode: 0400
+
   oidc-stub:
     build:
       context: ./integration/src/test/resources/oidc
@@ -6,9 +24,25 @@ services:
     environment:
       OIDC_STUB_PORT: "9000"
       OIDC_STUB_ISSUER: "http://oidc-stub:9000"
-      OIDC_STUB_CLIENT_ID: "${TAYT_AUTH_GOOGLE_CLIENT_ID}"
-      OIDC_STUB_CLIENT_SECRET: "${TAYT_AUTH_GOOGLE_CLIENT_SECRET}"
+      OIDC_STUB_CLIENT_ID: "${OIDC_STUB_CLIENT_ID}"
+      OIDC_STUB_CLIENT_SECRET: "${OIDC_STUB_CLIENT_SECRET}"
     ports:
       - "0:9000"
     networks:
       - tayt-internal
+
+configs:
+  tayt_yaml:
+    # Test-only inline fixture: OIDC_STUB_CLIENT_ID is a generated Base64url-safe identifier.
+    # Operators should author a static file rather than interpolating arbitrary strings into YAML.
+    content: |
+      tayt:
+        public-base-url: "http://haproxy:8080"
+        auth:
+          google:
+            client-id: "${OIDC_STUB_CLIENT_ID}"
+            issuer-uri: "http://oidc-stub:9000"
+
+secrets:
+  google_client_secret:
+    environment: OIDC_STUB_CLIENT_SECRET

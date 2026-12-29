@@ -51,7 +51,7 @@ import org.springframework.web.util.UriComponentsBuilder;
       "management.server.port=0",
       "tayt.auth.google.client-id=slice-client-id",
       "tayt.auth.google.client-secret=slice-client-secret",
-      "tayt.auth.public-base-url=http://localhost:8080"
+      "tayt.public-base-url=http://localhost:8080"
     })
 @ContextConfiguration(initializers = ServerAuthOidcStub.Initializer.class)
 final class ServerAuthFlowTest {

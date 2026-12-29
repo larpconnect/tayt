@@ -9,26 +9,18 @@ import org.junit.jupiter.api.Test;
 
 final class GoogleOidcSettingsTest {
   @Test
-  void parseHelpers_blankValues_fallBackToDefaults() {
+  void parseIssuerUri_blankAndExplicitValues_resolveExpectedUri() {
     assertThat(GoogleOidcSettings.parseIssuerUri("   "))
         .isEqualTo(GoogleOidcSettings.DEFAULT_ISSUER_URI);
-    assertThat(GoogleOidcSettings.parseAuthorizationRequestTtl(" "))
-        .isEqualTo(GoogleOidcSettings.DEFAULT_AUTHORIZATION_REQUEST_TTL);
-    assertThat(GoogleOidcSettings.parseHttpConnectTimeout(""))
-        .isEqualTo(GoogleOidcSettings.DEFAULT_HTTP_CONNECT_TIMEOUT);
-    assertThat(GoogleOidcSettings.parseHttpReadTimeout("  "))
-        .isEqualTo(GoogleOidcSettings.DEFAULT_HTTP_READ_TIMEOUT);
-  }
-
-  @Test
-  void parseHelpers_explicitValues_parseCleanly() {
     assertThat(GoogleOidcSettings.parseIssuerUri(" http://oidc-stub:8080/ "))
         .isEqualTo(URI.create("http://oidc-stub:8080/"));
-    assertThat(GoogleOidcSettings.parseAuthorizationRequestTtl(" PT5M "))
-        .isEqualTo(Duration.ofMinutes(5));
-    assertThat(GoogleOidcSettings.parseHttpConnectTimeout(" PT2S "))
-        .isEqualTo(Duration.ofSeconds(2));
-    assertThat(GoogleOidcSettings.parseHttpReadTimeout(" PT3S ")).isEqualTo(Duration.ofSeconds(3));
+    assertThat(GoogleOidcSettings.sanitizeIssuerUriForMessage("   ")).isEmpty();
+    assertThat(GoogleOidcSettings.sanitizeIssuerUriForMessage("not a uri"))
+        .isEqualTo("[invalid URI]");
+    assertThat(
+            GoogleOidcSettings.sanitizeIssuerUriForMessage(
+                "https://user:secret@oidc.example.com:8443/realm?tok=1#frag"))
+        .isEqualTo("https://oidc.example.com:8443/realm");
   }
 
   @Test
@@ -70,52 +62,58 @@ final class GoogleOidcSettingsTest {
   }
 
   @Test
-  void constructor_invalidIssuerOrDurations_throwsIllegalArgumentException() {
+  void constructor_invalidIssuerUris_throwsRedactedIllegalArgumentException() {
     assertThatThrownBy(() -> settingsWithIssuer(URI.create("/relative")))
-        .isInstanceOf(IllegalArgumentException.class);
-    assertThatThrownBy(() -> settingsWithIssuer(URI.create("ftp://accounts.google.com")))
-        .isInstanceOf(IllegalArgumentException.class);
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("[invalid URI]");
+    assertThatThrownBy(
+            () -> settingsWithIssuer(URI.create("ftp://user:ftp-secret@accounts.google.com")))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageNotContaining("ftp-secret");
     assertThatThrownBy(() -> settingsWithIssuer(URI.create("https:///no-host")))
         .isInstanceOf(IllegalArgumentException.class);
-    assertThatThrownBy(() -> settingsWithIssuer(URI.create("https://accounts.google.com?foo=bar")))
-        .isInstanceOf(IllegalArgumentException.class);
-    assertThatThrownBy(() -> settingsWithIssuer(URI.create("https://accounts.google.com#frag")))
+    assertThatThrownBy(
+            () -> settingsWithIssuer(URI.create("https://user:pass-secret@accounts.google.com")))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("userInfo")
+        .hasMessageNotContaining("pass-secret");
+    assertThatThrownBy(
+            () -> settingsWithIssuer(URI.create("https://accounts.google.com?token=query-secret")))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageNotContaining("query-secret");
+    assertThatThrownBy(
+            () -> settingsWithIssuer(URI.create("https://accounts.google.com#frag-secret")))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageNotContaining("frag-secret");
+  }
+
+  @Test
+  void constructor_outOfRangeDurations_throwsIllegalArgumentException() {
+    assertThatThrownBy(() ->
+            settingsWithDurations(Duration.ZERO, Duration.ofSeconds(5), Duration.ofSeconds(5)))
         .isInstanceOf(IllegalArgumentException.class);
     assertThatThrownBy(() ->
-            new GoogleOidcSettings(
-                "id",
-                "secret",
-                GoogleOidcSettings.DEFAULT_ISSUER_URI,
-                Duration.ZERO,
-                Duration.ofSeconds(5),
-                Duration.ofSeconds(5)))
+            settingsWithDurations(
+                Duration.ofSeconds(-1), Duration.ofSeconds(5), Duration.ofSeconds(5)))
         .isInstanceOf(IllegalArgumentException.class);
     assertThatThrownBy(() ->
-            new GoogleOidcSettings(
-                "id",
-                "secret",
-                GoogleOidcSettings.DEFAULT_ISSUER_URI,
-                Duration.ofSeconds(-1),
-                Duration.ofSeconds(5),
-                Duration.ofSeconds(5)))
+            settingsWithDurations(
+                Duration.ofHours(2), Duration.ofSeconds(5), Duration.ofSeconds(5)))
         .isInstanceOf(IllegalArgumentException.class);
     assertThatThrownBy(() ->
-            new GoogleOidcSettings(
-                "id",
-                "secret",
-                GoogleOidcSettings.DEFAULT_ISSUER_URI,
-                Duration.ofMinutes(1),
-                Duration.ofNanos(500_000),
-                Duration.ofSeconds(5)))
+            settingsWithDurations(
+                Duration.ofMinutes(1), Duration.ofNanos(500_000), Duration.ofSeconds(5)))
         .isInstanceOf(IllegalArgumentException.class);
     assertThatThrownBy(() ->
-            new GoogleOidcSettings(
-                "id",
-                "secret",
-                GoogleOidcSettings.DEFAULT_ISSUER_URI,
-                Duration.ofMinutes(1),
-                Duration.ofSeconds(5),
-                Duration.ZERO))
+            settingsWithDurations(
+                Duration.ofMinutes(1), Duration.ofSeconds(31), Duration.ofSeconds(5)))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() ->
+            settingsWithDurations(Duration.ofMinutes(1), Duration.ofSeconds(5), Duration.ZERO))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() ->
+            settingsWithDurations(
+                Duration.ofMinutes(1), Duration.ofSeconds(5), Duration.ofSeconds(31)))
         .isInstanceOf(IllegalArgumentException.class);
   }
 
@@ -172,5 +170,16 @@ final class GoogleOidcSettingsTest {
         GoogleOidcSettings.DEFAULT_AUTHORIZATION_REQUEST_TTL,
         GoogleOidcSettings.DEFAULT_HTTP_CONNECT_TIMEOUT,
         GoogleOidcSettings.DEFAULT_HTTP_READ_TIMEOUT);
+  }
+
+  private static GoogleOidcSettings settingsWithDurations(
+      Duration authTtl, Duration connectTimeout, Duration readTimeout) {
+    return new GoogleOidcSettings(
+        "id",
+        "secret",
+        GoogleOidcSettings.DEFAULT_ISSUER_URI,
+        authTtl,
+        connectTimeout,
+        readTimeout);
   }
 }

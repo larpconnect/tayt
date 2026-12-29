@@ -9,17 +9,21 @@ import org.junit.jupiter.api.Test;
 
 final class AuthHttpSettingsTest {
   @Test
-  void propertyParsers_blankInputs_fallBackToDefaults() {
-    assertThat(AuthHttpSettings.parsePublicBaseUrl(""))
-        .isEqualTo(AuthHttpSettings.DEFAULT_PUBLIC_BASE_URL);
-    assertThat(AuthHttpSettings.parsePublicBaseUrl("   "))
-        .isEqualTo(AuthHttpSettings.DEFAULT_PUBLIC_BASE_URL);
+  void propertyParsers_blankCookieNames_fallBackToDefaults() {
     assertThat(AuthHttpSettings.resolveCookieName(" "))
         .isEqualTo(AuthHttpSettings.DEFAULT_SESSION_COOKIE_NAME);
-    assertThat(AuthHttpSettings.parseSessionTtl(" "))
-        .isEqualTo(AuthHttpSettings.DEFAULT_SESSION_TTL);
     assertThat(AuthHttpSettings.resolveOauthStateCookieName(" "))
         .isEqualTo(AuthHttpSettings.DEFAULT_OAUTH_STATE_COOKIE_NAME);
+  }
+
+  @Test
+  void parsePublicBaseUrl_blankInput_throwsIllegalArgumentException() {
+    assertThatThrownBy(() -> AuthHttpSettings.parsePublicBaseUrl(""))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("must not be blank");
+    assertThatThrownBy(() -> AuthHttpSettings.parsePublicBaseUrl("   "))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("must not be blank");
   }
 
   @Test
@@ -27,7 +31,6 @@ final class AuthHttpSettingsTest {
     assertThat(AuthHttpSettings.parsePublicBaseUrl(" https://skein.example.com:8443/ "))
         .isEqualTo(URI.create("https://skein.example.com:8443/"));
     assertThat(AuthHttpSettings.resolveCookieName(" custom_session ")).isEqualTo("custom_session");
-    assertThat(AuthHttpSettings.parseSessionTtl(" PT6H ")).isEqualTo(Duration.ofHours(6));
     assertThat(AuthHttpSettings.resolveOauthStateCookieName(" custom_oauth_state "))
         .isEqualTo("custom_oauth_state");
   }
@@ -101,18 +104,22 @@ final class AuthHttpSettingsTest {
   }
 
   @Test
-  void constructor_invalidBaseUrls_throwsIllegalArgumentException() {
+  void constructor_invalidSchemeHostOrPort_throwsRedactedIllegalArgumentException() {
     assertThatThrownBy(() ->
             new AuthHttpSettings(
                 URI.create("/relative"), "tayt_session", Duration.ofHours(1), "tayt_oauth_state"))
-        .isInstanceOf(IllegalArgumentException.class);
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("[invalid URI]");
     assertThatThrownBy(() ->
             new AuthHttpSettings(
-                URI.create("ftp://example.com"),
+                URI.create("ftp://user:ftp-secret@example.com?token=qsecret"),
                 "tayt_session",
                 Duration.ofHours(1),
                 "tayt_oauth_state"))
-        .isInstanceOf(IllegalArgumentException.class);
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("ftp://example.com")
+        .hasMessageNotContaining("ftp-secret")
+        .hasMessageNotContaining("qsecret");
     assertThatThrownBy(() ->
             new AuthHttpSettings(
                 URI.create("https:///missing-host"),
@@ -122,25 +129,40 @@ final class AuthHttpSettingsTest {
         .isInstanceOf(IllegalArgumentException.class);
     assertThatThrownBy(() ->
             new AuthHttpSettings(
-                URI.create("https://user@skein.example"),
+                URI.create("https://skein.example:70000"),
                 "tayt_session",
                 Duration.ofHours(1),
                 "tayt_oauth_state"))
-        .isInstanceOf(IllegalArgumentException.class);
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("port must be between 1 and 65535");
+  }
+
+  @Test
+  void constructor_disallowedUrlComponents_throwsRedactedIllegalArgumentException() {
     assertThatThrownBy(() ->
             new AuthHttpSettings(
-                URI.create("https://skein.example?a=1"),
+                URI.create("https://user:pass-secret@skein.example"),
                 "tayt_session",
                 Duration.ofHours(1),
                 "tayt_oauth_state"))
-        .isInstanceOf(IllegalArgumentException.class);
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageNotContaining("pass-secret");
     assertThatThrownBy(() ->
             new AuthHttpSettings(
-                URI.create("https://skein.example#frag"),
+                URI.create("https://skein.example?token=query-secret"),
                 "tayt_session",
                 Duration.ofHours(1),
                 "tayt_oauth_state"))
-        .isInstanceOf(IllegalArgumentException.class);
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageNotContaining("query-secret");
+    assertThatThrownBy(() ->
+            new AuthHttpSettings(
+                URI.create("https://skein.example#frag-secret"),
+                "tayt_session",
+                Duration.ofHours(1),
+                "tayt_oauth_state"))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageNotContaining("frag-secret");
     assertThatThrownBy(() ->
             new AuthHttpSettings(
                 URI.create("https://skein.example/app"),
@@ -151,7 +173,7 @@ final class AuthHttpSettingsTest {
   }
 
   @Test
-  void constructor_invalidCookieTokenSyntaxOrRawLength_throwsIllegalArgumentException() {
+  void constructor_invalidOrReservedCookieNames_throwsIllegalArgumentException() {
     var http = URI.create("http://localhost:8080");
     var maxName = "a".repeat(128);
 
@@ -163,6 +185,12 @@ final class AuthHttpSettingsTest {
         .isInstanceOf(IllegalArgumentException.class);
     assertThatThrownBy(() -> new AuthHttpSettings(http, maxName + "a", Duration.ofHours(1), "s"))
         .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> new AuthHttpSettings(http, "XSRF-TOKEN", Duration.ofHours(1), "s"))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("XSRF-TOKEN");
+    assertThatThrownBy(() -> new AuthHttpSettings(http, "sid", Duration.ofHours(1), "xsrf-token"))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("XSRF-TOKEN");
   }
 
   @Test

@@ -30,8 +30,10 @@ public record DatabasePoolSettings(
     int queryTimeoutSeconds,
     int maximumPoolSize,
     int minimumIdle) {
-  /** Validates timeout and pool-sizing bounds required by HikariCP and JDBC. */
+  /** Validates JDBC URL, role username, timeout, and pool-sizing bounds. */
   public DatabasePoolSettings {
+    DatabaseSettingsSupport.validateJdbcUrl(jdbcUrl);
+    DatabaseSettingsSupport.validateRoleUsername("username", username);
     DatabaseSettingsSupport.validateTimeouts(
         connectionTimeoutMs, validationTimeoutMs, queryTimeoutSeconds);
     DatabaseSettingsSupport.validatePoolBounds(maximumPoolSize, minimumIdle);

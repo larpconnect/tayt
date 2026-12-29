@@ -34,12 +34,25 @@ public record DatabaseConnectionSettings(
   static final String USER_POOL_NAME = "tayt-user-pool";
   static final String ADMIN_POOL_NAME = "tayt-admin-pool";
 
-  /** Validates timeout and pool-sizing bounds for both database pools. */
+  /** Validates JDBC URL, role separation, timeout, and pool-sizing bounds for both pools. */
   public DatabaseConnectionSettings {
+    DatabaseSettingsSupport.validateJdbcUrl(jdbcUrl);
+    DatabaseSettingsSupport.validateRoleUsernames(userUsername, adminUsername);
     DatabaseSettingsSupport.validateTimeouts(
         connectionTimeoutMs, validationTimeoutMs, queryTimeoutSeconds);
     DatabaseSettingsSupport.validateMaxPoolSize("userMaxPoolSize", userMaxPoolSize);
     DatabaseSettingsSupport.validateMaxPoolSize("adminMaxPoolSize", adminMaxPoolSize);
+  }
+
+  /**
+   * Sanitizes a JDBC URL for logs and {@code toString()} output by redacting embedded authority
+   * userinfo and stripping query strings and fragments.
+   *
+   * @param jdbcUrl raw JDBC URL
+   * @return sanitized JDBC URL safe for logging
+   */
+  public static String sanitizeJdbcUrl(String jdbcUrl) {
+    return DatabaseSettingsSupport.sanitizeJdbcUrl(jdbcUrl);
   }
 
   /**

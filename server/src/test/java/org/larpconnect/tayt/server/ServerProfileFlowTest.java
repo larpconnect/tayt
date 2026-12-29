@@ -44,7 +44,7 @@ import org.springframework.test.web.servlet.client.RestTestClient;
 
 @SpringBootTest(
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-    properties = {"management.server.port=0", "tayt.auth.public-base-url=http://localhost:8080"})
+    properties = {"management.server.port=0", "tayt.public-base-url=http://localhost:8080"})
 final class ServerProfileFlowTest {
   private static final String SESSION_TOKEN = "server-profile-flow-session";
   private static final String SESSION_COOKIE = "tayt_session=" + SESSION_TOKEN;

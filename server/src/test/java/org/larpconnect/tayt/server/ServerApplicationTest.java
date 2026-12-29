@@ -67,7 +67,7 @@ import org.springframework.test.web.servlet.client.RestTestClient;
 
 @SpringBootTest(
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-    properties = {"management.server.port=0", "tayt.database.health-probe.cache-ttl=PT0S"})
+    properties = {"management.server.port=0", "tayt.database.health-probe.cache-ttl=0s"})
 @MockitoBean(
     name = "userJdbcClient",
     types = JdbcClient.class,
@@ -152,14 +152,14 @@ final class ServerApplicationTest {
             Map.entry("tayt.database.url", "jdbc:postgresql://localhost:5432/tayt"),
             Map.entry("tayt.database.user.username", "tayt_user"),
             Map.entry("tayt.database.admin.username", "tayt_admin"),
-            Map.entry("tayt.database.hikari.initialization-fail-timeout", "-1"),
-            Map.entry("tayt.database.hikari.connection-timeout-ms", "2000"),
-            Map.entry("tayt.database.hikari.validation-timeout-ms", "1000"),
-            Map.entry("tayt.database.query-timeout-seconds", "2"),
+            Map.entry("tayt.database.hikari.initialization-fail-timeout-ms", "-1"),
+            Map.entry("tayt.database.hikari.connection-timeout", "2s"),
+            Map.entry("tayt.database.hikari.validation-timeout", "1s"),
+            Map.entry("tayt.database.query-timeout", "2s"),
             Map.entry("tayt.database.user.max-pool-size", "10"),
             Map.entry("tayt.database.admin.max-pool-size", "5"),
             Map.entry("management.health.db.enabled", "false"),
-            Map.entry("tayt.auth.public-base-url", "http://localhost:8080"),
+            Map.entry("tayt.public-base-url", "http://localhost:8080"),
             Map.entry("tayt.auth.google.client-id", ""),
             Map.entry("tayt.auth.google.client-secret", ""),
             Map.entry("tayt.auth.google.issuer-uri", "https://accounts.google.com"),

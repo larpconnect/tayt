@@ -26,16 +26,15 @@ final class ComposeOidcStubSupport {
   static final String OIDC_STUB_ISSUER_URI = "http://oidc-stub:9000";
   static final String HAPROXY_PUBLIC_BASE_URL = "http://haproxy:8080";
 
-  private static final String GOOGLE_CLIENT_ID_ENV = "TAYT_AUTH_GOOGLE_CLIENT_ID";
-  private static final String GOOGLE_CLIENT_SECRET_ENV = "TAYT_AUTH_GOOGLE_CLIENT_SECRET";
-  private static final String GOOGLE_ISSUER_URI_ENV = "TAYT_AUTH_GOOGLE_ISSUER_URI";
-  private static final String PUBLIC_BASE_URL_ENV = "TAYT_PUBLIC_BASE_URL";
+  private static final String OIDC_STUB_CLIENT_ID_ENV = "OIDC_STUB_CLIENT_ID";
+  private static final String OIDC_STUB_CLIENT_SECRET_ENV = "OIDC_STUB_CLIENT_SECRET";
+  // Scrubbed from ambient developer environments when validating standalone base compose.yaml.
   private static final ImmutableList<String> OPTIONAL_AUTH_ENV_VARS =
       ImmutableList.of(
-          GOOGLE_CLIENT_ID_ENV,
-          GOOGLE_CLIENT_SECRET_ENV,
-          GOOGLE_ISSUER_URI_ENV,
-          PUBLIC_BASE_URL_ENV);
+          "TAYT_AUTH_GOOGLE_CLIENT_ID",
+          "TAYT_AUTH_GOOGLE_CLIENT_SECRET",
+          "TAYT_AUTH_GOOGLE_ISSUER_URI",
+          "TAYT_PUBLIC_BASE_URL");
   private static final String OIDC_OVERRIDE_RELATIVE_PATH =
       "integration/src/test/resources/oidc/compose.oidc-stub.yaml";
   private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(5);
@@ -81,10 +80,8 @@ final class ComposeOidcStubSupport {
                 databaseCredentials.migrationPassword())
             .withEnv(ComposeDatabaseSupport.ADMIN_PASSWORD_ENV, databaseCredentials.adminPassword())
             .withEnv(ComposeDatabaseSupport.USER_PASSWORD_ENV, databaseCredentials.userPassword())
-            .withEnv(GOOGLE_CLIENT_ID_ENV, oidcCredentials.clientId())
-            .withEnv(GOOGLE_CLIENT_SECRET_ENV, oidcCredentials.clientSecret())
-            .withEnv(GOOGLE_ISSUER_URI_ENV, OIDC_STUB_ISSUER_URI)
-            .withEnv(PUBLIC_BASE_URL_ENV, HAPROXY_PUBLIC_BASE_URL)
+            .withEnv(OIDC_STUB_CLIENT_ID_ENV, oidcCredentials.clientId())
+            .withEnv(OIDC_STUB_CLIENT_SECRET_ENV, oidcCredentials.clientSecret())
             .withLogConsumer("haproxy", new Slf4jLogConsumer(startupLogger).withPrefix("haproxy"))
             .withLogConsumer("frontend", new Slf4jLogConsumer(startupLogger).withPrefix("frontend"))
             .withLogConsumer("server", new Slf4jLogConsumer(startupLogger).withPrefix("server"))

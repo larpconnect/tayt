@@ -35,6 +35,10 @@ Feature: PostgreSQL 19, PostGIS, and multi-role database infrastructure
       And the server PID 1 environment does not contain "TAYT_DATABASE_MIGRATION_CONNECT_RETRIES"
       And the server PID 1 environment does not contain "TAYT_DATABASE_MIGRATION_CONNECT_RETRY_INTERVAL_SECONDS"
       And the server PID 1 environment does not contain "TAYT_DATABASE_SUPERUSER_PASSWORD"
+      And the server PID 1 environment does not contain "TAYT_AUTH_GOOGLE_CLIENT_ID"
+      And the server PID 1 environment does not contain "TAYT_AUTH_GOOGLE_CLIENT_SECRET"
+      And the server PID 1 environment does not contain "TAYT_AUTH_GOOGLE_ISSUER_URI"
+      And the server PID 1 environment does not contain "TAYT_PUBLIC_BASE_URL"
 
   Rule: Database outages degrade readiness and public health without breaking JVM liveness
 

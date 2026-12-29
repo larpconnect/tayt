@@ -17,12 +17,7 @@ import org.junit.jupiter.api.Test;
 
 final class CachingDatabaseProbeTest {
   @Test
-  void parseCacheTtl_blankValidAndNegative_handledProperly() {
-    assertThat(DatabaseProbe.parseCacheTtl(" ")).isEqualTo(DatabaseProbe.DEFAULT_CACHE_TTL);
-    assertThat(DatabaseProbe.parseCacheTtl("PT2S")).isEqualTo(Duration.ofSeconds(2));
-    assertThat(DatabaseProbe.parseCacheTtl("PT0S")).isEqualTo(Duration.ZERO);
-    assertThatThrownBy(() -> DatabaseProbe.parseCacheTtl("PT-1S"))
-        .isInstanceOf(IllegalArgumentException.class);
+  void createCaching_negativeTtl_throwsIllegalArgumentException() {
     assertThatThrownBy(() -> DatabaseProbe.createCaching(() -> true, Duration.ofSeconds(-1)))
         .isInstanceOf(IllegalArgumentException.class);
   }

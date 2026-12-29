@@ -59,10 +59,10 @@ import org.springframework.test.web.servlet.client.RestTestClient;
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
     properties = {
       "management.server.port=0",
-      "tayt.database.health-probe.cache-ttl=PT0S",
+      "tayt.database.health-probe.cache-ttl=0s",
       "tayt.auth.google.client-id=obs-client-id",
       "tayt.auth.google.client-secret=obs-client-secret",
-      "tayt.auth.public-base-url=http://localhost:8080"
+      "tayt.public-base-url=http://localhost:8080"
     })
 @AutoConfigureTracing
 @ContextConfiguration(initializers = OidcTraceStub.Initializer.class)
