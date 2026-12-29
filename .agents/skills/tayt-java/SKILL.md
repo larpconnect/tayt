@@ -48,6 +48,7 @@ Commons utilities where available. Use context7 to get the latest documentation.
   use the JDK `Optional`, not the Guava equivalent). Exceptions include: Joiner,
   `io`, and immutable collections, which should always be used in preference to
   similar tools elsewhere.
+- Take advantage of Guava `Preconditions`, `Strings`, and other utilities.
 - Do not use `@Deprecated` components unless absolutely necessary and document
   why they are necessary if they must be used.
 - Do not use `@Beta` components in the library modules. They _may_ be used
@@ -183,7 +184,7 @@ functionality should be employed freely.
   - Also worth noting are `csv`, `RDF`, and `text` which may be used if the need
     comes up. These should always be used in preference to rolling our own
     implementation of any of the above functionality
-- `dev.cel:cel` if needed for expressions or user-entered "code" that cannot be
+- `dev.cel:cel` and `com.google.mu.cel` if needed for expressions or user-entered "code" that cannot be
   (or should not be) done declaratively
 - You may treat the explicit documentation in the JDK (e.g., `java.util.concurrent`) and in established third party libraries (e.g., guava, caffeine, apache commons) as axiomatic and their interface as black boxes. Do not dig into the internal implementation details unless explicitly asked to do so.
 
@@ -207,6 +208,18 @@ prefer instead:
 | `new NonRecordClass(…)`                 | Use injection and/or a factory       | Easier to test and coherent with the system  |
 | `@Named("…")`                           | Use a custom qualifier annotation    | Easier to track across the entire codebase   |
 | `method(arg1, inOutParameter)`          | `var retval = method(arg1)`          | Prefer modern java idioms                    |
+| `if (condition) { throw new IllegalArgumentException(…); } ` | `Preconditions.checkArgument(condition, …)` | Prefer Guava libraries |
+| `if (foo == null) { throw NullPointerException(…) }` | `Objects.requireNonNull(foo, …)` | Prefer java.util libraries |
+| `if (foo == null || foo.isEmpty())` | `Strings.isNullOrEmpty(…)` | Prefer Guava libraries |
+| `map.entrySet().stream()` + manual `Collectors` | `BiStream.from(map)` / `BiStream.zip(keys, values)`     | Preserves key-value pairs cleanly in stream pipelines |
+| `s.substring(s.indexOf('(') + 1, s.indexOf(')'))` | `Substring.between("(", ")").from(s)`                 | Avoids index math and off-by-one substring bugs |
+| Ad-hoc regex groups / `split()` parsing       | `StringFormat` / `Parser` (Mug)                       | Typed, composable parsing without brittle regexes |
+| `if (x instanceof Foo f)` (legacy cast)       | `if (x instanceof Foo f)` / `switch` pattern matching   | Eliminates redundant casts and narrows exhaustiveness     |
+| Boilerplate DTO classes                       | `record`                                                | Concise immutable value carrier with value semantics      |
+| `Thread.sleep(...)` in I/O loops              | Virtual threads / structured concurrency                | Scales blocking I/O without OS-thread exhaustion        |
+| `Optional.orElse(expensiveCall())`            | `Optional.orElseGet(() -> expensiveCall())`             | Avoids eager evaluation on the present path               |
+| `new Date()` / `Calendar`                     | `Instant` / `ZonedDateTime` / `Clock`                   | Immutable, timezone-aware, and testable time APIs         |
+| `CompletableFuture.get()` in request paths    | Explicit timeout / `join()` at boundary or async flow   | Surfaces timeouts and avoids hanging threads              |
 
 ## Miscellaneous
 

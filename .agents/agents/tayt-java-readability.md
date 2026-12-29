@@ -113,6 +113,7 @@ Check every changed hunk (in full file context) against all 13 rules:
 | **`R11`** | `WARN` | `file`-scheme URL reference anywhere | **All diff files** | None — strictly forbidden everywhere in repository files. |
 | **`R12`** | `NIT` | Redundant Javadoc on obvious methods | `*.java` | Exempt if the Javadoc documents a genuinely non-obvious contract (units, thread safety, defensive copy, etc.). |
 | **`R13`** | `NIT` | Naming non-simple methods `get*` | `*.java` | Simple pure calculations (especially cached ones) are fine; side effects and external lookups (DB, HTTP, I/O) are not. |
+| **`R14`** | `WARN` | Rolling our own versions of `Preconditions`, `Objects`, or `Mug` |
 
 ---
 
@@ -547,6 +548,43 @@ Portability and Path Invariants).
 
 Scan the entire diff (not just `*.java`) and flag every occurrence as **`WARN`**, recommending a
 workspace-relative path instead.
+
+#### `R14`: Rolling our own versions of basic utility libraries
+
+There are several tools that we want to avoid recreating. Particularly:
+
+* `com.google.common.base.{Preconditions|Joiner|Splitter|Predicates}`
+* `java.util.Objects`
+
+##### Examples
+
+**BAD**:
+
+```java
+if (condition > 0) {
+  throw IllegalArgumentException("…");
+}
+```
+
+**GOOD**:
+
+```java
+checkPrecondition(condition > 0, "…");
+```
+
+**BAD**:
+
+```java
+if (value == null) {
+  throw new NullPointerException(…)
+}
+```
+
+**GOOD**:
+
+```java
+requireNonNull(value, …);
+```
 
 ---
 
