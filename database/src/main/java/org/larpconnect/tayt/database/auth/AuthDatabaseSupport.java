@@ -1,5 +1,7 @@
 package org.larpconnect.tayt.database.auth;
 
+import static com.google.common.base.Preconditions.checkArgument;
+
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
 import java.time.Instant;
@@ -8,6 +10,7 @@ import java.time.ZoneOffset;
 import java.util.Arrays;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -15,6 +18,8 @@ import org.jspecify.annotations.Nullable;
 import org.larpconnect.tayt.common.crypto.TokenDigests;
 import org.larpconnect.tayt.common.id.PublicUserId;
 import org.larpconnect.tayt.common.id.UserId;
+import org.larpconnect.tayt.common.text.BasicEmails;
+import org.larpconnect.tayt.common.text.ControlCharacters;
 import org.larpconnect.tayt.database.user.OnboardingCompletionRecord;
 import org.larpconnect.tayt.database.user.UserProfileRecord;
 import org.springframework.dao.DuplicateKeyException;
@@ -40,36 +45,46 @@ final class AuthDatabaseSupport {
     return requireNonBlankTrimmed(fieldName, value).toLowerCase(Locale.ROOT);
   }
 
+  static String normalizeEmail(String fieldName, String value) {
+    checkArgument(
+        !ControlCharacters.containsControlChar(value),
+        "%s must not contain control characters",
+        fieldName);
+    var normalized = BasicEmails.normalize(value);
+    checkArgument(BasicEmails.isValid(normalized), "%s must be a valid email address", fieldName);
+    return normalized;
+  }
+
   static String requireNonBlankTrimmed(String fieldName, String value) {
     var trimmed = value.trim();
-    if (trimmed.isEmpty()) {
-      throw new IllegalArgumentException(fieldName + " must not be blank");
-    }
+    checkArgument(!trimmed.isEmpty(), "%s must not be blank", fieldName);
     return trimmed;
   }
 
   static String requireFactorName(String fieldName, String value) {
     var trimmed = requireNonBlankTrimmed(fieldName, value);
-    if (trimmed.length() > MAX_FACTOR_NAME_LENGTH) {
-      throw new IllegalArgumentException(
-          fieldName + " must be at most " + MAX_FACTOR_NAME_LENGTH + " characters");
-    }
+    checkArgument(
+        trimmed.length() <= MAX_FACTOR_NAME_LENGTH,
+        "%s must be at most %s characters",
+        fieldName,
+        MAX_FACTOR_NAME_LENGTH);
     return trimmed;
   }
 
   static void requireUniqueFactors(ImmutableList<SessionFactorGrant> factors) {
     var distinctFactors =
         factors.stream().map(SessionFactorGrant::factor).collect(ImmutableSet.toImmutableSet());
-    if (distinctFactors.size() != factors.size()) {
-      throw new IllegalArgumentException("factors must not contain duplicate factor names");
-    }
+    checkArgument(
+        distinctFactors.size() == factors.size(),
+        "factors must not contain duplicate factor names");
   }
 
   static byte[] requireSha256Hash(String fieldName, byte[] hash) {
-    if (hash.length != SHA_256_BYTE_LENGTH) {
-      throw new IllegalArgumentException(
-          fieldName + " must be exactly " + SHA_256_BYTE_LENGTH + " bytes");
-    }
+    checkArgument(
+        hash.length == SHA_256_BYTE_LENGTH,
+        "%s must be exactly %s bytes",
+        fieldName,
+        SHA_256_BYTE_LENGTH);
     return Arrays.copyOf(hash, hash.length);
   }
 
@@ -81,15 +96,11 @@ final class AuthDatabaseSupport {
   }
 
   static void requireExpiryAfterCreated(Instant createdAt, Instant expiresAt) {
-    if (!expiresAt.isAfter(createdAt)) {
-      throw new IllegalArgumentException("expiresAt must be strictly after createdAt");
-    }
+    checkArgument(expiresAt.isAfter(createdAt), "expiresAt must be strictly after createdAt");
   }
 
   static int requirePositiveBatchSize(int batchSize) {
-    if (batchSize <= 0) {
-      throw new IllegalArgumentException("batchSize must be positive: " + batchSize);
-    }
+    checkArgument(batchSize > 0, "batchSize must be positive: %s", batchSize);
     return batchSize;
   }
 
@@ -154,6 +165,14 @@ final class AuthDatabaseSupport {
       return new OidcProvisionOutcome.EmailAlreadyRegistered();
     }
     return onEmailAvailable.get();
+  }
+
+  static boolean routeInstanceAdminBootstrapGrant(
+      boolean grantIfVerifiedEmailMatches, BooleanSupplier onGrantRequested) {
+    if (!grantIfVerifiedEmailMatches) {
+      return false;
+    }
+    return onGrantRequested.getAsBoolean();
   }
 
   static Optional<UserSessionRecord> assembleActiveSession(

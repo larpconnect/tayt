@@ -25,7 +25,7 @@ export function readXsrfToken(
       const decoded = decodeURIComponent(rawValue).trim();
       return decoded.length > 0 ? decoded : null;
     } catch {
-      return rawValue;
+      return null;
     }
   }
   return null;

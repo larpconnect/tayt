@@ -44,20 +44,29 @@ final class UserAccountRepositoryTest {
   void userAccountSnapshot_validAndBlankInputs_normalizesOrThrows() {
     var snapshot =
         new UserAccountSnapshot(
-            USER_ID, PUBLIC_USER_ID, "  Grace Hopper ", "  Grace@Example.COM ", true);
+            USER_ID, PUBLIC_USER_ID, "  Grace Hopper ", "  Grace@Example.COM ", true, true, 2);
 
     assertThat(snapshot.displayName()).isEqualTo("Grace Hopper");
     assertThat(snapshot.primaryEmail()).isEqualTo("grace@example.com");
     assertThat(snapshot.onboardingCompleted()).isTrue();
+    assertThat(snapshot.instanceAdmin()).isTrue();
+    assertThat(snapshot.ownedStudioCount()).isEqualTo(2);
 
     assertThatThrownBy(() ->
-            new UserAccountSnapshot(USER_ID, PUBLIC_USER_ID, "   ", "grace@example.com", false))
+            new UserAccountSnapshot(
+                USER_ID, PUBLIC_USER_ID, "   ", "grace@example.com", false, false, 0))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("displayName");
-    assertThatThrownBy(
-            () -> new UserAccountSnapshot(USER_ID, PUBLIC_USER_ID, "Grace Hopper", " \t ", false))
+    assertThatThrownBy(() ->
+            new UserAccountSnapshot(
+                USER_ID, PUBLIC_USER_ID, "Grace Hopper", " \t ", false, false, 0))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("primaryEmail");
+    assertThatThrownBy(() ->
+            new UserAccountSnapshot(
+                USER_ID, PUBLIC_USER_ID, "Grace Hopper", "grace@example.com", true, false, -1))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("ownedStudioCount");
   }
 
   @Test
@@ -68,7 +77,9 @@ final class UserAccountRepositoryTest {
             PUBLIC_USER_ID,
             "\u2003Grace Hopper\u3000", // EM SPACE and IDEOGRAPHIC SPACE
             "\u3000Grace@Example.COM\u2003", // IDEOGRAPHIC SPACE and EM SPACE
-            true);
+            true,
+            false,
+            0);
 
     assertThat(snapshot.displayName()).isEqualTo("Grace Hopper");
     assertThat(snapshot.primaryEmail()).isEqualTo("grace@example.com");
@@ -78,7 +89,9 @@ final class UserAccountRepositoryTest {
                 PUBLIC_USER_ID,
                 "\u2003\u3000", // EM SPACE and IDEOGRAPHIC SPACE
                 "grace@example.com",
-                false))
+                false,
+                false,
+                0))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("displayName");
     assertThatThrownBy(() ->
@@ -87,18 +100,16 @@ final class UserAccountRepositoryTest {
                 PUBLIC_USER_ID,
                 "Grace Hopper",
                 "\u2003\u3000", // EM SPACE and IDEOGRAPHIC SPACE
-                false))
+                false,
+                false,
+                0))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("primaryEmail");
   }
 
   @Test
-  void findAccountById_authenticatedUser_setsLocalUserIdAndJoinsOnboardingCompletion() {
+  void findAccountById_authenticatedUser_setsLocalUserIdAndProjectsAdminAndOwnedStudioCount() {
     jdbcClient
-        .enqueueScalar(USER_ID.value().toString())
-        .enqueueQueryRow(
-            accountRow(
-                USER_ID.value(), PUBLIC_USER_ID.value(), "Grace Hopper", "grace@example.com", true))
         .enqueueScalar(USER_ID.value().toString())
         .enqueueQueryRow(
             accountRow(
@@ -106,23 +117,35 @@ final class UserAccountRepositoryTest {
                 PUBLIC_USER_ID.value(),
                 "Grace Hopper",
                 "grace@example.com",
-                false))
+                true,
+                true,
+                2))
+        .enqueueScalar(USER_ID.value().toString())
+        .enqueueQueryRow(
+            accountRow(
+                USER_ID.value(),
+                PUBLIC_USER_ID.value(),
+                "Grace Hopper",
+                "grace@example.com",
+                false,
+                false,
+                0))
         .enqueueScalar(USER_ID.value().toString())
         .enqueueEmptyQuery();
     var repository = createRepository();
 
-    var onboarded = repository.findAccountById(USER_ID);
+    var onboardedAdmin = repository.findAccountById(USER_ID);
     var notOnboarded = repository.findAccountById(USER_ID);
     var missing = repository.findAccountById(USER_ID);
 
-    assertThat(onboarded)
+    assertThat(onboardedAdmin)
         .contains(
             new UserAccountSnapshot(
-                USER_ID, PUBLIC_USER_ID, "Grace Hopper", "grace@example.com", true));
+                USER_ID, PUBLIC_USER_ID, "Grace Hopper", "grace@example.com", true, true, 2));
     assertThat(notOnboarded)
         .contains(
             new UserAccountSnapshot(
-                USER_ID, PUBLIC_USER_ID, "Grace Hopper", "grace@example.com", false));
+                USER_ID, PUBLIC_USER_ID, "Grace Hopper", "grace@example.com", false, false, 0));
     assertThat(missing).isEmpty();
     assertThat(txManager.beginCount()).isEqualTo(3);
     assertThat(txManager.commitCount()).isEqualTo(3);
@@ -148,7 +171,11 @@ final class UserAccountRepositoryTest {
         .contains("JOIN tayt_user.user_emails e ON e.id = pe.user_email_id AND e.user_id = u.id")
         .contains("JOIN tayt_user.user_email_verifications v ON v.user_email_id = e.id")
         .contains("LEFT JOIN tayt_admin.user_onboarding_completions c ON c.user_id = u.id")
+        .contains("LEFT JOIN tayt_admin.instance_admins ia ON ia.user_id = u.id")
         .contains("(c.completed_at IS NOT NULL) AS onboarding_completed")
+        .contains("(ia.user_id IS NOT NULL) AS instance_admin")
+        .contains("FROM tayt_user.studio_admins sa")
+        .contains("AS owned_studio_count")
         .contains("WHERE u.id = :userId");
     assertThat(selectStmt.namedParams()).containsEntry("userId", USER_ID.value());
   }
@@ -391,14 +418,22 @@ final class UserAccountRepositoryTest {
   }
 
   private static ResultSet accountRow(
-      UUID id, UUID publicId, String displayName, String email, boolean onboardingCompleted) {
+      UUID id,
+      UUID publicId,
+      String displayName,
+      String email,
+      boolean onboardingCompleted,
+      boolean instanceAdmin,
+      int ownedStudioCount) {
     return StubResultSets.fromMap(
         ImmutableMap.of(
             "id", id,
             "public_id", publicId,
             "display_name", displayName,
             "email", email,
-            "onboarding_completed", onboardingCompleted));
+            "onboarding_completed", onboardingCompleted,
+            "instance_admin", instanceAdmin,
+            "owned_studio_count", ownedStudioCount));
   }
 
   private static ResultSet profileRow(

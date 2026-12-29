@@ -1,5 +1,7 @@
 package org.larpconnect.tayt.server;
 
+import static com.google.common.base.Preconditions.checkState;
+
 import com.google.common.collect.ImmutableList;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -16,13 +18,17 @@ import org.springframework.core.env.PropertySource;
 /**
  * Startup fail-closed configuration guard verifying explicit external config/secret paths,
  * rejecting misplaced migration/superuser keys in the server environment, and validating bulkhead
- * concurrency ceilings against the configured {@code tayt_admin} HikariCP pool size.
+ * concurrency ceilings against the configured HikariCP pools and {@code adminAuthBulkhead}.
  */
 final class ConfigurationStartupGuard implements InitializingBean {
   static final String CONFIG_FILE_ENV = "TAYT_CONFIG_FILE";
   static final String SECRETS_DIR_ENV = "TAYT_SECRETS_DIR";
   private static final String DEFAULT_CONFIG_FILE = "/etc/tayt/tayt.yaml";
   private static final String DEFAULT_SECRETS_DIR = "/run/secrets/tayt";
+  private static final String ADMIN_BULKHEAD_CONCURRENCY_KEY = "tayt.auth.admin.max-concurrency";
+  private static final String STUDIO_READ_CONCURRENCY_KEY = "tayt.studios.max-concurrency";
+  private static final String STUDIO_CREATE_CONCURRENCY_KEY = "tayt.studios.create.max-concurrency";
+  private static final int DEFAULT_ADMIN_BULKHEAD_CONCURRENCY = 4;
   private static final ImmutableList<String> FORBIDDEN_KEY_PREFIXES =
       ImmutableList.of(
           "tayt.database.migration.",
@@ -32,7 +38,7 @@ final class ConfigurationStartupGuard implements InitializingBean {
   private static final ImmutableList<String> ADMIN_CONCURRENCY_KEYS =
       ImmutableList.of(
           "tayt.auth.login.max-concurrency",
-          "tayt.auth.admin.max-concurrency",
+          ADMIN_BULKHEAD_CONCURRENCY_KEY,
           "tayt.profile.max-concurrency",
           "tayt.profile.presets.max-concurrency");
 
@@ -59,7 +65,7 @@ final class ConfigurationStartupGuard implements InitializingBean {
   public void afterPropertiesSet() {
     validateExplicitExternalPaths();
     rejectForbiddenMigrationOrSuperuserKeys();
-    validateConcurrencyLimitsBelowAdminPool();
+    validateConcurrencyLimits();
     logExternalSourcePresence();
   }
 
@@ -67,21 +73,20 @@ final class ConfigurationStartupGuard implements InitializingBean {
     var configuredYaml = environment.getProperty(CONFIG_FILE_ENV);
     if (configuredYaml != null && !configuredYaml.isBlank()) {
       var yamlPath = Path.of(configuredYaml.trim());
-      if (!Files.isRegularFile(yamlPath) || !Files.isReadable(yamlPath)) {
-        throw new IllegalStateException(
-            "Configured " + CONFIG_FILE_ENV + " does not exist or is not readable: " + yamlPath);
-      }
+      checkState(
+          Files.isRegularFile(yamlPath) && Files.isReadable(yamlPath),
+          "Configured %s does not exist or is not readable: %s",
+          CONFIG_FILE_ENV,
+          yamlPath);
     }
     var configuredSecrets = environment.getProperty(SECRETS_DIR_ENV);
     if (configuredSecrets != null && !configuredSecrets.isBlank()) {
       var secretsPath = Path.of(configuredSecrets.trim());
-      if (!Files.isDirectory(secretsPath) || !Files.isReadable(secretsPath)) {
-        throw new IllegalStateException(
-            "Configured "
-                + SECRETS_DIR_ENV
-                + " does not exist or is not a readable directory: "
-                + secretsPath);
-      }
+      checkState(
+          Files.isDirectory(secretsPath) && Files.isReadable(secretsPath),
+          "Configured %s does not exist or is not a readable directory: %s",
+          SECRETS_DIR_ENV,
+          secretsPath);
     }
   }
 
@@ -95,11 +100,10 @@ final class ConfigurationStartupGuard implements InitializingBean {
 
   private static void rejectForbiddenKeysInSource(EnumerablePropertySource<?> source) {
     for (var key : source.getPropertyNames()) {
-      if (isForbiddenKey(key)) {
-        throw new IllegalStateException(
-            "Forbidden migration or superuser configuration key present in server environment: "
-                + key);
-      }
+      checkState(
+          !isForbiddenKey(key),
+          "Forbidden migration or superuser configuration key present in server environment: %s",
+          key);
     }
   }
 
@@ -113,19 +117,32 @@ final class ConfigurationStartupGuard implements InitializingBean {
     return false;
   }
 
-  private void validateConcurrencyLimitsBelowAdminPool() {
+  private void validateConcurrencyLimits() {
     var adminMaxPoolSize = databaseSettings.adminMaxPoolSize();
     for (var key : ADMIN_CONCURRENCY_KEYS) {
-      @Nullable Integer limit = environment.getProperty(key, Integer.class);
-      if (limit != null && (limit < 1 || limit >= adminMaxPoolSize)) {
-        throw new IllegalStateException(
-            key
-                + " ("
-                + limit
-                + ") must be at least 1 and strictly less than tayt.database.admin.max-pool-size ("
-                + adminMaxPoolSize
-                + ")");
-      }
+      validateStrictUpperBound(key, adminMaxPoolSize, "tayt.database.admin.max-pool-size");
+    }
+    validateStrictUpperBound(
+        STUDIO_READ_CONCURRENCY_KEY,
+        databaseSettings.userMaxPoolSize(),
+        "tayt.database.user.max-pool-size");
+    var adminBulkheadLimit =
+        environment.getProperty(
+            ADMIN_BULKHEAD_CONCURRENCY_KEY, Integer.class, DEFAULT_ADMIN_BULKHEAD_CONCURRENCY);
+    validateStrictUpperBound(
+        STUDIO_CREATE_CONCURRENCY_KEY, adminBulkheadLimit, ADMIN_BULKHEAD_CONCURRENCY_KEY);
+  }
+
+  private void validateStrictUpperBound(String key, int ceiling, String ceilingKey) {
+    @Nullable Integer limit = environment.getProperty(key, Integer.class);
+    if (limit != null) {
+      checkState(
+          limit >= 1 && limit < ceiling,
+          "%s (%s) must be at least 1 and strictly less than %s (%s)",
+          key,
+          limit,
+          ceilingKey,
+          ceiling);
     }
   }
 

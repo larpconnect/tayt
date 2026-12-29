@@ -14,6 +14,7 @@ import org.larpconnect.tayt.server.auth.GoogleOidcClient;
 import org.larpconnect.tayt.server.auth.GoogleOidcSettings;
 import org.larpconnect.tayt.server.auth.OidcDiscoveryClient;
 import org.larpconnect.tayt.server.auth.OidcIdTokenVerifier;
+import org.larpconnect.tayt.server.config.AdminBootstrapSettings;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.boot.health.actuate.endpoint.HealthEndpoint;
 import org.springframework.boot.security.autoconfigure.actuate.web.servlet.EndpointRequest;
@@ -79,6 +80,7 @@ public final class TaytSecurityConfiguration {
       GoogleLoginInitiator googleLoginInitiator,
       GoogleOidcClient googleOidcClient,
       AdminAuthBulkhead adminAuthBulkhead,
+      AdminBootstrapSettings adminBootstrapSettings,
       OpaqueTokenGenerator opaqueTokenGenerator,
       Clock clock)
       throws Exception {
@@ -93,6 +95,7 @@ public final class TaytSecurityConfiguration {
         googleLoginInitiator,
         googleOidcClient,
         adminAuthBulkhead,
+        adminBootstrapSettings,
         cookieSupport,
         securityContextRepository,
         opaqueTokenGenerator,
@@ -134,6 +137,7 @@ public final class TaytSecurityConfiguration {
       GoogleLoginInitiator googleLoginInitiator,
       GoogleOidcClient googleOidcClient,
       AdminAuthBulkhead adminAuthBulkhead,
+      AdminBootstrapSettings adminBootstrapSettings,
       SessionCookieSupport cookieSupport,
       DatabaseSecurityContextRepository securityContextRepository,
       OpaqueTokenGenerator opaqueTokenGenerator,
@@ -159,7 +163,11 @@ public final class TaytSecurityConfiguration {
     var tokenClient = TaytOauth2AccessTokenResponseClient.create(googleOidcClient);
     var oidcUserService =
         TaytOidcUserService.create(
-            adminAuthBulkhead, authHttpSettings, opaqueTokenGenerator, clock);
+            adminAuthBulkhead,
+            authHttpSettings,
+            adminBootstrapSettings,
+            opaqueTokenGenerator,
+            clock);
     http.addFilterBefore(ceremonyGuardFilter, OAuth2AuthorizationRequestRedirectFilter.class)
         .oauth2Login(oauth2 ->
             oauth2

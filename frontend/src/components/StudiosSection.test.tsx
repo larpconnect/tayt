@@ -1,0 +1,283 @@
+import { render } from "@solidjs/web";
+import {
+  fireEvent,
+  getAllByTestId,
+  getByTestId,
+  queryByTestId,
+  waitFor,
+} from "@testing-library/dom";
+import { flush } from "solid-js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { AuthenticatedUser, StudioRegistrationPolicy } from "../api/authClient.ts";
+import type { CreateStudioRequest, Studio } from "../api/studioClient.ts";
+import type { CreateStudioActionOutcome } from "../state/studioSessionActions.ts";
+import { describeStudioRegistrationStatus, StudiosSection } from "./StudiosSection.tsx";
+
+const disposers: Array<() => void> = [];
+
+const REGULAR_USER: AuthenticatedUser = {
+  id: "550e8400-e29b-41d4-a716-446655440000",
+  displayName: "Ada Lovelace",
+  primaryEmail: "ada@example.com",
+  onboardingCompleted: true,
+  instanceAdmin: false,
+};
+
+const UNONBOARDED_USER: AuthenticatedUser = {
+  ...REGULAR_USER,
+  onboardingCompleted: false,
+};
+
+const INSTANCE_ADMIN_USER: AuthenticatedUser = {
+  ...REGULAR_USER,
+  instanceAdmin: true,
+};
+
+const SAMPLE_STUDIO: Studio = {
+  name: "studios/550e8400-e29b-41d4-a716-446655440010",
+  alias: "emerald-troupe",
+  displayName: "Emerald Troupe",
+  description: "Pacific Northwest parlour larps.\n<b>Not HTML</b>",
+  viewerIsStudioAdmin: true,
+  createTime: "2026-12-28T18:00:00Z",
+  updateTime: "2026-12-28T18:00:00Z",
+};
+
+function mountStudios(options?: {
+  readonly user?: AuthenticatedUser;
+  readonly studioRegistration?: StudioRegistrationPolicy;
+  readonly studios?: readonly Studio[];
+  readonly studiosLoading?: boolean;
+  readonly studiosError?: string | null;
+  readonly loggingOut?: boolean;
+  readonly onRetryStudios?: () => void;
+  readonly onCreateStudio?: (payload: CreateStudioRequest) => Promise<CreateStudioActionOutcome>;
+}): HTMLDivElement {
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const dispose = render(
+    () => (
+      <StudiosSection
+        user={options?.user ?? REGULAR_USER}
+        studioRegistration={
+          options?.studioRegistration ?? {
+            mode: "SELF_SERVE",
+            maxOwnedStudiosPerUser: 3,
+            ownedStudioCount: 0,
+            canCreateStudio: true,
+          }
+        }
+        studios={options?.studios ?? []}
+        studiosLoading={options?.studiosLoading ?? false}
+        studiosError={options?.studiosError ?? null}
+        loggingOut={options?.loggingOut ?? false}
+        onRetryStudios={options?.onRetryStudios ?? (() => {})}
+        onCreateStudio={
+          options?.onCreateStudio ??
+          (async () => ({
+            ok: true,
+            studio: SAMPLE_STUDIO,
+            errorDetail: null,
+          }))
+        }
+      />
+    ),
+    container,
+  );
+  disposers.push(() => {
+    dispose();
+    container.remove();
+  });
+  return container;
+}
+
+afterEach(() => {
+  while (disposers.length > 0) {
+    disposers.pop()?.();
+  }
+});
+
+describe("describeStudioRegistrationStatus", () => {
+  it("guards un-onboarded users explicitly so quota-exhausted messaging is never shown", () => {
+    expect(
+      describeStudioRegistrationStatus(UNONBOARDED_USER, {
+        mode: "SELF_SERVE",
+        maxOwnedStudiosPerUser: 3,
+        ownedStudioCount: 0,
+        canCreateStudio: false,
+      }),
+    ).toBe("Complete account setup before creating a studio.");
+
+    expect(
+      describeStudioRegistrationStatus(
+        { ...INSTANCE_ADMIN_USER, onboardingCompleted: false },
+        {
+          mode: "ADMIN_ONLY",
+          maxOwnedStudiosPerUser: 3,
+          ownedStudioCount: 0,
+          canCreateStudio: false,
+        },
+      ),
+    ).toBe("Complete account setup before creating a studio.");
+  });
+});
+
+describe("StudiosSection", () => {
+  it("hides Create studio toggle and shows setup-required guidance if rendered while un-onboarded", () => {
+    const container = mountStudios({
+      user: UNONBOARDED_USER,
+      studioRegistration: {
+        mode: "SELF_SERVE",
+        maxOwnedStudiosPerUser: 3,
+        ownedStudioCount: 0,
+        canCreateStudio: true,
+      },
+    });
+
+    expect(getByTestId(container, "studio-registration-status").textContent).toBe(
+      "Complete account setup before creating a studio.",
+    );
+    expect(queryByTestId(container, "create-studio-toggle")).toBeNull();
+    expect(queryByTestId(container, "create-studio-form")).toBeNull();
+  });
+
+  it("renders ADMIN_ONLY restriction guidance without Create studio toggle for regular users", () => {
+    const container = mountStudios({
+      user: REGULAR_USER,
+      studioRegistration: {
+        mode: "ADMIN_ONLY",
+        maxOwnedStudiosPerUser: 3,
+        ownedStudioCount: 0,
+        canCreateStudio: false,
+      },
+      studios: [],
+    });
+
+    expect(getByTestId(container, "studio-registration-status").textContent).toContain(
+      "restricted to Instance Admins",
+    );
+    expect(queryByTestId(container, "create-studio-toggle")).toBeNull();
+    expect(queryByTestId(container, "create-studio-form")).toBeNull();
+    expect(getByTestId(container, "studios-empty").textContent).toContain(
+      "do not own any studios yet",
+    );
+  });
+
+  it("renders SELF_SERVE quota-reached guidance and lists owned studios safely", () => {
+    const container = mountStudios({
+      user: REGULAR_USER,
+      studioRegistration: {
+        mode: "SELF_SERVE",
+        maxOwnedStudiosPerUser: 3,
+        ownedStudioCount: 3,
+        canCreateStudio: false,
+      },
+      studios: [SAMPLE_STUDIO],
+    });
+
+    expect(getByTestId(container, "studio-registration-status").textContent).toContain(
+      "3 of 3 studios",
+    );
+    expect(queryByTestId(container, "create-studio-toggle")).toBeNull();
+    expect(queryByTestId(container, "studios-empty")).toBeNull();
+
+    const items = getAllByTestId(container, "studio-list-item");
+    expect(items).toHaveLength(1);
+    expect(getByTestId(container, "studio-display-name").textContent).toBe("Emerald Troupe");
+    expect(getByTestId(container, "studio-alias").textContent).toBe("emerald-troupe");
+    const desc = getByTestId(container, "studio-description");
+    expect(desc.className).toContain("whitespace-pre-line");
+    expect(desc.textContent).toBe("Pacific Northwest parlour larps.\n<b>Not HTML</b>");
+    expect(desc.querySelector("b")).toBeNull();
+  });
+
+  it("renders loading and error states with Retry button", () => {
+    const onRetryStudios = vi.fn();
+    const loadingContainer = mountStudios({ studiosLoading: true });
+    expect(getByTestId(loadingContainer, "studios-loading").textContent).toContain(
+      "Loading your studios",
+    );
+
+    const errorContainer = mountStudios({
+      studiosError: "Studios service unavailable.",
+      onRetryStudios,
+    });
+    expect(getByTestId(errorContainer, "studios-error").textContent).toBe(
+      "Studios service unavailable.",
+    );
+    fireEvent.click(getByTestId(errorContainer, "retry-studios-button"));
+    expect(onRetryStudios).toHaveBeenCalledTimes(1);
+  });
+
+  it("displays both creation confirmation and soft refresh warning when metadata refresh fails, and clears both on toggle", async () => {
+    const container = mountStudios({
+      user: REGULAR_USER,
+      studioRegistration: {
+        mode: "SELF_SERVE",
+        maxOwnedStudiosPerUser: 3,
+        ownedStudioCount: 1,
+        canCreateStudio: true,
+      },
+      onCreateStudio: async () => ({
+        ok: true,
+        studio: SAMPLE_STUDIO,
+        errorDetail: null,
+        refreshWarning:
+          "Studio quota and session metadata could not be refreshed automatically. Refresh the page if your studio limit looks out of date.",
+      }),
+    });
+
+    expect(getByTestId(container, "studio-registration-status").textContent).toContain(
+      "1 of 3 studios used",
+    );
+
+    fireEvent.click(getByTestId(container, "create-studio-toggle"));
+    flush();
+    fireEvent.input(getByTestId(container, "studio-display-name-input"), {
+      target: { value: "Emerald Troupe" },
+    });
+    flush();
+    fireEvent.submit(getByTestId(container, "create-studio-form"));
+
+    await waitFor(() => {
+      expect(queryByTestId(container, "create-studio-form")).toBeNull();
+    });
+
+    expect(getByTestId(container, "create-studio-success").textContent).toBe(
+      'Created studio "Emerald Troupe" (emerald-troupe).',
+    );
+    expect(getByTestId(container, "studio-refresh-warning").textContent).toContain(
+      "Studio quota and session metadata could not be refreshed automatically.",
+    );
+
+    fireEvent.click(getByTestId(container, "create-studio-toggle"));
+    flush();
+    expect(queryByTestId(container, "create-studio-success")).toBeNull();
+    expect(queryByTestId(container, "studio-refresh-warning")).toBeNull();
+  });
+
+  it("shows Instance Admin status and closes form on Cancel", () => {
+    const container = mountStudios({
+      user: INSTANCE_ADMIN_USER,
+      studioRegistration: {
+        mode: "ADMIN_ONLY",
+        maxOwnedStudiosPerUser: 3,
+        ownedStudioCount: 4,
+        canCreateStudio: true,
+      },
+    });
+
+    expect(getByTestId(container, "studio-registration-status").textContent).toContain(
+      "Instance Admin access",
+    );
+
+    fireEvent.click(getByTestId(container, "create-studio-toggle"));
+    flush();
+    expect(getByTestId(container, "create-studio-form")).not.toBeNull();
+    expect(getByTestId(container, "studio-owner-email-input")).not.toBeNull();
+
+    fireEvent.click(getByTestId(container, "cancel-create-studio-button"));
+    flush();
+    expect(queryByTestId(container, "create-studio-form")).toBeNull();
+  });
+});

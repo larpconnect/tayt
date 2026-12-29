@@ -5,11 +5,19 @@ import org.jspecify.annotations.Nullable;
 import org.larpconnect.tayt.api.auth.AuthSessionService;
 import org.larpconnect.tayt.api.auth.SessionLookupResult;
 import org.larpconnect.tayt.api.auth.TaytAuthenticatedPrincipal;
+import org.larpconnect.tayt.api.studio.CreateStudioCommand;
+import org.larpconnect.tayt.api.studio.CreateStudioResult;
+import org.larpconnect.tayt.api.studio.GetStudioResult;
+import org.larpconnect.tayt.api.studio.ListStudiosResponse;
+import org.larpconnect.tayt.api.studio.ListStudiosResult;
+import org.larpconnect.tayt.api.studio.StudioPageRequest;
+import org.larpconnect.tayt.api.studio.StudioResourceTarget;
+import org.larpconnect.tayt.api.studio.StudioService;
 import org.larpconnect.tayt.common.id.EntityId;
 
 /**
- * Shared fail-closed test stubs for {@link AuthSessionService}, {@link ProfileService}, and
- * presets.
+ * Shared fail-closed test stubs for {@link AuthSessionService}, {@link ProfileService}, {@link
+ * PronounPresetService}, and {@link StudioService}.
  */
 public final class TestProfileStubs {
   private static final String UNAUTHORIZED_DETAIL = "Authentication required.";
@@ -29,6 +37,11 @@ public final class TestProfileStubs {
   /** Returns a {@link PronounPresetService} stub returning empty/not-found outcomes. */
   public static PronounPresetService emptyPronounPresetService() {
     return new EmptyPronounPresetService();
+  }
+
+  /** Returns a {@link StudioService} stub returning empty/not-found/forbidden outcomes. */
+  public static StudioService emptyStudioService() {
+    return new EmptyStudioService();
   }
 
   private static final class UnauthenticatedAuthSessionService implements AuthSessionService {
@@ -71,6 +84,26 @@ public final class TestProfileStubs {
     public GetPronounPresetResult fetchPronounPreset(
         TaytAuthenticatedPrincipal principal, EntityId pronounPresetId) {
       return new GetPronounPresetResult.NotFound("Preset not found.");
+    }
+  }
+
+  private static final class EmptyStudioService implements StudioService {
+    @Override
+    public CreateStudioResult createStudio(
+        TaytAuthenticatedPrincipal principal, CreateStudioCommand command) {
+      return new CreateStudioResult.Forbidden("Studio creation disabled.");
+    }
+
+    @Override
+    public ListStudiosResult listStudios(
+        TaytAuthenticatedPrincipal principal, StudioPageRequest pageRequest) {
+      return new ListStudiosResult.Success(new ListStudiosResponse(ImmutableList.of(), ""));
+    }
+
+    @Override
+    public GetStudioResult fetchStudio(
+        TaytAuthenticatedPrincipal principal, StudioResourceTarget target) {
+      return new GetStudioResult.NotFound("Studio not found.");
     }
   }
 }

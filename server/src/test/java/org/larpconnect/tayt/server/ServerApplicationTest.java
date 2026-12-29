@@ -1,5 +1,6 @@
 package org.larpconnect.tayt.server;
 
+import static com.google.common.base.Preconditions.checkState;
 import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.reset;
@@ -120,9 +121,9 @@ final class ServerApplicationTest {
 
   @DynamicPropertySource
   static void registerDrainFileProperty(DynamicPropertyRegistry registry) {
-    if (!Files.isDirectory(tempDir) || tempDir.toString().contains(UNINITIALIZED_SENTINEL)) {
-      throw new IllegalStateException("JUnit @TempDir was not initialized before Spring context");
-    }
+    checkState(
+        Files.isDirectory(tempDir) && !tempDir.toString().contains(UNINITIALIZED_SENTINEL),
+        "JUnit @TempDir was not initialized before Spring context");
     registry.add("tayt.health.drain-file", () -> drainFile().toString());
   }
 
@@ -170,7 +171,11 @@ final class ServerApplicationTest {
             Map.entry("tayt.auth.login.max-concurrency", "3"),
             Map.entry("tayt.auth.admin.max-concurrency", "4"),
             Map.entry("tayt.auth.cleanup.interval", "PT5M"),
-            Map.entry("tayt.auth.cleanup.initial-delay", "PT1M"));
+            Map.entry("tayt.auth.cleanup.initial-delay", "PT1M"),
+            Map.entry("tayt.studios.registration.mode", "ADMIN_ONLY"),
+            Map.entry("tayt.studios.registration.max-owned-studios-per-user", "3"),
+            Map.entry("tayt.studios.max-concurrency", "3"),
+            Map.entry("tayt.studios.create.max-concurrency", "2"));
     expected.forEach((key, value) -> assertThat(environment.getProperty(key)).isEqualTo(value));
   }
 

@@ -20,6 +20,7 @@ import org.larpconnect.tayt.api.ApiModuleConfiguration;
 import org.larpconnect.tayt.api.TestApiSecurityConfiguration;
 import org.larpconnect.tayt.api.auth.AuthSessionService;
 import org.larpconnect.tayt.api.auth.TaytAuthenticatedPrincipal;
+import org.larpconnect.tayt.api.studio.StudioService;
 import org.larpconnect.tayt.common.id.EntityId;
 import org.larpconnect.tayt.common.id.PublicUserId;
 import org.larpconnect.tayt.test.openapi.OpenApiContractValidator;
@@ -360,6 +361,11 @@ final class ProfileWebMvcTest {
     @Bean
     PronounPresetService pronounPresetService() {
       return TestProfileStubs.emptyPronounPresetService();
+    }
+
+    @Bean
+    StudioService studioService() {
+      return TestProfileStubs.emptyStudioService();
     }
   }
 

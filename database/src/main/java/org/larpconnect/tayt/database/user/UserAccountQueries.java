@@ -22,13 +22,20 @@ final class UserAccountQueries {
           u.public_id,
           p.display_name,
           e.email,
-          (c.completed_at IS NOT NULL) AS onboarding_completed
+          (c.completed_at IS NOT NULL) AS onboarding_completed,
+          (ia.user_id IS NOT NULL) AS instance_admin,
+          (
+              SELECT COUNT(*)
+              FROM tayt_user.studio_admins sa
+              WHERE sa.user_id = u.id
+          ) AS owned_studio_count
       FROM tayt_user.users u
       JOIN tayt_user.user_profiles p ON p.user_id = u.id
       JOIN tayt_user.user_primary_emails pe ON pe.user_id = u.id
       JOIN tayt_user.user_emails e ON e.id = pe.user_email_id AND e.user_id = u.id
       JOIN tayt_user.user_email_verifications v ON v.user_email_id = e.id
       LEFT JOIN tayt_admin.user_onboarding_completions c ON c.user_id = u.id
+      LEFT JOIN tayt_admin.instance_admins ia ON ia.user_id = u.id
       WHERE u.id = :userId
       """;
 
@@ -59,7 +66,15 @@ final class UserAccountQueries {
         requireNonNull(rs.getString("display_name"), "user_profiles.display_name must not be null");
     var email = requireNonNull(rs.getString("email"), "user_emails.email must not be null");
     var onboardingCompleted = rs.getBoolean("onboarding_completed");
+    var instanceAdmin = rs.getBoolean("instance_admin");
+    var ownedStudioCount = rs.getInt("owned_studio_count");
     return new UserAccountSnapshot(
-        new UserId(id), new PublicUserId(publicId), displayName, email, onboardingCompleted);
+        new UserId(id),
+        new PublicUserId(publicId),
+        displayName,
+        email,
+        onboardingCompleted,
+        instanceAdmin,
+        ownedStudioCount);
   }
 }

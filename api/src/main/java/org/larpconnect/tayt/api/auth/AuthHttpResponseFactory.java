@@ -22,8 +22,13 @@ final class AuthHttpResponseFactory {
 
   ResponseEntity<AuthSessionResponse> sessionResponse(SessionLookupResult result) {
     return switch (result) {
-      case SessionLookupResult.Authenticated(var googleLoginEnabled, var user) ->
-          okSession(new AuthSessionResponse.Authenticated(googleLoginEnabled, user), false);
+      case SessionLookupResult.Authenticated(
+              var googleLoginEnabled,
+              var user,
+              var studioRegistration) ->
+          okSession(
+              new AuthSessionResponse.Authenticated(googleLoginEnabled, user, studioRegistration),
+              false);
       case SessionLookupResult.Unauthenticated(var googleLoginEnabled, var clearCookie) ->
           okSession(new AuthSessionResponse.Unauthenticated(googleLoginEnabled), clearCookie);
     };

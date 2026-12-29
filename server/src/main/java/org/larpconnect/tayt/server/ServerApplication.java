@@ -7,10 +7,14 @@ import org.larpconnect.tayt.api.auth.AuthHttpSettings;
 import org.larpconnect.tayt.api.auth.AuthSessionService;
 import org.larpconnect.tayt.api.profile.ProfileService;
 import org.larpconnect.tayt.api.profile.PronounPresetService;
+import org.larpconnect.tayt.api.studio.StudioService;
 import org.larpconnect.tayt.common.crypto.OpaqueTokenGenerator;
+import org.larpconnect.tayt.common.id.UuidGenerator;
 import org.larpconnect.tayt.database.DatabaseModuleConfiguration;
 import org.larpconnect.tayt.database.auth.AdminAuthRepository;
 import org.larpconnect.tayt.database.pool.DatabaseConnectionSettings;
+import org.larpconnect.tayt.database.studio.InstanceAdminRepository;
+import org.larpconnect.tayt.database.studio.StudioRepository;
 import org.larpconnect.tayt.database.user.PronounPresetRepository;
 import org.larpconnect.tayt.database.user.UserAccountRepository;
 import org.larpconnect.tayt.server.auth.AdminAuthBulkhead;
@@ -20,12 +24,19 @@ import org.larpconnect.tayt.server.auth.GoogleOidcClient;
 import org.larpconnect.tayt.server.auth.GoogleOidcSettings;
 import org.larpconnect.tayt.server.auth.OidcDiscoveryClient;
 import org.larpconnect.tayt.server.auth.OidcIdTokenVerifier;
+import org.larpconnect.tayt.server.config.AdminBootstrapSettings;
+import org.larpconnect.tayt.server.config.StudioRegistrationSettings;
 import org.larpconnect.tayt.server.health.DrainFileHealthIndicator;
 import org.larpconnect.tayt.server.profile.DefaultProfileService;
 import org.larpconnect.tayt.server.profile.DefaultPronounPresetService;
 import org.larpconnect.tayt.server.security.TaytSecurityConfiguration;
+import org.larpconnect.tayt.server.studio.DefaultStudioService;
+import org.larpconnect.tayt.server.studio.InstanceAdminBootstrapService;
+import org.larpconnect.tayt.server.studio.StudioCreateBulkhead;
+import org.larpconnect.tayt.server.studio.StudioReadBulkhead;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -39,7 +50,12 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 @SpringBootApplication(proxyBeanMethods = false)
 @EnableResilientMethods(proxyTargetClass = false)
 @EnableScheduling
-@EnableConfigurationProperties({HealthProperties.class, GoogleOidcProperties.class})
+@EnableConfigurationProperties({
+  HealthProperties.class,
+  GoogleOidcProperties.class,
+  AdminProperties.class,
+  StudioProperties.class
+})
 @Import({
   ApiModuleConfiguration.class,
   DatabaseModuleConfiguration.class,
@@ -104,10 +120,33 @@ public final class ServerApplication {
   }
 
   /**
+   * Projects bound {@code tayt.admin.*} properties into immutable {@link AdminBootstrapSettings}.
+   *
+   * @param properties bound {@code tayt.admin.*} properties
+   * @return immutable validated {@link AdminBootstrapSettings}
+   */
+  @Bean
+  public AdminBootstrapSettings adminBootstrapSettings(AdminProperties properties) {
+    return properties.toAdminBootstrapSettings();
+  }
+
+  /**
+   * Projects bound {@code tayt.studios.*} properties into immutable {@link
+   * StudioRegistrationSettings}.
+   *
+   * @param properties bound {@code tayt.studios.*} properties
+   * @return immutable validated {@link StudioRegistrationSettings}
+   */
+  @Bean
+  public StudioRegistrationSettings studioRegistrationSettings(StudioProperties properties) {
+    return properties.toStudioRegistrationSettings();
+  }
+
+  /**
    * Projects bound {@code tayt.auth.google.*} properties into immutable {@link GoogleOidcSettings}.
    *
    * @param properties bound {@code tayt.auth.google.*} properties
-   * @return immutable {@link GoogleOidcSettings}
+   * @return immutable validated {@link GoogleOidcSettings}
    */
   @Bean
   public GoogleOidcSettings googleOidcSettings(GoogleOidcProperties properties) {
@@ -175,9 +214,10 @@ public final class ServerApplication {
 
   /**
    * Registers the {@link AuthSessionService} projecting {@code @AuthenticationPrincipal} snapshots
-   * for {@code GET /api/auth/session}.
+   * and Studio registration policy metadata for {@code GET /api/auth/session}.
    *
    * @param settings immutable Google OIDC settings
+   * @param studioRegistrationSettings validated Studio registration settings
    * @param authHttpSettings immutable HTTP authentication settings from {@code :api}
    * @param userAccountRepository {@code tayt_user} RLS account repository
    * @return configured {@link AuthSessionService}
@@ -185,10 +225,12 @@ public final class ServerApplication {
   @Bean
   public AuthSessionService authSessionService(
       GoogleOidcSettings settings,
+      StudioRegistrationSettings studioRegistrationSettings,
       AuthHttpSettings authHttpSettings,
       UserAccountRepository userAccountRepository) {
     logAuthHttpConfigurationWarnings(authHttpSettings);
-    return DefaultAuthSessionService.create(settings, userAccountRepository);
+    return DefaultAuthSessionService.create(
+        settings, studioRegistrationSettings, userAccountRepository);
   }
 
   /**
@@ -201,6 +243,36 @@ public final class ServerApplication {
   @Bean
   public AdminAuthBulkhead adminAuthBulkhead(AdminAuthRepository adminAuthRepository) {
     return AdminAuthBulkhead.create(adminAuthRepository);
+  }
+
+  /**
+   * Registers the {@link InstanceAdminBootstrapService} reconciling {@code
+   * tayt.admin.bootstrap-emails} at server startup.
+   *
+   * @param adminBootstrapSettings validated bootstrap email settings
+   * @param instanceAdminRepository {@code tayt_admin.instance_admins} repository
+   * @param clock UTC clock
+   * @return configured {@link InstanceAdminBootstrapService}
+   */
+  @Bean
+  public InstanceAdminBootstrapService instanceAdminBootstrapService(
+      AdminBootstrapSettings adminBootstrapSettings,
+      InstanceAdminRepository instanceAdminRepository,
+      Clock clock) {
+    return InstanceAdminBootstrapService.create(
+        adminBootstrapSettings, instanceAdminRepository, clock);
+  }
+
+  /**
+   * Registers the startup {@link ApplicationRunner} triggering idempotent bootstrap reconciliation.
+   *
+   * @param instanceAdminBootstrapService Instance Admin bootstrap reconciler
+   * @return configured {@link ApplicationRunner}
+   */
+  @Bean
+  public ApplicationRunner instanceAdminBootstrapRunner(
+      InstanceAdminBootstrapService instanceAdminBootstrapService) {
+    return ignoredArgs -> instanceAdminBootstrapService.reconcileAtStartup();
   }
 
   /**
@@ -231,6 +303,56 @@ public final class ServerApplication {
   public PronounPresetService pronounPresetService(
       PronounPresetRepository pronounPresetRepository) {
     return DefaultPronounPresetService.create(pronounPresetRepository);
+  }
+
+  /**
+   * Registers the shared {@link StudioReadBulkhead} bounding {@code GET /api/v1/studios} and {@code
+   * GET /api/v1/studios/{studio}} reads behind one class-level {@code @ConcurrencyLimit} permit
+   * pool on {@code tayt_user}.
+   *
+   * @param studioRepository dual-pool Studio repository
+   * @return configured {@link StudioReadBulkhead}
+   */
+  @Bean
+  public StudioReadBulkhead studioReadBulkhead(StudioRepository studioRepository) {
+    return StudioReadBulkhead.create(studioRepository);
+  }
+
+  /**
+   * Registers the {@link StudioCreateBulkhead} bounding {@code POST /api/v1/studios} writes
+   * strictly below {@link AdminAuthBulkhead} so bursty Studio creation cannot starve session
+   * lookups, OIDC logins/callbacks, or logout revocations.
+   *
+   * @param adminAuthBulkhead shared {@code tayt_admin} bulkhead
+   * @param studioRepository dual-pool Studio repository
+   * @return configured {@link StudioCreateBulkhead}
+   */
+  @Bean
+  public StudioCreateBulkhead studioCreateBulkhead(
+      AdminAuthBulkhead adminAuthBulkhead, StudioRepository studioRepository) {
+    return StudioCreateBulkhead.create(adminAuthBulkhead, studioRepository);
+  }
+
+  /**
+   * Registers the {@link StudioService} bridging {@code :api} Studio endpoints with class-level
+   * {@link StudioCreateBulkhead} and {@link StudioReadBulkhead} protection.
+   *
+   * @param studioCreateBulkhead creation sub-bulkhead guarding {@code POST /api/v1/studios}
+   * @param studioReadBulkhead shared read bulkhead guarding {@code GET /api/v1/studios*}
+   * @param studioRegistrationSettings validated Studio registration settings
+   * @param uuidGenerator RFC 9562 UUIDv7/UUIDv4 generator
+   * @param clock UTC clock
+   * @return configured {@link StudioService}
+   */
+  @Bean
+  public StudioService studioService(
+      StudioCreateBulkhead studioCreateBulkhead,
+      StudioReadBulkhead studioReadBulkhead,
+      StudioRegistrationSettings studioRegistrationSettings,
+      UuidGenerator uuidGenerator,
+      Clock clock) {
+    return DefaultStudioService.create(
+        studioCreateBulkhead, studioReadBulkhead, studioRegistrationSettings, uuidGenerator, clock);
   }
 
   /**

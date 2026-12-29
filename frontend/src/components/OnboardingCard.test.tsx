@@ -19,6 +19,7 @@ const SAMPLE_USER = {
   displayName: "Alice Vane",
   primaryEmail: "alice@example.org",
   onboardingCompleted: false,
+  instanceAdmin: false,
 };
 
 const SAMPLE_PRESETS = [

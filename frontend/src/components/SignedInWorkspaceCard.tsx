@@ -1,6 +1,8 @@
 import { createSignal, Show } from "solid-js";
-import type { AuthenticatedUser } from "../api/authClient.ts";
+import type { AuthenticatedUser, StudioRegistrationPolicy } from "../api/authClient.ts";
 import type { Profile, ProfileUpdateRequest, PronounPreset } from "../api/profileClient.ts";
+import type { CreateStudioRequest, Studio } from "../api/studioClient.ts";
+import type { CreateStudioActionOutcome } from "../state/studioSessionActions.ts";
 import {
   buildProfileUpdateRequest,
   PROFILE_UPDATE_MASK,
@@ -8,14 +10,19 @@ import {
   ProfileFormFields,
   validateProfileDisplayName,
 } from "./ProfileFormFields.tsx";
+import { StudiosSection } from "./StudiosSection.tsx";
 
 export interface SignedInWorkspaceCardProps {
   readonly user: AuthenticatedUser;
+  readonly studioRegistration: StudioRegistrationPolicy;
   readonly profile: Profile | null;
   readonly profileLoading: boolean;
   readonly profileError: string | null;
   readonly pronounPresets: readonly PronounPreset[];
   readonly presetsLoading: boolean;
+  readonly studios: readonly Studio[];
+  readonly studiosLoading: boolean;
+  readonly studiosError: string | null;
   readonly loggingOut: boolean;
   readonly logoutError: string | null;
   readonly onLogout: () => void;
@@ -25,6 +32,8 @@ export interface SignedInWorkspaceCardProps {
     payload: ProfileUpdateRequest,
     updateMask: string,
   ) => Promise<ProfileActionOutcome>;
+  readonly onRetryStudios: () => void;
+  readonly onCreateStudio: (payload: CreateStudioRequest) => Promise<CreateStudioActionOutcome>;
 }
 
 export function extractInitials(displayName: string): string {
@@ -125,9 +134,19 @@ export function SignedInWorkspaceCard(props: SignedInWorkspaceCardProps) {
     >
       <div class="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <span class="inline-flex items-center rounded-full border border-emerald-400/40 bg-emerald-500/15 px-3 py-1 text-xs font-semibold tracking-wide text-emerald-200">
-            Authenticated workspace
-          </span>
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="inline-flex items-center rounded-full border border-emerald-400/40 bg-emerald-500/15 px-3 py-1 text-xs font-semibold tracking-wide text-emerald-200">
+              Authenticated workspace
+            </span>
+            <Show when={props.user.instanceAdmin}>
+              <span
+                data-testid="instance-admin-badge"
+                class="inline-flex items-center rounded-full border border-amber-400/50 bg-amber-500/15 px-3 py-1 text-xs font-semibold tracking-wide text-amber-200"
+              >
+                Instance Admin
+              </span>
+            </Show>
+          </div>
           <h2 id="signed-in-heading" class="mt-3 text-2xl font-bold tracking-tight text-white">
             Your Skein workspace
           </h2>
@@ -311,6 +330,17 @@ export function SignedInWorkspaceCard(props: SignedInWorkspaceCardProps) {
           </Show>
         </Show>
       </div>
+
+      <StudiosSection
+        user={props.user}
+        studioRegistration={props.studioRegistration}
+        studios={props.studios}
+        studiosLoading={props.studiosLoading}
+        studiosError={props.studiosError}
+        loggingOut={props.loggingOut}
+        onRetryStudios={props.onRetryStudios}
+        onCreateStudio={props.onCreateStudio}
+      />
 
       <div
         data-testid="workspace-overview"

@@ -1,5 +1,8 @@
 package org.larpconnect.tayt.integration.cucumber;
 
+import static com.google.common.base.Preconditions.checkArgument;
+import static com.google.common.base.Preconditions.checkState;
+
 import com.google.common.base.Splitter;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
@@ -32,7 +35,11 @@ final class ComposeAuthDatabaseInspector {
           "tayt_admin.user_sessions",
           "tayt_admin.user_session_factors",
           "tayt_admin.user_onboarding_completions",
-          "tayt_admin.pronoun_presets");
+          "tayt_admin.pronoun_presets",
+          "tayt_admin.instance_admins",
+          "tayt_user.studios",
+          "tayt_user.studio_descriptions",
+          "tayt_user.studio_admins");
   private static final ImmutableList<String> ADMIN_TABLES =
       ImmutableList.of(
           "tayt_admin.oauth_providers",
@@ -58,7 +65,8 @@ final class ComposeAuthDatabaseInspector {
   static void resetAuthTables(ServingStackFixture fixture) {
     queryAsAdmin(
         fixture,
-        "DELETE FROM tayt_admin.user_onboarding_completions; "
+        "DELETE FROM tayt_user.studios; "
+            + "DELETE FROM tayt_admin.user_onboarding_completions; "
             + "DELETE FROM tayt_user.user_profile_pronouns; "
             + "DELETE FROM tayt_user.user_profile_backgrounds; "
             + "DELETE FROM tayt_user.users; "
@@ -68,27 +76,21 @@ final class ComposeAuthDatabaseInspector {
   static void setMismatchedGoogleProviderIssuerUri(ServingStackFixture fixture) {
     queryAsAdmin(fixture, SET_MISMATCHED_GOOGLE_ISSUER_SQL);
     var actual = readGoogleProviderIssuerUri(fixture);
-    if (!MISMATCHED_ISSUER_URI.equals(actual)) {
-      throw new IllegalStateException(
-          "Expected updated google issuer_uri '"
-              + MISMATCHED_ISSUER_URI
-              + "' but got '"
-              + actual
-              + "'");
-    }
+    checkState(
+        MISMATCHED_ISSUER_URI.equals(actual),
+        "Expected updated google issuer_uri '%s' but got '%s'",
+        MISMATCHED_ISSUER_URI,
+        actual);
   }
 
   static void restoreGoogleProviderIssuerUri(ServingStackFixture fixture) {
     queryAsAdmin(fixture, RESTORE_GOOGLE_ISSUER_SQL);
     var actual = readGoogleProviderIssuerUri(fixture);
-    if (!ComposeOidcStubSupport.OIDC_STUB_ISSUER_URI.equals(actual)) {
-      throw new IllegalStateException(
-          "Expected restored google issuer_uri '"
-              + ComposeOidcStubSupport.OIDC_STUB_ISSUER_URI
-              + "' but got '"
-              + actual
-              + "'");
-    }
+    checkState(
+        ComposeOidcStubSupport.OIDC_STUB_ISSUER_URI.equals(actual),
+        "Expected restored google issuer_uri '%s' but got '%s'",
+        ComposeOidcStubSupport.OIDC_STUB_ISSUER_URI,
+        actual);
   }
 
   static String readGoogleProviderIssuerUri(ServingStackFixture fixture) {
@@ -97,9 +99,10 @@ final class ComposeAuthDatabaseInspector {
 
   static PersistedUserSnapshot inspectPersistedUserByEmail(
       ServingStackFixture fixture, String normalizedEmail) {
-    if (!SAFE_EMAIL_PATTERN.matcher(normalizedEmail).matches()) {
-      throw new IllegalArgumentException("Unexpected normalized email: " + normalizedEmail);
-    }
+    checkArgument(
+        SAFE_EMAIL_PATTERN.matcher(normalizedEmail).matches(),
+        "Unexpected normalized email: %s",
+        normalizedEmail);
     var raw = queryAsAdmin(fixture, buildPersistedUserQuery(normalizedEmail));
     return parsePersistedUserSnapshot(raw, normalizedEmail);
   }
@@ -129,16 +132,12 @@ final class ComposeAuthDatabaseInspector {
   private static PersistedUserSnapshot parsePersistedUserSnapshot(
       String raw, String normalizedEmail) {
     var fields = Splitter.on('|').splitToList(raw);
-    if (fields.size() != USER_JOIN_FIELD_COUNT) {
-      throw new IllegalStateException(
-          "Expected "
-              + USER_JOIN_FIELD_COUNT
-              + " joined 3NF-5NF user fields for "
-              + normalizedEmail
-              + " but got '"
-              + raw
-              + "'");
-    }
+    checkState(
+        fields.size() == USER_JOIN_FIELD_COUNT,
+        "Expected %s joined 3NF-5NF user fields for %s but got '%s'",
+        USER_JOIN_FIELD_COUNT,
+        normalizedEmail,
+        raw);
     return new PersistedUserSnapshot(
         UUID.fromString(fields.get(0)),
         UUID.fromString(fields.get(1)),
@@ -181,9 +180,8 @@ final class ComposeAuthDatabaseInspector {
   }
 
   static int countTableRowsAsAdmin(ServingStackFixture fixture, String qualifiedTable) {
-    if (!ALLOWED_COUNT_TABLES.contains(qualifiedTable)) {
-      throw new IllegalArgumentException("Disallowed table name: " + qualifiedTable);
-    }
+    checkArgument(
+        ALLOWED_COUNT_TABLES.contains(qualifiedTable), "Disallowed table name: %s", qualifiedTable);
     return Integer.parseInt(queryAsAdmin(fixture, "SELECT count(*) FROM " + qualifiedTable + ";"));
   }
 
@@ -265,10 +263,11 @@ final class ComposeAuthDatabaseInspector {
             ? queryAsUser(fixture, selectSql)
             : queryAsUserWithRlsSubject(fixture, currentUserId, selectSql);
     var fields = Splitter.on('|').splitToList(raw);
-    if (fields.size() != RLS_VIEW_FIELD_COUNT) {
-      throw new IllegalStateException(
-          "Expected " + RLS_VIEW_FIELD_COUNT + " RLS fields but got '" + raw + "'");
-    }
+    checkState(
+        fields.size() == RLS_VIEW_FIELD_COUNT,
+        "Expected %s RLS fields but got '%s'",
+        RLS_VIEW_FIELD_COUNT,
+        raw);
     return new UserlandRlsView(
         Integer.parseInt(fields.get(0)),
         Integer.parseInt(fields.get(1)),
@@ -346,21 +345,27 @@ final class ComposeAuthDatabaseInspector {
             + "\n"
             + "COMMIT;\n";
     var result = runUserPsqlScript(fixture, script);
-    if (result.exitCode() != 0) {
-      throw new IllegalStateException(
-          String.format(
-              "RLS transaction query failed (exit=%d, stdout='%s', stderr='%s')",
-              result.exitCode(), result.stdout(), result.stderr()));
-    }
+    checkState(
+        result.exitCode() == 0,
+        "RLS transaction query failed (exit=%s, stdout='%s', stderr='%s')",
+        result.exitCode(),
+        result.stdout(),
+        result.stderr());
     return result.stdout().trim();
   }
 
   static ComposeDatabaseSupport.CommandOutcome execAsUserWithRlsSubject(
       ServingStackFixture fixture, UUID currentUserId, String statementSql) {
+    return execAsUserWithRawRlsSubject(fixture, currentUserId.toString(), statementSql);
+  }
+
+  static ComposeDatabaseSupport.CommandOutcome execAsUserWithRawRlsSubject(
+      ServingStackFixture fixture, String rawCurrentUserId, String statementSql) {
+    var escapedSubject = rawCurrentUserId.replace("'", "''");
     var script =
         "BEGIN;\n"
             + "SET LOCAL tayt.current_user_id = '"
-            + currentUserId
+            + escapedSubject
             + "';\n"
             + statementSql
             + "\n"

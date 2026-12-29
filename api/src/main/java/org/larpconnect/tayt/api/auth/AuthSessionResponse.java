@@ -40,10 +40,14 @@ public sealed interface AuthSessionResponse
    *
    * @param googleLoginEnabled whether Google OIDC sign-in is enabled
    * @param user authenticated User's public profile and primary email
+   * @param studioRegistration active instance-level Studio registration policy and quota summary
    */
   @Immutable
-  @JsonPropertyOrder({"authenticated", "googleLoginEnabled", "user"})
-  record Authenticated(boolean googleLoginEnabled, AuthenticatedUserResponse user)
+  @JsonPropertyOrder({"authenticated", "googleLoginEnabled", "user", "studioRegistration"})
+  record Authenticated(
+      boolean googleLoginEnabled,
+      AuthenticatedUserResponse user,
+      StudioRegistrationPolicyResponse studioRegistration)
       implements AuthSessionResponse {
     @Override
     @JsonProperty("authenticated")

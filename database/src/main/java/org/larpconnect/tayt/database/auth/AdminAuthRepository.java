@@ -86,12 +86,14 @@ public interface AdminAuthRepository {
 
   /**
    * Resolves an existing OIDC identity strictly by {@code (provider_id, subject)} or provisions a
-   * brand-new 3NF-5NF User across {@code tayt_user.*} and {@code tayt_admin.*} and creates the
-   * hashed browser session plus its {@code tayt_admin.user_session_factors} rows in a single atomic
+   * brand-new 3NF-5NF User across {@code tayt_user.*} and {@code tayt_admin.*}, creates the hashed
+   * browser session plus its {@code tayt_admin.user_session_factors} rows, and (when requested)
+   * atomically grants {@code tayt_admin.instance_admins} if {@code request.email()} matches a
+   * verified row in {@code tayt_user.user_emails} for that User — all inside a single atomic
    * transaction (TX 2), rejecting unseen subjects whose email is already registered without linking
    * accounts.
    *
-   * @param request verified OIDC claims, session metadata, and factor grants
+   * @param request verified OIDC claims, session metadata, factor grants, and bootstrap admin flag
    * @return {@link OidcProvisionOutcome.Provisioned} or {@link
    *     OidcProvisionOutcome.EmailAlreadyRegistered}
    */

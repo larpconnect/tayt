@@ -16,6 +16,7 @@ import org.larpconnect.tayt.api.auth.TaytAuthenticatedPrincipal;
 import org.larpconnect.tayt.api.profile.ProfileService;
 import org.larpconnect.tayt.api.profile.PronounPresetService;
 import org.larpconnect.tayt.api.profile.TestProfileStubs;
+import org.larpconnect.tayt.api.studio.StudioService;
 import org.larpconnect.tayt.test.openapi.OpenApiContractValidator;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -215,6 +216,11 @@ final class ApiTraceIdWebMvcTest {
     @Bean
     PronounPresetService pronounPresetService() {
       return TestProfileStubs.emptyPronounPresetService();
+    }
+
+    @Bean
+    StudioService studioService() {
+      return TestProfileStubs.emptyStudioService();
     }
   }
 

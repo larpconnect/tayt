@@ -41,7 +41,8 @@ final class AuthDtosTest {
   @Test
   void authenticatedUserResponse_validFields_serializesPublicUserIdAsUuidV4String() {
     var user =
-        new AuthenticatedUserResponse(SAMPLE_PUBLIC_ID, "Morgan", "morgan@example.com", true);
+        new AuthenticatedUserResponse(
+            SAMPLE_PUBLIC_ID, "Morgan", "morgan@example.com", true, false);
 
     var json = jsonMapper.writeValueAsString(user);
 
@@ -49,13 +50,14 @@ final class AuthDtosTest {
         .isEqualTo(
             "{\"id\":\"f47ac10b-58cc-4372-a567-0e02b2c3d479\","
                 + "\"displayName\":\"Morgan\",\"primaryEmail\":\"morgan@example.com\","
-                + "\"onboardingCompleted\":true}");
+                + "\"onboardingCompleted\":true,\"instanceAdmin\":false}");
   }
 
   @Test
   void authenticatedUserResponse_invalidFields_throwsIllegalArgumentException() {
     assertThatThrownBy(() ->
-            new AuthenticatedUserResponse(SAMPLE_PUBLIC_ID, "   ", "morgan@example.com", false))
+            new AuthenticatedUserResponse(
+                SAMPLE_PUBLIC_ID, "   ", "morgan@example.com", false, false))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("displayName");
     assertInvalidEmail("");
@@ -69,11 +71,14 @@ final class AuthDtosTest {
     assertInvalidEmail("morgan@example.com.");
     assertInvalidEmail("morgan@example..com");
     assertInvalidEmail("morgan @example.com");
+    assertInvalidEmail("morgan\u00A0@example.com");
+    assertInvalidEmail("morgan\u0085@example.com");
+    assertInvalidEmail("morgan\u202E@example.com");
   }
 
   private static void assertInvalidEmail(String email) {
     assertThatThrownBy(
-            () -> new AuthenticatedUserResponse(SAMPLE_PUBLIC_ID, "Morgan", email, false))
+            () -> new AuthenticatedUserResponse(SAMPLE_PUBLIC_ID, "Morgan", email, false, false))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("primaryEmail");
   }
@@ -82,24 +87,36 @@ final class AuthDtosTest {
   void authenticatedUserResponse_oversizedOrControlChars_throwsIllegalArgumentException() {
     assertThatThrownBy(() ->
             new AuthenticatedUserResponse(
-                SAMPLE_PUBLIC_ID, "a".repeat(201), "morgan@example.com", false))
+                SAMPLE_PUBLIC_ID, "a".repeat(201), "morgan@example.com", false, false))
         .isInstanceOf(IllegalArgumentException.class);
     assertThatThrownBy(() ->
             new AuthenticatedUserResponse(
-                SAMPLE_PUBLIC_ID, "Bad\nName", "morgan@example.com", false))
+                SAMPLE_PUBLIC_ID, "Bad\nName", "morgan@example.com", false, false))
         .isInstanceOf(IllegalArgumentException.class);
     assertThatThrownBy(() ->
             new AuthenticatedUserResponse(
-                SAMPLE_PUBLIC_ID, "Bad\u007FName", "morgan@example.com", false))
+                SAMPLE_PUBLIC_ID, "Bad\u007FName", "morgan@example.com", false, false))
         .isInstanceOf(IllegalArgumentException.class);
     assertThatThrownBy(() ->
             new AuthenticatedUserResponse(
-                SAMPLE_PUBLIC_ID, "Morgan", "a".repeat(244) + "@example.com", false))
+                SAMPLE_PUBLIC_ID, "Morgan", "a".repeat(244) + "@example.com", false, false))
         .isInstanceOf(IllegalArgumentException.class);
     assertThatThrownBy(() ->
             new AuthenticatedUserResponse(
-                SAMPLE_PUBLIC_ID, "Morgan", "a\u0000b@example.com", false))
+                SAMPLE_PUBLIC_ID, "Morgan", "a\u0000b@example.com", false, false))
         .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void studioRegistrationPolicyResponse_invalidBounds_throwsIllegalArgumentException() {
+    assertThatThrownBy(() ->
+            new StudioRegistrationPolicyResponse(StudioRegistrationMode.ADMIN_ONLY, 0, 0, false))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("maxOwnedStudiosPerUser");
+    assertThatThrownBy(() ->
+            new StudioRegistrationPolicyResponse(StudioRegistrationMode.SELF_SERVE, 3, -1, false))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("ownedStudioCount");
   }
 
   @Test
@@ -116,10 +133,13 @@ final class AuthDtosTest {
   }
 
   @Test
-  void authSessionResponse_authenticated_serializesClosedJsonWithPublicUser() {
+  void authSessionResponse_authenticated_serializesClosedJsonWithPublicUserAndStudioPolicy() {
     var user =
-        new AuthenticatedUserResponse(SAMPLE_PUBLIC_ID, "Morgan", "morgan@example.com", false);
-    AuthSessionResponse response = new AuthSessionResponse.Authenticated(true, user);
+        new AuthenticatedUserResponse(
+            SAMPLE_PUBLIC_ID, "Morgan", "morgan@example.com", false, true);
+    var policy =
+        new StudioRegistrationPolicyResponse(StudioRegistrationMode.SELF_SERVE, 3, 1, true);
+    AuthSessionResponse response = new AuthSessionResponse.Authenticated(true, user, policy);
 
     var json = jsonMapper.writeValueAsString(response);
 
@@ -130,7 +150,10 @@ final class AuthDtosTest {
             "{\"authenticated\":true,\"googleLoginEnabled\":true,"
                 + "\"user\":{\"id\":\"f47ac10b-58cc-4372-a567-0e02b2c3d479\","
                 + "\"displayName\":\"Morgan\",\"primaryEmail\":\"morgan@example.com\","
-                + "\"onboardingCompleted\":false}}");
+                + "\"onboardingCompleted\":false,\"instanceAdmin\":true},"
+                + "\"studioRegistration\":{\"mode\":\"SELF_SERVE\","
+                + "\"maxOwnedStudiosPerUser\":3,\"ownedStudioCount\":1,"
+                + "\"canCreateStudio\":true}}");
     contractValidator.assertValidResponse(
         "GET", "/api/auth/session", 200, "application/json", json);
   }

@@ -22,6 +22,16 @@ public interface UuidGenerator {
     return new PublicUserId(nextV4());
   }
 
+  /** Generates a new internal version-7 {@link StudioId}. */
+  default StudioId nextStudioId() {
+    return new StudioId(nextV7());
+  }
+
+  /** Generates a new external version-4 {@link PublicStudioId}. */
+  default PublicStudioId nextPublicStudioId() {
+    return new PublicStudioId(nextV4());
+  }
+
   /** Generates a new generic version-7 {@link EntityId}. */
   default EntityId nextEntityId() {
     return new EntityId(nextV7());

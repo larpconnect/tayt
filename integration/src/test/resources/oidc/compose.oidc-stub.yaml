@@ -9,7 +9,9 @@ services:
         target: /etc/tayt/tayt.yaml
         uid: "10001"
         gid: "10001"
-        mode: 0400
+        # Test-only 0600 mode so UID 10001 can rewrite /etc/tayt/tayt.yaml between Cucumber
+        # scenarios; production deployments mount /etc/tayt/tayt.yaml 0400 read-only.
+        mode: 0600
     secrets:
       - source: google_client_secret
         target: /run/secrets/tayt/tayt.auth.google.client-secret
@@ -42,6 +44,13 @@ configs:
           google:
             client-id: "${OIDC_STUB_CLIENT_ID}"
             issuer-uri: "http://oidc-stub:9000"
+        admin:
+          bootstrap-emails:
+            - "ops@example.org"
+        studios:
+          registration:
+            mode: ADMIN_ONLY
+            max-owned-studios-per-user: 3
 
 secrets:
   google_client_secret:

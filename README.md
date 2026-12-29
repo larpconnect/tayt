@@ -38,7 +38,7 @@ docker compose up --build
 
 When `server` starts, it runs database migrations from `:migration` first, clears the migration credentials from its environment, and then starts `:server`. Once the containers are healthy, open the Skein web App in a browser at `http://localhost:8080` (or the URL configured in `tayt.public-base-url`).
 
-You will see the welcome view while signed out. To enable Google OIDC sign-in or customize `tayt.public-base-url`, mount an external `/etc/tayt/tayt.yaml` file and `/run/secrets/` directory as described under [Configuration](#configuration). When Google OIDC credentials are configured, signing in takes a new User through first-time onboarding (display name, pronouns, and optional background) and then opens the workspace where they can view and edit their Profile or sign out.
+You will see the welcome view while signed out. To enable Google OIDC sign-in, bootstrap Instance Admins (`tayt.admin.bootstrap-emails`), configure Studio registration (`tayt.studios.registration.*`), or customize `tayt.public-base-url`, mount an external `/etc/tayt/tayt.yaml` file and `/run/secrets/tayt/` directory as described under [Configuration](#configuration). When Google OIDC credentials are configured, signing in takes a new User through first-time onboarding (display name, pronouns, and optional background) and then opens the workspace where they can view and edit their Profile, create or view Studios, or sign out.
 
 Stop and remove the local stack when you are done:
 
@@ -77,18 +77,29 @@ Tayt uses a multi-module Gradle build with shared Convention Plugins in `build-l
 
 ### Verifying endpoints and logs
 
-While the local stack is running, you can inspect health, authentication, and Profile endpoints through the Front Door Proxy. Mutating requests (`POST /api/auth/logout`, `PATCH /api/v1/users/{user}/profile`, and `POST /api/v1/users/{user}:completeOnboarding`) require the `XSRF-TOKEN` cookie from `GET /api/auth/session` echoed in the `X-XSRF-TOKEN` header alongside a same-origin `Origin` header.
+While the local stack is running, you can inspect health, authentication, Profile, and Studio endpoints through the Front Door Proxy. `GET /api/v1/studios` lists Studios (with optional `mine=true`, `pageSize`, and `pageToken` query parameters), and `GET /api/v1/studios/{studio}` accepts either a Studio's UUIDv4 `public_id` or its `[a-z]` non-UUID kebab-case Alias. Mutating requests (`POST /api/auth/logout`, `PATCH /api/v1/users/{user}/profile`, `POST /api/v1/users/{user}:completeOnboarding`, and `POST /api/v1/studios`) require the `XSRF-TOKEN` cookie from `GET /api/auth/session` echoed in the `X-XSRF-TOKEN` header alongside a same-origin `Origin` header.
 
 ```shell
 # Public endpoints
 curl -i http://localhost:8080/healthz
 curl -i http://localhost:8080/api/auth/session
 
-# Authenticated Profile and pronoun preset reads (requires a tayt_session cookie)
+# Authenticated Profile, pronoun preset, and Studio reads (requires a tayt_session cookie)
 curl -i -b "tayt_session=<session-token>" http://localhost:8080/api/v1/users/me/profile
 curl -i -b "tayt_session=<session-token>" http://localhost:8080/api/v1/pronounPresets
+curl -i -b "tayt_session=<session-token>" "http://localhost:8080/api/v1/studios?mine=true"
+curl -i -b "tayt_session=<session-token>" http://localhost:8080/api/v1/studios/<public-id-or-alias>
 
-# Authenticated mutation with SPA CSRF and Origin headers
+# Authenticated Studio creation with SPA CSRF and Origin headers
+curl -i -X POST \
+  -H "Content-Type: application/json" \
+  -H "Origin: http://localhost:8080" \
+  -H "X-XSRF-TOKEN: <xsrf-token>" \
+  -b "tayt_session=<session-token>; XSRF-TOKEN=<xsrf-token>" \
+  -d '{"displayName":"Emerald Troupe","alias":"emerald-troupe"}' \
+  http://localhost:8080/api/v1/studios
+
+# Authenticated logout with SPA CSRF and Origin headers
 curl -i -X POST \
   -H "Origin: http://localhost:8080" \
   -H "X-XSRF-TOKEN: <xsrf-token>" \
@@ -147,6 +158,7 @@ In its current pre-alpha state, Tayt includes:
 - A Docker Compose local serving stack (`haproxy`, `frontend`, `server`, and `database`) with split routing and automatic database migrations.
 - Optional Google OIDC sign-in with database-backed sessions and SPA CSRF protection.
 - First-time User onboarding, curated pronoun presets, and Profile editing through the Skein web App and `/api/v1/*`.
+- YAML-bootstrapped Instance Admins and configurable Studio onboarding (`ADMIN_ONLY` or `SELF_SERVE`) through the Skein web App and `/api/v1/studios`.
 - Structured ECS JSON server logging paired with `X-Trace-Id` Correlation ID response headers.
 
 Planned capabilities for 1.0 include public Event discovery, structured Intake Forms, Registration and waitlist management, volunteer Shift coordination, Packet delivery, and an offline-capable web App for Schedules and Venue maps. See [DESIGN.md](DESIGN.md) for the full vision and roadmap.
@@ -176,6 +188,18 @@ When `TAYT_CONFIG_FILE` or `TAYT_SECRETS_DIR` is explicitly set, `:server` fails
 | `TAYT_CONFIG_FILE` | No | `/etc/tayt/tayt.yaml` | External YAML configuration file path imported by `:server` (fails closed when explicitly set to a missing path). |
 | `TAYT_SECRETS_DIR` | No | `/run/secrets/tayt` | Spring Boot `configtree` secret directory imported by `:server` (fails closed when explicitly set to a missing path). |
 
+Instance Admin bootstrapping and Studio registration are configured through YAML (or relaxed-binding `TAYT_*` environment variables):
+
+| Property | Default | Purpose |
+| --- | --- | --- |
+| `tayt.admin.bootstrap-emails` | `[]` | Verified User email addresses granted Instance Admin privileges at startup and Google OIDC sign-in. |
+| `tayt.studios.registration.mode` | `ADMIN_ONLY` | Studio creation policy: `ADMIN_ONLY` (Instance Admins only) or `SELF_SERVE` (onboarded Users within quota). |
+| `tayt.studios.registration.max-owned-studios-per-user` | `3` | Maximum Studios a non-Instance Admin User may own when mode is `SELF_SERVE`. |
+| `tayt.studios.max-concurrency` | `3` | Maximum concurrent Studio read requests (`GET /api/v1/studios*`), shared across the `tayt_user` pool. |
+| `tayt.studios.create.max-concurrency` | `2` | Maximum concurrent Studio creation requests (`POST /api/v1/studios`). Keep strictly below `tayt.auth.admin.max-concurrency` to reserve `tayt_admin` headroom for session lookups, logins, and logouts. |
+
+`tayt.admin.bootstrap-emails` is additive-only (`ON CONFLICT DO NOTHING`), so removing an email from configuration does not revoke an existing grant. To revoke an Instance Admin grant, remove the address from configuration and delete the user's row from `tayt_admin.instance_admins`.
+
 To enable live Google sign-in or customize instance settings in Docker Compose, create a local `tayt.yaml` file and secret files (written without trailing newlines for database passwords using `printf '%s' "$SECRET" > secrets/tayt.database.user.password`, and owned with restrictive `0400` permissions for the `server` image's pinned `10001:10001` non-root UID/GID) and mount them via a `compose.override.yaml`:
 
 ```yaml
@@ -186,6 +210,16 @@ tayt:
     google:
       client-id: "<your-google-client-id>"
       issuer-uri: "https://accounts.google.com"
+  admin:
+    bootstrap-emails:
+      - "ops@example.org"
+  studios:
+    registration:
+      mode: "ADMIN_ONLY" # or "SELF_SERVE"
+      max-owned-studios-per-user: 3
+    max-concurrency: 3
+    create:
+      max-concurrency: 2
 ```
 
 ```yaml

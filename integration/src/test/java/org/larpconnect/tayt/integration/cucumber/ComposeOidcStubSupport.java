@@ -1,5 +1,9 @@
 package org.larpconnect.tayt.integration.cucumber;
 
+import static com.google.common.base.Preconditions.checkArgument;
+import static com.google.common.base.Preconditions.checkNotNull;
+import static com.google.common.base.Preconditions.checkState;
+
 import com.google.common.collect.ImmutableList;
 import com.google.errorprone.annotations.Immutable;
 import java.io.IOException;
@@ -49,14 +53,14 @@ final class ComposeOidcStubSupport {
   }
 
   static Path resolveOidcOverrideFile(Path composeFile) {
-    @Nullable Path repoRoot = composeFile.getParent();
-    if (repoRoot == null) {
-      throw new IllegalStateException("Compose file has no parent directory: " + composeFile);
-    }
+    var repoRoot =
+        checkNotNull(
+            composeFile.getParent(), "Compose file has no parent directory: %s", composeFile);
     var overrideFile = repoRoot.resolve(OIDC_OVERRIDE_RELATIVE_PATH).toAbsolutePath().normalize();
-    if (!Files.isRegularFile(overrideFile)) {
-      throw new IllegalStateException("OIDC Compose override file not found: " + overrideFile);
-    }
+    checkState(
+        Files.isRegularFile(overrideFile),
+        "OIDC Compose override file not found: %s",
+        overrideFile);
     return overrideFile;
   }
 
@@ -128,24 +132,30 @@ final class ComposeOidcStubSupport {
 
     private final HttpClient httpClient;
     private final String baseUrl;
+    private final String clientId;
 
-    private OidcStubClient(HttpClient httpClient, String baseUrl) {
+    private OidcStubClient(HttpClient httpClient, String baseUrl, String clientId) {
       this.httpClient = httpClient;
       this.baseUrl = baseUrl;
+      this.clientId = clientId;
     }
 
-    static OidcStubClient forEndpoint(String host, int port) {
+    static OidcStubClient forEndpoint(String host, int port, String clientId) {
       var httpClient =
           HttpClient.newBuilder()
               .version(HttpClient.Version.HTTP_1_1)
               .connectTimeout(CONNECT_TIMEOUT)
               .followRedirects(HttpClient.Redirect.NEVER)
               .build();
-      return create(httpClient, "http://" + host + ":" + port);
+      return create(httpClient, "http://" + host + ":" + port, clientId);
     }
 
-    private static OidcStubClient create(HttpClient httpClient, String baseUrl) {
-      return new OidcStubClient(httpClient, baseUrl);
+    private static OidcStubClient create(HttpClient httpClient, String baseUrl, String clientId) {
+      return new OidcStubClient(httpClient, baseUrl, clientId);
+    }
+
+    String clientId() {
+      return clientId;
     }
 
     void selectPersona(OidcPersona persona) {
@@ -167,23 +177,22 @@ final class ComposeOidcStubSupport {
 
     URI followAuthorize(URI authorizeUri) {
       var rawUri = authorizeUri.toString();
-      if (!rawUri.startsWith(OIDC_STUB_ISSUER_URI + "/authorize?")) {
-        throw new IllegalArgumentException(
-            "Expected authorize URI targeting " + OIDC_STUB_ISSUER_URI + " but got: " + rawUri);
-      }
+      checkArgument(
+          rawUri.startsWith(OIDC_STUB_ISSUER_URI + "/authorize?"),
+          "Expected authorize URI targeting %s but got: %s",
+          OIDC_STUB_ISSUER_URI,
+          rawUri);
       var targetUri =
           URI.create(baseUrl + authorizeUri.getRawPath() + "?" + authorizeUri.getRawQuery());
       var request = HttpRequest.newBuilder().uri(targetUri).timeout(REQUEST_TIMEOUT).GET().build();
       try {
         var response =
             httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-        if (response.statusCode() != 302) {
-          throw new IllegalStateException(
-              "OIDC stub /authorize returned HTTP "
-                  + response.statusCode()
-                  + ": "
-                  + response.body());
-        }
+        checkState(
+            response.statusCode() == 302,
+            "OIDC stub /authorize returned HTTP %s: %s",
+            response.statusCode(),
+            response.body());
         var location =
             response
                 .headers()
@@ -215,15 +224,12 @@ final class ComposeOidcStubSupport {
       try {
         var response =
             httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-        if (response.statusCode() != 200) {
-          throw new IllegalStateException(
-              "OIDC stub control endpoint "
-                  + path
-                  + " returned HTTP "
-                  + response.statusCode()
-                  + ": "
-                  + response.body());
-        }
+        checkState(
+            response.statusCode() == 200,
+            "OIDC stub control endpoint %s returned HTTP %s: %s",
+            path,
+            response.statusCode(),
+            response.body());
       } catch (InterruptedException ex) {
         Thread.currentThread().interrupt();
         throw new IllegalStateException("Interrupted calling OIDC stub " + path, ex);

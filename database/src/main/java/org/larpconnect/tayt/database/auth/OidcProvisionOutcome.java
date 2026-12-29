@@ -14,9 +14,12 @@ public sealed interface OidcProvisionOutcome
    *
    * @param userId internal UUIDv7 identifier of the authenticated User
    * @param publicUserId external UUIDv4 identifier of the authenticated User
+   * @param instanceAdminGranted {@code true} when TX 2 inserted a new {@code
+   *     tayt_admin.instance_admins} row for {@code userId}, {@code false} otherwise
    */
   @Immutable
-  record Provisioned(UserId userId, PublicUserId publicUserId) implements OidcProvisionOutcome {}
+  record Provisioned(UserId userId, PublicUserId publicUserId, boolean instanceAdminGranted)
+      implements OidcProvisionOutcome {}
 
   /**
    * Unseen {@code (provider_id, subject)} presented an email already registered in {@code

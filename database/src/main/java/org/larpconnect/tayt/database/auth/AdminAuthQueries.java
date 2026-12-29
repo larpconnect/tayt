@@ -146,6 +146,16 @@ final class AdminAuthQueries {
       INSERT INTO tayt_admin.user_session_factors (token_hash, factor, issued_at)
       VALUES (:tokenHash, :factor, :issuedAt)
       """;
+  static final String INSERT_INSTANCE_ADMIN_IF_VERIFIED_EMAIL_MATCHES_SQL =
+      """
+      INSERT INTO tayt_admin.instance_admins (user_id, granted_at)
+      SELECT e.user_id, :grantedAt
+      FROM tayt_user.user_emails e
+      JOIN tayt_user.user_email_verifications v ON v.user_email_id = e.id
+      WHERE e.user_id = :userId
+        AND e.email = :email
+      ON CONFLICT (user_id) DO NOTHING
+      """;
   static final String FIND_ACTIVE_SESSION_SQL =
       """
       SELECT s.user_id, u.public_id, s.created_at, s.expires_at, f.factor, f.issued_at
@@ -330,6 +340,18 @@ final class AdminAuthQueries {
           .param("issuedAt", AuthDatabaseSupport.toUtcOffsetDateTime(factor.issuedAt()))
           .update();
     }
+  }
+
+  boolean insertInstanceAdminIfVerifiedEmailMatches(
+      UserId userId, String normalizedEmail, Instant grantedAt) {
+    var inserted =
+        adminJdbcClient
+            .sql(INSERT_INSTANCE_ADMIN_IF_VERIFIED_EMAIL_MATCHES_SQL)
+            .param("userId", userId.value())
+            .param("email", normalizedEmail)
+            .param("grantedAt", AuthDatabaseSupport.toUtcOffsetDateTime(grantedAt))
+            .update();
+    return inserted > 0;
   }
 
   ImmutableList<AuthDatabaseSupport.ActiveSessionJoinedRow> findActiveSessionRows(

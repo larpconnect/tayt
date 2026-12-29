@@ -11,7 +11,7 @@ dependencies {
   api(libs.spring.boot.jdbc)
   api(libs.spring.boot.health)
   api(libs.jspecify)
-  runtimeOnly(libs.postgresql)
+  implementation(libs.postgresql)
   testImplementation(project(":test"))
   testRuntimeOnly(libs.junit.platform.launcher)
 }

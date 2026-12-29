@@ -217,4 +217,31 @@ final class ApiExceptionHandlerTest {
                 .instance())
         .isEqualTo(URI.create("/api/v1"));
   }
+
+  @Test
+  void handleUnexpectedException_studioV1Paths_preservesSafeInstancesAndFallsBackOnInvalidPath() {
+    var studios = new MockHttpServletRequest("POST", "/api/v1/studios");
+    var studioUuid =
+        new MockHttpServletRequest("GET", "/api/v1/studios/f47ac10b-58cc-4372-a567-0e02b2c3d479");
+    var studioAlias = new MockHttpServletRequest("GET", "/api/v1/studios/emerald-troupe");
+    var studioInvalid = new MockHttpServletRequest("GET", "/api/v1/studios/1st-invalid");
+    var failure = new IllegalStateException("secret-v1-db-error");
+
+    assertThat(
+            requireNonNull(handler.handleUnexpectedException(failure, studios).getBody())
+                .instance())
+        .isEqualTo(URI.create("/api/v1/studios"));
+    assertThat(
+            requireNonNull(handler.handleUnexpectedException(failure, studioUuid).getBody())
+                .instance())
+        .isEqualTo(URI.create("/api/v1/studios/f47ac10b-58cc-4372-a567-0e02b2c3d479"));
+    assertThat(
+            requireNonNull(handler.handleUnexpectedException(failure, studioAlias).getBody())
+                .instance())
+        .isEqualTo(URI.create("/api/v1/studios/emerald-troupe"));
+    assertThat(
+            requireNonNull(handler.handleUnexpectedException(failure, studioInvalid).getBody())
+                .instance())
+        .isEqualTo(URI.create("/api/v1"));
+  }
 }

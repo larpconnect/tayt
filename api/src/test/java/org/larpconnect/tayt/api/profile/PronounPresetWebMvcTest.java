@@ -16,6 +16,7 @@ import org.larpconnect.tayt.api.ApiModuleConfiguration;
 import org.larpconnect.tayt.api.TestApiSecurityConfiguration;
 import org.larpconnect.tayt.api.auth.AuthSessionService;
 import org.larpconnect.tayt.api.auth.TaytAuthenticatedPrincipal;
+import org.larpconnect.tayt.api.studio.StudioService;
 import org.larpconnect.tayt.common.id.EntityId;
 import org.larpconnect.tayt.common.id.PublicUserId;
 import org.larpconnect.tayt.test.openapi.OpenApiContractValidator;
@@ -201,6 +202,11 @@ final class PronounPresetWebMvcTest {
     @Bean
     ConfigurablePronounPresetService pronounPresetService() {
       return new ConfigurablePronounPresetService();
+    }
+
+    @Bean
+    StudioService studioService() {
+      return TestProfileStubs.emptyStudioService();
     }
   }
 

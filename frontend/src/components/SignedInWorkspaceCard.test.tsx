@@ -8,17 +8,28 @@ import {
 } from "@testing-library/dom";
 import { flush } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { AuthenticatedUser, StudioRegistrationPolicy } from "../api/authClient.ts";
 import type { Profile, ProfileUpdateRequest, PronounPreset } from "../api/profileClient.ts";
+import type { CreateStudioRequest, Studio } from "../api/studioClient.ts";
+import type { CreateStudioActionOutcome } from "../state/studioSessionActions.ts";
 import type { ProfileActionOutcome } from "./ProfileFormFields.tsx";
 import { extractInitials, SignedInWorkspaceCard } from "./SignedInWorkspaceCard.tsx";
 
 const disposers: Array<() => void> = [];
 
-const SAMPLE_USER = {
+const SAMPLE_USER: AuthenticatedUser = {
   id: "550e8400-e29b-41d4-a716-446655440000",
   displayName: "Ada Lovelace",
   primaryEmail: "ada@example.com",
   onboardingCompleted: true,
+  instanceAdmin: false,
+};
+
+const SAMPLE_POLICY: StudioRegistrationPolicy = {
+  mode: "SELF_SERVE",
+  maxOwnedStudiosPerUser: 3,
+  ownedStudioCount: 0,
+  canCreateStudio: true,
 };
 
 const SAMPLE_PROFILE: Profile = {
@@ -36,11 +47,16 @@ const SAMPLE_PRESETS: readonly PronounPreset[] = [
 ];
 
 function mountWorkspace(options?: {
+  readonly user?: AuthenticatedUser;
+  readonly studioRegistration?: StudioRegistrationPolicy;
   readonly profile?: Profile | null;
   readonly profileLoading?: boolean;
   readonly profileError?: string | null;
   readonly pronounPresets?: readonly PronounPreset[];
   readonly presetsLoading?: boolean;
+  readonly studios?: readonly Studio[];
+  readonly studiosLoading?: boolean;
+  readonly studiosError?: string | null;
   readonly loggingOut?: boolean;
   readonly logoutError?: string | null;
   readonly onLogout?: () => void;
@@ -50,24 +66,39 @@ function mountWorkspace(options?: {
     payload: ProfileUpdateRequest,
     updateMask: string,
   ) => Promise<ProfileActionOutcome>;
+  readonly onRetryStudios?: () => void;
+  readonly onCreateStudio?: (payload: CreateStudioRequest) => Promise<CreateStudioActionOutcome>;
 }): HTMLDivElement {
   const container = document.createElement("div");
   document.body.appendChild(container);
   const dispose = render(
     () => (
       <SignedInWorkspaceCard
-        user={SAMPLE_USER}
+        user={options?.user ?? SAMPLE_USER}
+        studioRegistration={options?.studioRegistration ?? SAMPLE_POLICY}
         profile={options?.profile ?? null}
         profileLoading={options?.profileLoading ?? false}
         profileError={options?.profileError ?? null}
         pronounPresets={options?.pronounPresets ?? SAMPLE_PRESETS}
         presetsLoading={options?.presetsLoading ?? false}
+        studios={options?.studios ?? []}
+        studiosLoading={options?.studiosLoading ?? false}
+        studiosError={options?.studiosError ?? null}
         loggingOut={options?.loggingOut ?? false}
         logoutError={options?.logoutError ?? null}
         onLogout={options?.onLogout ?? (() => {})}
         onRetryProfile={options?.onRetryProfile ?? (() => {})}
         onEnsurePronounPresets={options?.onEnsurePronounPresets ?? (() => {})}
         onSaveProfile={options?.onSaveProfile ?? (async () => ({ ok: true, errorDetail: null }))}
+        onRetryStudios={options?.onRetryStudios ?? (() => {})}
+        onCreateStudio={
+          options?.onCreateStudio ??
+          (async () => ({
+            ok: false,
+            studio: null,
+            errorDetail: "Not stubbed",
+          }))
+        }
       />
     ),
     container,
@@ -95,12 +126,13 @@ describe("extractInitials", () => {
 });
 
 describe("SignedInWorkspaceCard", () => {
-  it("displays authenticated user identity, optional pronouns, plain-text multi-line background, and sign-out button", () => {
+  it("displays authenticated user identity, optional pronouns, plain-text multi-line background, studios section, and sign-out button", () => {
     const onLogout = vi.fn();
     const container = mountWorkspace({ profile: SAMPLE_PROFILE, onLogout });
 
     const view = getByTestId(container, "signed-in-view");
     expect(view.textContent).toContain("Your Skein workspace");
+    expect(queryByTestId(container, "instance-admin-badge")).toBeNull();
     expect(getByTestId(container, "user-display-name").textContent).toBe("Ada Lovelace");
     expect(getByTestId(container, "user-primary-email").textContent).toBe("ada@example.com");
     expect(getByTestId(container, "user-pronouns").textContent).toBe("she/her");
@@ -110,6 +142,7 @@ describe("SignedInWorkspaceCard", () => {
     expect(backgroundEl.textContent).toBe("Parlor larp player.\n<b>Not HTML</b>");
     expect(backgroundEl.querySelector("b")).toBeNull();
 
+    expect(getByTestId(container, "studios-section")).not.toBeNull();
     expect(getByTestId(container, "workspace-overview").textContent).toContain("Studios");
     expect(queryByTestId(container, "google-login-link")).toBeNull();
     expect(queryByTestId(container, "signed-out-view")).toBeNull();
@@ -122,6 +155,21 @@ describe("SignedInWorkspaceCard", () => {
 
     fireEvent.click(logoutButton);
     expect(onLogout).toHaveBeenCalledTimes(1);
+  });
+
+  it("displays the Instance Admin badge when user.instanceAdmin is true", () => {
+    const container = mountWorkspace({
+      user: { ...SAMPLE_USER, instanceAdmin: true },
+      studioRegistration: {
+        mode: "ADMIN_ONLY",
+        maxOwnedStudiosPerUser: 3,
+        ownedStudioCount: 0,
+        canCreateStudio: true,
+      },
+      profile: SAMPLE_PROFILE,
+    });
+
+    expect(getByTestId(container, "instance-admin-badge").textContent).toBe("Instance Admin");
   });
 
   it("disables Edit profile when profile is null, loading, or errored, guards openEditMode, and wires Retry button", () => {

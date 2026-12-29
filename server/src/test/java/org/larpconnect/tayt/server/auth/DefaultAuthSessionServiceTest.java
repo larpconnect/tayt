@@ -12,15 +12,18 @@ import java.util.concurrent.ExecutionException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.larpconnect.tayt.api.auth.AuthenticatedUserResponse;
 import org.larpconnect.tayt.api.auth.SessionLookupResult;
+import org.larpconnect.tayt.api.auth.StudioRegistrationMode;
+import org.larpconnect.tayt.api.auth.StudioRegistrationPolicyResponse;
 import org.larpconnect.tayt.api.auth.TaytAuthenticatedPrincipal;
 import org.larpconnect.tayt.common.id.UuidGenerator;
 import org.larpconnect.tayt.database.auth.OauthProviderRecord;
 import org.larpconnect.tayt.database.auth.OauthProviderResolution;
 import org.larpconnect.tayt.database.user.UserAccountRepository;
 import org.larpconnect.tayt.database.user.UserAccountSnapshot;
+import org.larpconnect.tayt.server.config.StudioRegistrationSettings;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -33,9 +36,12 @@ final class DefaultAuthSessionServiceTest {
 
   @Test
   void inspectSession_unauthenticatedPrincipal_skipsDatabaseAndPreservesStaleCookieFlag() {
-    var configured = DefaultAuthSessionService.create(configuredSettings(), userAccountRepository);
+    var configured =
+        DefaultAuthSessionService.create(
+            configuredSettings(), StudioRegistrationSettings.defaults(), userAccountRepository);
     var unconfigured =
-        DefaultAuthSessionService.create(unconfiguredSettings(), userAccountRepository);
+        DefaultAuthSessionService.create(
+            unconfiguredSettings(), StudioRegistrationSettings.defaults(), userAccountRepository);
 
     assertThat(configured.inspectSession(null, false))
         .isEqualTo(new SessionLookupResult.Unauthenticated(true, false));
@@ -52,17 +58,34 @@ final class DefaultAuthSessionServiceTest {
     when(userAccountRepository.findAccountById(principal.userId())).thenReturn(Optional.empty());
 
     var result =
-        DefaultAuthSessionService.create(configuredSettings(), userAccountRepository)
+        DefaultAuthSessionService.create(
+                configuredSettings(), StudioRegistrationSettings.defaults(), userAccountRepository)
             .inspectSession(principal, false);
 
     assertThat(result).isEqualTo(new SessionLookupResult.Unauthenticated(true, true));
   }
 
   @ParameterizedTest
-  @ValueSource(booleans = {false, true})
-  void inspectSession_authenticatedPrincipal_returnsRlsSnapshotAndPublicId(
-      boolean onboardingCompleted) {
+  @CsvSource({
+    "ADMIN_ONLY, 3, false, false, 0, false",
+    "ADMIN_ONLY, 3, true,  false, 0, false",
+    "ADMIN_ONLY, 3, false, true,  5, true",
+    "ADMIN_ONLY, 3, true,  true,  3, true",
+    "SELF_SERVE, 3, false, false, 0, false",
+    "SELF_SERVE, 3, true,  false, 0, true",
+    "SELF_SERVE, 3, true,  false, 2, true",
+    "SELF_SERVE, 3, true,  false, 3, false",
+    "SELF_SERVE, 2, true,  true,  4, true"
+  })
+  void inspectSession_authenticatedPrincipal_projectsInstanceAdminAndStudioPolicyMatrix(
+      StudioRegistrationMode mode,
+      int maxOwnedStudiosPerUser,
+      boolean onboardingCompleted,
+      boolean instanceAdmin,
+      int ownedStudioCount,
+      boolean expectedCanCreateStudio) {
     var principal = samplePrincipal();
+    var studioSettings = new StudioRegistrationSettings(mode, maxOwnedStudiosPerUser, 3, 2);
     when(userAccountRepository.findAccountById(principal.userId()))
         .thenReturn(
             Optional.of(
@@ -71,10 +94,13 @@ final class DefaultAuthSessionServiceTest {
                     principal.publicId(),
                     "Alice",
                     "alice@example.com",
-                    onboardingCompleted)));
+                    onboardingCompleted,
+                    instanceAdmin,
+                    ownedStudioCount)));
 
     var result =
-        DefaultAuthSessionService.create(configuredSettings(), userAccountRepository)
+        DefaultAuthSessionService.create(
+                configuredSettings(), studioSettings, userAccountRepository)
             .inspectSession(principal, false);
 
     assertThat(result)
@@ -82,7 +108,13 @@ final class DefaultAuthSessionServiceTest {
             new SessionLookupResult.Authenticated(
                 true,
                 new AuthenticatedUserResponse(
-                    principal.publicId(), "Alice", "alice@example.com", onboardingCompleted)));
+                    principal.publicId(),
+                    "Alice",
+                    "alice@example.com",
+                    onboardingCompleted,
+                    instanceAdmin),
+                new StudioRegistrationPolicyResponse(
+                    mode, maxOwnedStudiosPerUser, ownedStudioCount, expectedCanCreateStudio)));
   }
 
   @Test

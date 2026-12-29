@@ -86,6 +86,7 @@ final class AuthFlowSupportAndBulkheadTest {
     assertThat(bulkhead.findActiveSession(hash, now)).isEmpty();
     assertThat(bulkhead.deleteSession(hash)).isTrue();
     assertThat(bulkhead.completeOnboarding(userId, updateCmd, now)).isEmpty();
+    assertThat(bulkhead.execute(() -> "executed")).isEqualTo("executed");
 
     verify(delegate).saveAuthorizationRequest(hash, hash, providerId, "n", "v", "r", now, now);
   }

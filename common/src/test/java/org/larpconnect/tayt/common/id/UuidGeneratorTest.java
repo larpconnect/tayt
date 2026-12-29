@@ -19,14 +19,20 @@ final class UuidGeneratorTest {
     var v4 = generator.nextV4();
     var userId = generator.nextUserId();
     var publicUserId = generator.nextPublicUserId();
+    var studioId = generator.nextStudioId();
+    var publicStudioId = generator.nextPublicStudioId();
     var entityId = generator.nextEntityId();
 
     assertThat(UuidVersions.isVersion(v7, UuidVersions.VERSION_7)).isTrue();
     assertThat(UuidVersions.isVersion(v4, UuidVersions.VERSION_4)).isTrue();
     assertThat(userId.value().version()).isEqualTo(7);
     assertThat(publicUserId.value().version()).isEqualTo(4);
+    assertThat(studioId.value().version()).isEqualTo(7);
+    assertThat(publicStudioId.value().version()).isEqualTo(4);
     assertThat(entityId.value().version()).isEqualTo(7);
     assertThat(userId.value()).isNotEqualTo(entityId.value());
+    assertThat(studioId.value()).isNotEqualTo(entityId.value());
+    assertThat(StudioAlias.isValid(publicStudioId.value().toString())).isFalse();
   }
 
   @Test

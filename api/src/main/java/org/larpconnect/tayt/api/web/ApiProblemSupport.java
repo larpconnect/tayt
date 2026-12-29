@@ -24,8 +24,11 @@ import org.larpconnect.tayt.api.auth.AuthCeremonyRoutes;
 import org.larpconnect.tayt.api.auth.AuthController;
 import org.larpconnect.tayt.api.auth.AuthProblemResponse;
 import org.larpconnect.tayt.api.profile.PronounPresetController;
+import org.larpconnect.tayt.api.studio.StudioController;
 import org.larpconnect.tayt.common.id.EntityId;
+import org.larpconnect.tayt.common.id.PublicStudioId;
 import org.larpconnect.tayt.common.id.PublicUserId;
+import org.larpconnect.tayt.common.id.StudioAlias;
 import org.larpconnect.tayt.common.text.ControlCharacters;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
@@ -48,7 +51,7 @@ public final class ApiProblemSupport {
   public static final String NO_STORE_CACHE_CONTROL = "no-store";
 
   /** Canonical RFC 9457 default problem type URI ({@code about:blank}). */
-  public static final URI ABOUT_BLANK_TYPE = URI.create("about:blank");
+  public static final URI ABOUT_BLANK_TYPE = AuthProblemResponse.ABOUT_BLANK_TYPE;
 
   /** Human-readable detail message emitted for HTTP 413 payload limit rejections. */
   public static final String PAYLOAD_TOO_LARGE_DETAIL =
@@ -60,6 +63,7 @@ public final class ApiProblemSupport {
   private static final String PROFILE_SUFFIX = "/profile";
   private static final String COMPLETE_ONBOARDING_SUFFIX = ":completeOnboarding";
   private static final String PRONOUN_PRESET_PREFIX = "/api/v1/pronounPresets/";
+  private static final String STUDIOS_PREFIX = "/api/v1/studios/";
   private static final String INVALID_PATH_DETAIL = "Invalid request path.";
   private static final Splitter SLASH_SPLITTER = Splitter.on('/');
   private static final JsonMapper jsonMapper = JsonMapper.builder().build();
@@ -77,6 +81,7 @@ public final class ApiProblemSupport {
           .put(
               PronounPresetController.PRONOUN_PRESETS_PATH,
               URI.create(PronounPresetController.PRONOUN_PRESETS_PATH))
+          .put(StudioController.STUDIOS_PATH, URI.create(StudioController.STUDIOS_PATH))
           .put("/api/v1/users/me/profile", URI.create("/api/v1/users/me/profile"))
           .put(
               "/api/v1/users/me:completeOnboarding",
@@ -330,6 +335,22 @@ public final class ApiProblemSupport {
         var presetId = EntityId.parse(rawPresetId);
         return URI.create(PRONOUN_PRESET_PREFIX + presetId.value());
       }
+    }
+    if (path.startsWith(STUDIOS_PREFIX)) {
+      return tryResolveCanonicalStudioInstance(path);
+    }
+    return null;
+  }
+
+  private static @Nullable URI tryResolveCanonicalStudioInstance(String path) {
+    var rawStudio = path.substring(STUDIOS_PREFIX.length());
+    if (UUID_V4_PATTERN.matcher(rawStudio).matches()) {
+      var publicId = PublicStudioId.parse(rawStudio);
+      return URI.create(STUDIOS_PREFIX + publicId.value());
+    }
+    var alias = StudioAlias.tryParse(rawStudio);
+    if (alias.isPresent()) {
+      return URI.create(STUDIOS_PREFIX + alias.orElseThrow().value());
     }
     return null;
   }

@@ -18,6 +18,7 @@ import org.larpconnect.tayt.api.TestApiSecurityConfiguration;
 import org.larpconnect.tayt.api.profile.ProfileService;
 import org.larpconnect.tayt.api.profile.PronounPresetService;
 import org.larpconnect.tayt.api.profile.TestProfileStubs;
+import org.larpconnect.tayt.api.studio.StudioService;
 import org.larpconnect.tayt.test.openapi.OpenApiContractValidator;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.availability.ApplicationAvailabilityBean;
@@ -85,14 +86,18 @@ final class AuthWebMvcTest {
   }
 
   @Test
-  void session_authenticatedPrincipal_returnsOpenApiValid200WithUuidV4PublicId() throws Exception {
+  void session_authenticatedPrincipal_returnsOpenApiValid200WithUuidV4PublicIdAndPolicy()
+      throws Exception {
     var user =
         new AuthenticatedUserResponse(
             TestApiSecurityConfiguration.SAMPLE_PUBLIC_USER_ID,
             "Morgan",
             "morgan@example.com",
+            false,
             false);
-    authSessionService.sessionResult = new SessionLookupResult.Authenticated(true, user);
+    var policy =
+        new StudioRegistrationPolicyResponse(StudioRegistrationMode.ADMIN_ONLY, 3, 0, false);
+    authSessionService.sessionResult = new SessionLookupResult.Authenticated(true, user, policy);
 
     var response =
         mockMvc
@@ -114,7 +119,42 @@ final class AuthWebMvcTest {
             "{\"authenticated\":true,\"googleLoginEnabled\":true,"
                 + "\"user\":{\"id\":\"f47ac10b-58cc-4372-a567-0e02b2c3d479\","
                 + "\"displayName\":\"Morgan\",\"primaryEmail\":\"morgan@example.com\","
-                + "\"onboardingCompleted\":false}}");
+                + "\"onboardingCompleted\":false,\"instanceAdmin\":false},"
+                + "\"studioRegistration\":{\"mode\":\"ADMIN_ONLY\","
+                + "\"maxOwnedStudiosPerUser\":3,\"ownedStudioCount\":0,"
+                + "\"canCreateStudio\":false}}");
+    assertOpenApi(response, 200, body);
+  }
+
+  @Test
+  void session_authenticatedInstanceAdmin_returnsOpenApiValid200WithSelfServePolicy()
+      throws Exception {
+    var user =
+        new AuthenticatedUserResponse(
+            TestApiSecurityConfiguration.SAMPLE_PUBLIC_USER_ID,
+            "Morgan",
+            "morgan@example.com",
+            true,
+            true);
+    var policy =
+        new StudioRegistrationPolicyResponse(StudioRegistrationMode.SELF_SERVE, 3, 2, true);
+    authSessionService.sessionResult = new SessionLookupResult.Authenticated(true, user, policy);
+
+    var response =
+        mockMvc
+            .perform(
+                get("/api/auth/session")
+                    .with(authentication(TestApiSecurityConfiguration.sampleAuthentication())))
+            .andReturn()
+            .getResponse();
+
+    assertThat(response.getStatus()).isEqualTo(200);
+    var body = response.getContentAsString(StandardCharsets.UTF_8);
+    assertThat(body)
+        .contains("\"instanceAdmin\":true")
+        .contains("\"mode\":\"SELF_SERVE\"")
+        .contains("\"ownedStudioCount\":2")
+        .contains("\"canCreateStudio\":true");
     assertOpenApi(response, 200, body);
   }
 
@@ -169,6 +209,11 @@ final class AuthWebMvcTest {
     @Bean
     PronounPresetService pronounPresetService() {
       return TestProfileStubs.emptyPronounPresetService();
+    }
+
+    @Bean
+    StudioService studioService() {
+      return TestProfileStubs.emptyStudioService();
     }
   }
 
