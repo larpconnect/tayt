@@ -1,5 +1,7 @@
 package org.larpconnect.tayt.database.user;
 
+import static com.google.common.base.Preconditions.checkArgument;
+
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -24,21 +26,18 @@ final class UserDatabaseSupport {
 
   static String requireNonBlankStripped(String fieldName, String value) {
     var stripped = value.strip();
-    if (stripped.isEmpty()) {
-      throw new IllegalArgumentException(fieldName + " must not be blank");
-    }
+    checkArgument(!stripped.isEmpty(), "%s must not be blank", fieldName);
     return stripped;
   }
 
   static String normalizeSingleLine(String fieldName, String value, int maxLength) {
-    if (ControlCharacters.containsControlChar(value)) {
-      throw new IllegalArgumentException(fieldName + " must not contain control characters");
-    }
+    checkArgument(
+        !ControlCharacters.containsControlChar(value),
+        "%s must not contain control characters",
+        fieldName);
     var stripped = requireNonBlankStripped(fieldName, value);
-    if (stripped.length() > maxLength) {
-      throw new IllegalArgumentException(
-          fieldName + " must be at most " + maxLength + " characters");
-    }
+    checkArgument(
+        stripped.length() <= maxLength, "%s must be at most %s characters", fieldName, maxLength);
     return stripped;
   }
 
@@ -72,16 +71,12 @@ final class UserDatabaseSupport {
   }
 
   static int requirePositiveSortOrder(int sortOrder) {
-    if (sortOrder <= 0) {
-      throw new IllegalArgumentException("sortOrder must be positive: " + sortOrder);
-    }
+    checkArgument(sortOrder > 0, "sortOrder must be positive: %s", sortOrder);
     return sortOrder;
   }
 
   static int requireNonNegativeCount(String fieldName, int value) {
-    if (value < 0) {
-      throw new IllegalArgumentException(fieldName + " must not be negative: " + value);
-    }
+    checkArgument(value >= 0, "%s must not be negative: %s", fieldName, value);
     return value;
   }
 

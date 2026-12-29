@@ -1,5 +1,7 @@
 package org.larpconnect.tayt.database.studio;
 
+import static com.google.common.base.Preconditions.checkArgument;
+
 import com.google.common.collect.ImmutableSet;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -34,17 +36,15 @@ final class StudioDatabaseSupport {
   record ActorEligibility(boolean instanceAdmin, boolean onboardingCompleted) {}
 
   static String normalizeDisplayName(String value) {
-    if (ControlCharacters.containsControlChar(value)) {
-      throw new IllegalArgumentException("displayName must not contain control characters");
-    }
+    checkArgument(
+        !ControlCharacters.containsControlChar(value),
+        "displayName must not contain control characters");
     var stripped = value.strip();
-    if (stripped.isEmpty()) {
-      throw new IllegalArgumentException("displayName must not be blank");
-    }
-    if (stripped.length() > MAX_DISPLAY_NAME_LENGTH) {
-      throw new IllegalArgumentException(
-          "displayName must be at most " + MAX_DISPLAY_NAME_LENGTH + " characters");
-    }
+    checkArgument(!stripped.isEmpty(), "displayName must not be blank");
+    checkArgument(
+        stripped.length() <= MAX_DISPLAY_NAME_LENGTH,
+        "displayName must be at most %s characters",
+        MAX_DISPLAY_NAME_LENGTH);
     return stripped;
   }
 
@@ -53,13 +53,12 @@ final class StudioDatabaseSupport {
   }
 
   static String normalizeEmail(String fieldName, String value) {
-    if (ControlCharacters.containsControlChar(value)) {
-      throw new IllegalArgumentException(fieldName + " must not contain control characters");
-    }
+    checkArgument(
+        !ControlCharacters.containsControlChar(value),
+        "%s must not contain control characters",
+        fieldName);
     var normalized = BasicEmails.normalize(value);
-    if (!BasicEmails.isValid(normalized)) {
-      throw new IllegalArgumentException(fieldName + " must be a valid email address");
-    }
+    checkArgument(BasicEmails.isValid(normalized), "%s must be a valid email address", fieldName);
     return normalized;
   }
 
@@ -74,31 +73,28 @@ final class StudioDatabaseSupport {
   }
 
   static String requireNonBlankPageToken(String token) {
-    if (token.isBlank() || ControlCharacters.containsControlChar(token)) {
-      throw new IllegalArgumentException("nextPageToken must not be blank or contain controls");
-    }
+    checkArgument(
+        !token.isBlank() && !ControlCharacters.containsControlChar(token),
+        "nextPageToken must not be blank or contain controls");
     return token;
   }
 
   static int requirePositiveInt(String fieldName, int value) {
-    if (value <= 0) {
-      throw new IllegalArgumentException(fieldName + " must be positive: " + value);
-    }
+    checkArgument(value > 0, "%s must be positive: %s", fieldName, value);
     return value;
   }
 
   static int requireNonNegativeInt(String fieldName, int value) {
-    if (value < 0) {
-      throw new IllegalArgumentException(fieldName + " must not be negative: " + value);
-    }
+    checkArgument(value >= 0, "%s must not be negative: %s", fieldName, value);
     return value;
   }
 
   static int requireValidPageSize(int pageSize) {
-    if (pageSize < 1 || pageSize > MAX_PAGE_SIZE) {
-      throw new IllegalArgumentException(
-          "pageSize must be between 1 and " + MAX_PAGE_SIZE + ": " + pageSize);
-    }
+    checkArgument(
+        pageSize >= 1 && pageSize <= MAX_PAGE_SIZE,
+        "pageSize must be between 1 and %s: %s",
+        MAX_PAGE_SIZE,
+        pageSize);
     return pageSize;
   }
 
@@ -107,9 +103,7 @@ final class StudioDatabaseSupport {
   }
 
   static void requireUpdateTimeNotBeforeCreateTime(Instant createTime, Instant updateTime) {
-    if (updateTime.isBefore(createTime)) {
-      throw new IllegalArgumentException("updateTime must not be before createTime");
-    }
+    checkArgument(!updateTime.isBefore(createTime), "updateTime must not be before createTime");
   }
 
   static OffsetDateTime toUtcOffsetDateTime(Instant instant) {

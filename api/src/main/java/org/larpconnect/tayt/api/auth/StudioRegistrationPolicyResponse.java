@@ -1,5 +1,7 @@
 package org.larpconnect.tayt.api.auth;
 
+import static com.google.common.base.Preconditions.checkArgument;
+
 import com.fasterxml.jackson.annotation.JsonPropertyOrder;
 import com.google.errorprone.annotations.Immutable;
 
@@ -24,13 +26,11 @@ public record StudioRegistrationPolicyResponse(
 
   /** Validates positive quota limit and non-negative owned Studio count. */
   public StudioRegistrationPolicyResponse {
-    if (maxOwnedStudiosPerUser < 1) {
-      throw new IllegalArgumentException(
-          "maxOwnedStudiosPerUser must be at least 1: " + maxOwnedStudiosPerUser);
-    }
-    if (ownedStudioCount < 0) {
-      throw new IllegalArgumentException(
-          "ownedStudioCount must not be negative: " + ownedStudioCount);
-    }
+    checkArgument(
+        maxOwnedStudiosPerUser >= 1,
+        "maxOwnedStudiosPerUser must be at least 1: %s",
+        maxOwnedStudiosPerUser);
+    checkArgument(
+        ownedStudioCount >= 0, "ownedStudioCount must not be negative: %s", ownedStudioCount);
   }
 }

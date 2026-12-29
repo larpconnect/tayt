@@ -1,5 +1,7 @@
 package org.larpconnect.tayt.api.studio;
 
+import static com.google.common.base.Preconditions.checkArgument;
+
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonPropertyOrder;
@@ -46,17 +48,15 @@ public record StudioResponse(
 
   /** Validates canonical resource name, text bounds, control-character hygiene, and timestamps. */
   public StudioResponse {
-    if (!StudioValidationSupport.isCanonicalStudioName(name)) {
-      throw new IllegalArgumentException(
-          "Studio name must match canonical studios/<uuidv4>: " + name);
-    }
+    checkArgument(
+        StudioValidationSupport.isCanonicalStudioName(name),
+        "Studio name must match canonical studios/<uuidv4>: %s",
+        name);
     StudioValidationSupport.requireDisplayName(displayName);
     if (description != null) {
       StudioValidationSupport.requireMultilineDescription(description);
     }
-    if (updateTime.isBefore(createTime)) {
-      throw new IllegalArgumentException("updateTime must not precede createTime");
-    }
+    checkArgument(!updateTime.isBefore(createTime), "updateTime must not precede createTime");
   }
 
   /** Builds the canonical AIP-122 Studio resource name for {@code publicStudioId}. */

@@ -1,5 +1,7 @@
 package org.larpconnect.tayt.api.studio;
 
+import static com.google.common.base.Preconditions.checkArgument;
+
 import java.net.URI;
 import java.util.regex.Pattern;
 import org.larpconnect.tayt.api.auth.AuthProblemResponse;
@@ -33,41 +35,35 @@ final class StudioValidationSupport {
   }
 
   static void requireDisplayName(String value) {
-    if (value.isBlank()
-        || !value.equals(value.strip())
-        || value.length() > MAX_DISPLAY_NAME_LENGTH
-        || ControlCharacters.containsControlChar(value)) {
-      throw new IllegalArgumentException(
-          "displayName must be trimmed, non-blank, at most "
-              + MAX_DISPLAY_NAME_LENGTH
-              + " chars, without control characters");
-    }
+    checkArgument(
+        !value.isBlank()
+            && value.equals(value.strip())
+            && value.length() <= MAX_DISPLAY_NAME_LENGTH
+            && !ControlCharacters.containsControlChar(value),
+        "displayName must be trimmed, non-blank, at most %s chars, without control characters",
+        MAX_DISPLAY_NAME_LENGTH);
   }
 
   static void requireMultilineDescription(String value) {
-    if (value.isBlank()
-        || value.length() > MAX_DESCRIPTION_LENGTH
-        || MultilineText.containsDisallowedControlChar(value)) {
-      throw new IllegalArgumentException(
-          "description must be non-blank, at most "
-              + MAX_DESCRIPTION_LENGTH
-              + " chars, without disallowed control characters");
-    }
+    checkArgument(
+        !value.isBlank()
+            && value.length() <= MAX_DESCRIPTION_LENGTH
+            && !MultilineText.containsDisallowedControlChar(value),
+        "description must be non-blank, at most %s chars, without disallowed control characters",
+        MAX_DESCRIPTION_LENGTH);
   }
 
   static void requireNormalizedEmail(String email) {
-    if (!email.equals(BasicEmails.normalize(email)) || !BasicEmails.isValid(email)) {
-      throw new IllegalArgumentException("ownerEmail must be a valid normalized email address");
-    }
+    checkArgument(
+        email.equals(BasicEmails.normalize(email)) && BasicEmails.isValid(email),
+        "ownerEmail must be a valid normalized email address");
   }
 
   static void requireOpaquePageToken(String token) {
-    if (!isValidOpaquePageToken(token)) {
-      throw new IllegalArgumentException(
-          "pageToken must be non-empty, at most "
-              + MAX_PAGE_TOKEN_LENGTH
-              + " chars, without whitespace or control characters");
-    }
+    checkArgument(
+        isValidOpaquePageToken(token),
+        "pageToken must be non-empty, at most %s chars, without whitespace or control characters",
+        MAX_PAGE_TOKEN_LENGTH);
   }
 
   static boolean isValidOpaquePageToken(String token) {
@@ -78,14 +74,12 @@ final class StudioValidationSupport {
   }
 
   static void requireSafeProblemDetail(String detail) {
-    if (detail.isBlank()
-        || detail.length() > AuthProblemResponse.MAX_DETAIL_LENGTH
-        || ControlCharacters.containsControlChar(detail)) {
-      throw new IllegalArgumentException(
-          "Problem detail must be non-blank, at most "
-              + AuthProblemResponse.MAX_DETAIL_LENGTH
-              + " chars, without control characters");
-    }
+    checkArgument(
+        !detail.isBlank()
+            && detail.length() <= AuthProblemResponse.MAX_DETAIL_LENGTH
+            && !ControlCharacters.containsControlChar(detail),
+        "Problem detail must be non-blank, at most %s chars, without control characters",
+        AuthProblemResponse.MAX_DETAIL_LENGTH);
   }
 
   static URI safeStudioInstance(String rawStudio) {

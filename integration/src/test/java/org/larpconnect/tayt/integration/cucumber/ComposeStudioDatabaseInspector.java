@@ -1,5 +1,8 @@
 package org.larpconnect.tayt.integration.cucumber;
 
+import static com.google.common.base.Preconditions.checkArgument;
+import static com.google.common.base.Preconditions.checkState;
+
 import com.google.common.base.Splitter;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
@@ -135,9 +138,8 @@ final class ComposeStudioDatabaseInspector {
             ? ComposeAuthDatabaseInspector.queryAsUser(fixture, sql)
             : ComposeAuthDatabaseInspector.queryAsUserWithRlsSubject(fixture, currentUserId, sql);
     var fields = Splitter.on('|').splitToList(raw);
-    if (fields.size() != RLS_FIELD_COUNT) {
-      throw new IllegalStateException("Expected " + RLS_FIELD_COUNT + " V5 RLS fields: " + raw);
-    }
+    checkState(
+        fields.size() == RLS_FIELD_COUNT, "Expected %s V5 RLS fields: %s", RLS_FIELD_COUNT, raw);
     return new V5RlsVisibilitySnapshot(
         Integer.parseInt(fields.get(0)),
         Integer.parseInt(fields.get(1)),
@@ -156,9 +158,8 @@ final class ComposeStudioDatabaseInspector {
   }
 
   static UUID findStudioInternalIdByAlias(ServingStackFixture fixture, String alias) {
-    if (!SAFE_ALIAS_PATTERN.matcher(alias).matches()) {
-      throw new IllegalArgumentException("Unexpected studio alias literal: " + alias);
-    }
+    checkArgument(
+        SAFE_ALIAS_PATTERN.matcher(alias).matches(), "Unexpected studio alias literal: %s", alias);
     var raw =
         ComposeAuthDatabaseInspector.queryAsAdmin(
             fixture, "SELECT id::text FROM tayt_user.studios WHERE alias = '" + alias + "';");

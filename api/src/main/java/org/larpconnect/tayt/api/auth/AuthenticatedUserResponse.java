@@ -1,5 +1,7 @@
 package org.larpconnect.tayt.api.auth;
 
+import static com.google.common.base.Preconditions.checkArgument;
+
 import com.fasterxml.jackson.annotation.JsonPropertyOrder;
 import com.google.errorprone.annotations.Immutable;
 import org.larpconnect.tayt.common.id.PublicUserId;
@@ -35,16 +37,12 @@ public record AuthenticatedUserResponse(
    * characters matching OpenAPI constraints.
    */
   public AuthenticatedUserResponse {
-    if (displayName.isBlank()
-        || displayName.length() > MAX_DISPLAY_NAME_LENGTH
-        || ControlCharacters.containsControlChar(displayName)) {
-      throw new IllegalArgumentException(
-          "displayName must be non-blank, at most "
-              + MAX_DISPLAY_NAME_LENGTH
-              + " chars, without control characters");
-    }
-    if (!BasicEmails.isValid(primaryEmail)) {
-      throw new IllegalArgumentException("primaryEmail must be a valid email address");
-    }
+    checkArgument(
+        !displayName.isBlank()
+            && displayName.length() <= MAX_DISPLAY_NAME_LENGTH
+            && !ControlCharacters.containsControlChar(displayName),
+        "displayName must be non-blank, at most %s chars, without control characters",
+        MAX_DISPLAY_NAME_LENGTH);
+    checkArgument(BasicEmails.isValid(primaryEmail), "primaryEmail must be a valid email address");
   }
 }

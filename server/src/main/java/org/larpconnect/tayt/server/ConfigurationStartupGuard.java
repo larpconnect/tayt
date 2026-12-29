@@ -1,5 +1,7 @@
 package org.larpconnect.tayt.server;
 
+import static com.google.common.base.Preconditions.checkState;
+
 import com.google.common.collect.ImmutableList;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -71,21 +73,20 @@ final class ConfigurationStartupGuard implements InitializingBean {
     var configuredYaml = environment.getProperty(CONFIG_FILE_ENV);
     if (configuredYaml != null && !configuredYaml.isBlank()) {
       var yamlPath = Path.of(configuredYaml.trim());
-      if (!Files.isRegularFile(yamlPath) || !Files.isReadable(yamlPath)) {
-        throw new IllegalStateException(
-            "Configured " + CONFIG_FILE_ENV + " does not exist or is not readable: " + yamlPath);
-      }
+      checkState(
+          Files.isRegularFile(yamlPath) && Files.isReadable(yamlPath),
+          "Configured %s does not exist or is not readable: %s",
+          CONFIG_FILE_ENV,
+          yamlPath);
     }
     var configuredSecrets = environment.getProperty(SECRETS_DIR_ENV);
     if (configuredSecrets != null && !configuredSecrets.isBlank()) {
       var secretsPath = Path.of(configuredSecrets.trim());
-      if (!Files.isDirectory(secretsPath) || !Files.isReadable(secretsPath)) {
-        throw new IllegalStateException(
-            "Configured "
-                + SECRETS_DIR_ENV
-                + " does not exist or is not a readable directory: "
-                + secretsPath);
-      }
+      checkState(
+          Files.isDirectory(secretsPath) && Files.isReadable(secretsPath),
+          "Configured %s does not exist or is not a readable directory: %s",
+          SECRETS_DIR_ENV,
+          secretsPath);
     }
   }
 
@@ -99,11 +100,10 @@ final class ConfigurationStartupGuard implements InitializingBean {
 
   private static void rejectForbiddenKeysInSource(EnumerablePropertySource<?> source) {
     for (var key : source.getPropertyNames()) {
-      if (isForbiddenKey(key)) {
-        throw new IllegalStateException(
-            "Forbidden migration or superuser configuration key present in server environment: "
-                + key);
-      }
+      checkState(
+          !isForbiddenKey(key),
+          "Forbidden migration or superuser configuration key present in server environment: %s",
+          key);
     }
   }
 
@@ -135,16 +135,14 @@ final class ConfigurationStartupGuard implements InitializingBean {
 
   private void validateStrictUpperBound(String key, int ceiling, String ceilingKey) {
     @Nullable Integer limit = environment.getProperty(key, Integer.class);
-    if (limit != null && (limit < 1 || limit >= ceiling)) {
-      throw new IllegalStateException(
-          key
-              + " ("
-              + limit
-              + ") must be at least 1 and strictly less than "
-              + ceilingKey
-              + " ("
-              + ceiling
-              + ")");
+    if (limit != null) {
+      checkState(
+          limit >= 1 && limit < ceiling,
+          "%s (%s) must be at least 1 and strictly less than %s (%s)",
+          key,
+          limit,
+          ceilingKey,
+          ceiling);
     }
   }
 

@@ -1,5 +1,7 @@
 package org.larpconnect.tayt.common.id;
 
+import static com.google.common.base.Preconditions.checkArgument;
+
 import com.google.common.collect.ImmutableSet;
 import com.google.errorprone.annotations.Immutable;
 import java.util.Optional;
@@ -103,8 +105,6 @@ public record StudioAlias(String value) {
   }
 
   private static void throwIfInvalid(Optional<String> error) {
-    if (error.isPresent()) {
-      throw new IllegalArgumentException(error.orElseThrow());
-    }
+    checkArgument(error.isEmpty(), "%s", error.orElse(""));
   }
 }

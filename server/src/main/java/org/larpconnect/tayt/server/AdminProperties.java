@@ -1,5 +1,7 @@
 package org.larpconnect.tayt.server;
 
+import static com.google.common.base.Preconditions.checkArgument;
+
 import com.google.common.collect.ImmutableList;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
@@ -38,11 +40,9 @@ public record AdminProperties(@DefaultValue @Nullable List<String> bootstrapEmai
     // Spring Boot YAML binding can populate null list elements at runtime (e.g. `- null`)
     // despite @NullMarked, so check element types defensively before copying into ImmutableList.
     for (Object entry : rawEmails) {
-      if (!(entry instanceof String value)) {
-        throw new IllegalArgumentException(
-            "tayt.admin.bootstrap-emails must not contain null entries");
-      }
-      builder.add(value);
+      checkArgument(
+          entry instanceof String, "tayt.admin.bootstrap-emails must not contain null entries");
+      builder.add((String) entry);
     }
     return builder.build();
   }

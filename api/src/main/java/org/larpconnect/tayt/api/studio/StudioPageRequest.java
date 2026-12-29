@@ -1,5 +1,7 @@
 package org.larpconnect.tayt.api.studio;
 
+import static com.google.common.base.Preconditions.checkArgument;
+
 import com.google.errorprone.annotations.Immutable;
 import java.util.Optional;
 
@@ -20,10 +22,11 @@ public record StudioPageRequest(boolean mineOnly, int pageSize, Optional<String>
 
   /** Validates page size bounds and opaque {@code pageToken} hygiene. */
   public StudioPageRequest {
-    if (pageSize < 1 || pageSize > MAX_PAGE_SIZE) {
-      throw new IllegalArgumentException(
-          "pageSize must be between 1 and " + MAX_PAGE_SIZE + ": " + pageSize);
-    }
+    checkArgument(
+        pageSize >= 1 && pageSize <= MAX_PAGE_SIZE,
+        "pageSize must be between 1 and %s: %s",
+        MAX_PAGE_SIZE,
+        pageSize);
     pageToken.ifPresent(StudioValidationSupport::requireOpaquePageToken);
   }
 }

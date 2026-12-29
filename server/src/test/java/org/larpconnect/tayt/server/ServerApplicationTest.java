@@ -1,5 +1,6 @@
 package org.larpconnect.tayt.server;
 
+import static com.google.common.base.Preconditions.checkState;
 import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.reset;
@@ -120,9 +121,9 @@ final class ServerApplicationTest {
 
   @DynamicPropertySource
   static void registerDrainFileProperty(DynamicPropertyRegistry registry) {
-    if (!Files.isDirectory(tempDir) || tempDir.toString().contains(UNINITIALIZED_SENTINEL)) {
-      throw new IllegalStateException("JUnit @TempDir was not initialized before Spring context");
-    }
+    checkState(
+        Files.isDirectory(tempDir) && !tempDir.toString().contains(UNINITIALIZED_SENTINEL),
+        "JUnit @TempDir was not initialized before Spring context");
     registry.add("tayt.health.drain-file", () -> drainFile().toString());
   }
 

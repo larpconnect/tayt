@@ -1,5 +1,6 @@
 package org.larpconnect.tayt.server;
 
+import static com.google.common.base.Preconditions.checkArgument;
 import static java.util.Objects.requireNonNull;
 
 import com.google.errorprone.annotations.Immutable;
@@ -26,12 +27,8 @@ public record StudioProperties(
   public StudioProperties {
     // Spring Boot YAML binding or direct callers can pass null (e.g. `registration: null` or
     // `create: null`); fail cleanly with IllegalArgumentException instead of NPE.
-    if (registration == null) {
-      throw new IllegalArgumentException("tayt.studios.registration must not be null");
-    }
-    if (create == null) {
-      throw new IllegalArgumentException("tayt.studios.create must not be null");
-    }
+    checkArgument(registration != null, "tayt.studios.registration must not be null");
+    checkArgument(create != null, "tayt.studios.create must not be null");
   }
 
   /**

@@ -1,5 +1,7 @@
 package org.larpconnect.tayt.integration.cucumber;
 
+import static com.google.common.base.Preconditions.checkState;
+
 import com.google.common.collect.ImmutableList;
 import com.google.errorprone.annotations.Immutable;
 import com.google.errorprone.annotations.concurrent.GuardedBy;
@@ -85,12 +87,13 @@ final class ComposeStudioConfigSupport {
               .serverContainer()
               .execInContainer(
                   "/bin/sh", "-c", "printf '%s' \"$1\" > " + SERVER_YAML_PATH, "sh", yamlContent);
-      if (result.getExitCode() != 0) {
-        throw new IllegalStateException(
-            String.format(
-                "Writing %s failed (exit=%d, stdout='%s', stderr='%s')",
-                SERVER_YAML_PATH, result.getExitCode(), result.getStdout(), result.getStderr()));
-      }
+      checkState(
+          result.getExitCode() == 0,
+          "Writing %s failed (exit=%s, stdout='%s', stderr='%s')",
+          SERVER_YAML_PATH,
+          result.getExitCode(),
+          result.getStdout(),
+          result.getStderr());
     } catch (InterruptedException ex) {
       Thread.currentThread().interrupt();
       throw new IllegalStateException("Interrupted writing " + SERVER_YAML_PATH, ex);

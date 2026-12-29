@@ -1,5 +1,8 @@
 package org.larpconnect.tayt.integration.cucumber;
 
+import static com.google.common.base.Preconditions.checkArgument;
+import static com.google.common.base.Preconditions.checkState;
+
 import com.github.dockerjava.api.command.InspectContainerResponse;
 import com.github.dockerjava.api.exception.NotModifiedException;
 import com.github.dockerjava.api.model.Ports;
@@ -263,30 +266,27 @@ final class ServingStackFixture implements AutoCloseable {
   }
 
   int probeServerInternalHttpStatus(int port, String path) {
-    if (port <= 0 || !INTERNAL_PATH_PATTERN.matcher(path).matches()) {
-      throw new IllegalArgumentException(
-          "Invalid internal probe target port=" + port + ", path=" + path);
-    }
+    checkArgument(
+        port > 0 && INTERNAL_PATH_PATTERN.matcher(path).matches(),
+        "Invalid internal probe target port=%s, path=%s",
+        port,
+        path);
     var command =
-        "exec 3<>/dev/tcp/127.0.0.1/"
-            + port
-            + " && printf 'GET "
-            + path
-            + " HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3"
-            + " && head -n 1 <&3";
+        "exec 3<>/dev/tcp/127.0.0.1/%d && printf 'GET %s HTTP/1.1\\r\\nHost: localhost\\r\\n"
+                .formatted(port, path)
+            + "Connection: close\\r\\n\\r\\n' >&3 && head -n 1 <&3";
     var result = execInServer("/bin/bash", "-c", command);
     assertZeroExit(result, "probe internal endpoint 127.0.0.1:" + port + path);
     var matcher = HTTP_STATUS_LINE_PATTERN.matcher(result.getStdout());
-    if (!matcher.find()) {
-      throw new IllegalStateException(
-          String.format(
-              "Unexpected internal HTTP status line from 127.0.0.1:%d%s: stdout='%s', stderr='%s'",
-              port, path, result.getStdout(), result.getStderr()));
-    }
+    checkState(
+        matcher.find(),
+        "Unexpected internal HTTP status line from 127.0.0.1:%s%s: stdout='%s', stderr='%s'",
+        port,
+        path,
+        result.getStdout(),
+        result.getStderr());
     @Nullable String codeText = matcher.group(1);
-    if (codeText == null) {
-      throw new IllegalStateException("Missing HTTP status code in line: " + result.getStdout());
-    }
+    checkState(codeText != null, "Missing HTTP status code in line: %s", result.getStdout());
     return Integer.parseInt(codeText);
   }
 
@@ -348,10 +348,10 @@ final class ServingStackFixture implements AutoCloseable {
 
   private static void verifyHealthyStatus(HttpProbeResponse response) {
     var status = OpenApiContractValidator.extractJsonStringField(response.body(), "status");
-    if (!Optional.of("UP").equals(status)) {
-      throw new IllegalStateException(
-          "Serving stack failed to return UP after baseline restoration: " + response.body());
-    }
+    checkState(
+        Optional.of("UP").equals(status),
+        "Serving stack failed to return UP after baseline restoration: %s",
+        response.body());
   }
 
   private Container.ExecResult execInServer(String... command) {
@@ -401,12 +401,13 @@ final class ServingStackFixture implements AutoCloseable {
   }
 
   private static void assertZeroExit(Container.ExecResult result, String actionDescription) {
-    if (result.getExitCode() != 0) {
-      throw new IllegalStateException(
-          String.format(
-              "Failed to %s (exit=%d, stdout='%s', stderr='%s')",
-              actionDescription, result.getExitCode(), result.getStdout(), result.getStderr()));
-    }
+    checkState(
+        result.getExitCode() == 0,
+        "Failed to %s (exit=%s, stdout='%s', stderr='%s')",
+        actionDescription,
+        result.getExitCode(),
+        result.getStdout(),
+        result.getStderr());
   }
 
   private static void sleepPollingInterval() {

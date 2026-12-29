@@ -1,5 +1,7 @@
 package org.larpconnect.tayt.server.config;
 
+import static com.google.common.base.Preconditions.checkArgument;
+
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
 import com.google.errorprone.annotations.Immutable;
@@ -20,10 +22,9 @@ public record AdminBootstrapSettings(ImmutableSet<String> bootstrapEmails) {
   /** Validates that every configured bootstrap email is already normalized and well-formed. */
   public AdminBootstrapSettings {
     for (var email : bootstrapEmails) {
-      if (!email.equals(BasicEmails.normalize(email)) || !BasicEmails.isValid(email)) {
-        throw new IllegalArgumentException(
-            "tayt.admin.bootstrap-emails entries must be valid normalized email addresses");
-      }
+      checkArgument(
+          email.equals(BasicEmails.normalize(email)) && BasicEmails.isValid(email),
+          "tayt.admin.bootstrap-emails entries must be valid normalized email addresses");
     }
   }
 
@@ -72,15 +73,13 @@ public record AdminBootstrapSettings(ImmutableSet<String> bootstrapEmails) {
 
   /** Normalizes one raw bootstrap email entry and validates control-char and basic email syntax. */
   public static String normalizeAndValidateEmail(String raw) {
-    if (ControlCharacters.containsControlChar(raw)) {
-      throw new IllegalArgumentException(
-          "tayt.admin.bootstrap-emails must not contain control characters");
-    }
+    checkArgument(
+        !ControlCharacters.containsControlChar(raw),
+        "tayt.admin.bootstrap-emails must not contain control characters");
     var normalized = BasicEmails.normalize(raw);
-    if (!BasicEmails.isValid(normalized)) {
-      throw new IllegalArgumentException(
-          "tayt.admin.bootstrap-emails contains a blank or malformed email address");
-    }
+    checkArgument(
+        BasicEmails.isValid(normalized),
+        "tayt.admin.bootstrap-emails contains a blank or malformed email address");
     return normalized;
   }
 }

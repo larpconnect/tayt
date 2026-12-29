@@ -1,5 +1,7 @@
 package org.larpconnect.tayt.api.studio;
 
+import static com.google.common.base.Preconditions.checkArgument;
+
 import com.fasterxml.jackson.annotation.JsonPropertyOrder;
 import com.google.common.collect.ImmutableList;
 import com.google.errorprone.annotations.Immutable;
@@ -19,19 +21,15 @@ public record ListStudiosResponse(ImmutableList<StudioResponse> studios, String 
 
   /** Validates page item count, {@code nextPageToken} length bounds, and control-char hygiene. */
   public ListStudiosResponse {
-    if (studios.size() > StudioPageRequest.MAX_PAGE_SIZE) {
-      throw new IllegalArgumentException(
-          "studios must contain at most "
-              + StudioPageRequest.MAX_PAGE_SIZE
-              + " items: "
-              + studios.size());
-    }
-    if (nextPageToken.length() > StudioValidationSupport.MAX_PAGE_TOKEN_LENGTH
-        || ControlCharacters.containsControlChar(nextPageToken)) {
-      throw new IllegalArgumentException(
-          "nextPageToken must be at most "
-              + StudioValidationSupport.MAX_PAGE_TOKEN_LENGTH
-              + " chars without control characters");
-    }
+    checkArgument(
+        studios.size() <= StudioPageRequest.MAX_PAGE_SIZE,
+        "studios must contain at most %s items: %s",
+        StudioPageRequest.MAX_PAGE_SIZE,
+        studios.size());
+    checkArgument(
+        nextPageToken.length() <= StudioValidationSupport.MAX_PAGE_TOKEN_LENGTH
+            && !ControlCharacters.containsControlChar(nextPageToken),
+        "nextPageToken must be at most %s chars without control characters",
+        StudioValidationSupport.MAX_PAGE_TOKEN_LENGTH);
   }
 }

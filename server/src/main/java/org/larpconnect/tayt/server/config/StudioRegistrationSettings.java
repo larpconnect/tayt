@@ -1,5 +1,7 @@
 package org.larpconnect.tayt.server.config;
 
+import static com.google.common.base.Preconditions.checkArgument;
+
 import com.google.errorprone.annotations.Immutable;
 import org.larpconnect.tayt.api.auth.StudioRegistrationMode;
 import org.larpconnect.tayt.common.text.ControlCharacters;
@@ -30,19 +32,16 @@ public record StudioRegistrationSettings(
 
   /** Validates positive ownership quota and positive read/create concurrency bounds. */
   public StudioRegistrationSettings {
-    if (maxOwnedStudiosPerUser < 1) {
-      throw new IllegalArgumentException(
-          "tayt.studios.registration.max-owned-studios-per-user must be at least 1: "
-              + maxOwnedStudiosPerUser);
-    }
-    if (maxConcurrency < 1) {
-      throw new IllegalArgumentException(
-          "tayt.studios.max-concurrency must be at least 1: " + maxConcurrency);
-    }
-    if (createMaxConcurrency < 1) {
-      throw new IllegalArgumentException(
-          "tayt.studios.create.max-concurrency must be at least 1: " + createMaxConcurrency);
-    }
+    checkArgument(
+        maxOwnedStudiosPerUser >= 1,
+        "tayt.studios.registration.max-owned-studios-per-user must be at least 1: %s",
+        maxOwnedStudiosPerUser);
+    checkArgument(
+        maxConcurrency >= 1, "tayt.studios.max-concurrency must be at least 1: %s", maxConcurrency);
+    checkArgument(
+        createMaxConcurrency >= 1,
+        "tayt.studios.create.max-concurrency must be at least 1: %s",
+        createMaxConcurrency);
   }
 
   /**
@@ -73,10 +72,9 @@ public record StudioRegistrationSettings(
    * @return validated {@link StudioRegistrationMode}
    */
   public static StudioRegistrationMode parseMode(String rawMode) {
-    if (ControlCharacters.containsControlChar(rawMode)) {
-      throw new IllegalArgumentException(
-          "tayt.studios.registration.mode must not contain control characters");
-    }
+    checkArgument(
+        !ControlCharacters.containsControlChar(rawMode),
+        "tayt.studios.registration.mode must not contain control characters");
     var stripped = rawMode.strip();
     return switch (stripped) {
       case "ADMIN_ONLY" -> StudioRegistrationMode.ADMIN_ONLY;

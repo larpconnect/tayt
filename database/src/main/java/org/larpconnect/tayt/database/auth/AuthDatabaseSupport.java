@@ -1,5 +1,7 @@
 package org.larpconnect.tayt.database.auth;
 
+import static com.google.common.base.Preconditions.checkArgument;
+
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
 import java.time.Instant;
@@ -44,46 +46,45 @@ final class AuthDatabaseSupport {
   }
 
   static String normalizeEmail(String fieldName, String value) {
-    if (ControlCharacters.containsControlChar(value)) {
-      throw new IllegalArgumentException(fieldName + " must not contain control characters");
-    }
+    checkArgument(
+        !ControlCharacters.containsControlChar(value),
+        "%s must not contain control characters",
+        fieldName);
     var normalized = BasicEmails.normalize(value);
-    if (!BasicEmails.isValid(normalized)) {
-      throw new IllegalArgumentException(fieldName + " must be a valid email address");
-    }
+    checkArgument(BasicEmails.isValid(normalized), "%s must be a valid email address", fieldName);
     return normalized;
   }
 
   static String requireNonBlankTrimmed(String fieldName, String value) {
     var trimmed = value.trim();
-    if (trimmed.isEmpty()) {
-      throw new IllegalArgumentException(fieldName + " must not be blank");
-    }
+    checkArgument(!trimmed.isEmpty(), "%s must not be blank", fieldName);
     return trimmed;
   }
 
   static String requireFactorName(String fieldName, String value) {
     var trimmed = requireNonBlankTrimmed(fieldName, value);
-    if (trimmed.length() > MAX_FACTOR_NAME_LENGTH) {
-      throw new IllegalArgumentException(
-          fieldName + " must be at most " + MAX_FACTOR_NAME_LENGTH + " characters");
-    }
+    checkArgument(
+        trimmed.length() <= MAX_FACTOR_NAME_LENGTH,
+        "%s must be at most %s characters",
+        fieldName,
+        MAX_FACTOR_NAME_LENGTH);
     return trimmed;
   }
 
   static void requireUniqueFactors(ImmutableList<SessionFactorGrant> factors) {
     var distinctFactors =
         factors.stream().map(SessionFactorGrant::factor).collect(ImmutableSet.toImmutableSet());
-    if (distinctFactors.size() != factors.size()) {
-      throw new IllegalArgumentException("factors must not contain duplicate factor names");
-    }
+    checkArgument(
+        distinctFactors.size() == factors.size(),
+        "factors must not contain duplicate factor names");
   }
 
   static byte[] requireSha256Hash(String fieldName, byte[] hash) {
-    if (hash.length != SHA_256_BYTE_LENGTH) {
-      throw new IllegalArgumentException(
-          fieldName + " must be exactly " + SHA_256_BYTE_LENGTH + " bytes");
-    }
+    checkArgument(
+        hash.length == SHA_256_BYTE_LENGTH,
+        "%s must be exactly %s bytes",
+        fieldName,
+        SHA_256_BYTE_LENGTH);
     return Arrays.copyOf(hash, hash.length);
   }
 
@@ -95,15 +96,11 @@ final class AuthDatabaseSupport {
   }
 
   static void requireExpiryAfterCreated(Instant createdAt, Instant expiresAt) {
-    if (!expiresAt.isAfter(createdAt)) {
-      throw new IllegalArgumentException("expiresAt must be strictly after createdAt");
-    }
+    checkArgument(expiresAt.isAfter(createdAt), "expiresAt must be strictly after createdAt");
   }
 
   static int requirePositiveBatchSize(int batchSize) {
-    if (batchSize <= 0) {
-      throw new IllegalArgumentException("batchSize must be positive: " + batchSize);
-    }
+    checkArgument(batchSize > 0, "batchSize must be positive: %s", batchSize);
     return batchSize;
   }
 
