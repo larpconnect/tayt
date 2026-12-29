@@ -449,7 +449,9 @@ final class ServingStackFixture implements AutoCloseable {
       var oidcPort =
           container.getServicePort(
               ComposeOidcStubSupport.OIDC_STUB_SERVICE, ComposeOidcStubSupport.OIDC_STUB_PORT);
-      var stubClient = ComposeOidcStubSupport.OidcStubClient.forEndpoint(oidcHost, oidcPort);
+      var stubClient =
+          ComposeOidcStubSupport.OidcStubClient.forEndpoint(
+              oidcHost, oidcPort, oidcCredentials.clientId());
       pollForStatus("GET /", () -> stackClient.send("GET", "/"), 200, RECOVERY_TIMEOUT);
       return create(container, stackClient, stubClient, databaseCredentials);
     } catch (RuntimeException failure) {

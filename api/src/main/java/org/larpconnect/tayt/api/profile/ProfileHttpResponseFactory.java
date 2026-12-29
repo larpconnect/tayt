@@ -16,8 +16,6 @@ import org.springframework.http.ResponseEntity;
  * HTTP 401.
  */
 final class ProfileHttpResponseFactory {
-  static final URI ABOUT_BLANK_TYPE = URI.create("about:blank");
-
   private final SessionCookieSupport cookieSupport;
 
   private ProfileHttpResponseFactory(SessionCookieSupport cookieSupport) {
@@ -82,7 +80,7 @@ final class ProfileHttpResponseFactory {
       String detail, boolean clearCookie, URI instance) {
     var payload =
         new AuthProblemResponse(
-            ABOUT_BLANK_TYPE,
+            AuthProblemResponse.ABOUT_BLANK_TYPE,
             HttpStatus.UNAUTHORIZED.getReasonPhrase(),
             HttpStatus.UNAUTHORIZED.value(),
             detail,
@@ -101,7 +99,11 @@ final class ProfileHttpResponseFactory {
       HttpStatus status, String detail, URI instance) {
     var payload =
         new AuthProblemResponse(
-            ABOUT_BLANK_TYPE, status.getReasonPhrase(), status.value(), detail, instance);
+            AuthProblemResponse.ABOUT_BLANK_TYPE,
+            status.getReasonPhrase(),
+            status.value(),
+            detail,
+            instance);
     return ResponseEntity.status(status)
         .contentType(MediaType.APPLICATION_PROBLEM_JSON)
         .cacheControl(CacheControl.noStore())

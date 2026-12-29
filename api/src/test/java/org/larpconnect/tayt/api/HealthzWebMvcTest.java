@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.larpconnect.tayt.api.auth.AuthSessionService;
 import org.larpconnect.tayt.api.profile.ProfileService;
 import org.larpconnect.tayt.api.profile.PronounPresetService;
+import org.larpconnect.tayt.api.studio.StudioService;
 import org.larpconnect.tayt.test.openapi.OpenApiContractValidator;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.availability.ApplicationAvailabilityBean;
@@ -256,6 +257,11 @@ final class HealthzWebMvcTest {
     @Bean
     PronounPresetService pronounPresetService() {
       return new StubPronounPresetService();
+    }
+
+    @Bean
+    StudioService studioService() {
+      return new StubStudioService();
     }
   }
 }

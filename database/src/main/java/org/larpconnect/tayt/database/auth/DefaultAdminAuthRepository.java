@@ -6,6 +6,7 @@ import java.util.Optional;
 import org.larpconnect.tayt.common.id.EntityId;
 import org.larpconnect.tayt.common.id.UserId;
 import org.larpconnect.tayt.common.id.UuidGenerator;
+import org.larpconnect.tayt.common.text.BasicEmails;
 import org.larpconnect.tayt.database.tx.AdminTransactionRunner;
 import org.larpconnect.tayt.database.user.OnboardingCompletionRecord;
 import org.larpconnect.tayt.database.user.ProfileUpdateCommand;
@@ -241,7 +242,17 @@ final class DefaultAdminAuthRepository implements AdminAuthRepository {
         request.createdAt(),
         request.sessionExpiresAt(),
         request.factors());
-    return new OidcProvisionOutcome.Provisioned(identity.userId(), identity.publicUserId());
+    var instanceAdminGranted = reconcileInstanceAdminInTransaction(identity.userId(), request);
+    return new OidcProvisionOutcome.Provisioned(
+        identity.userId(), identity.publicUserId(), instanceAdminGranted);
+  }
+
+  private boolean reconcileInstanceAdminInTransaction(UserId userId, OidcProvisionRequest request) {
+    return AuthDatabaseSupport.routeInstanceAdminBootstrapGrant(
+        request.grantInstanceAdminIfVerifiedEmailMatches(),
+        () ->
+            queries.insertInstanceAdminIfVerifiedEmailMatches(
+                userId, BasicEmails.normalize(request.email()), request.createdAt()));
   }
 
   private void insertSessionAndFactors(

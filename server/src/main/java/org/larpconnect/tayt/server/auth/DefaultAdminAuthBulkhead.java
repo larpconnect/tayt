@@ -2,6 +2,7 @@ package org.larpconnect.tayt.server.auth;
 
 import java.time.Instant;
 import java.util.Optional;
+import java.util.function.Supplier;
 import org.larpconnect.tayt.common.id.EntityId;
 import org.larpconnect.tayt.common.id.UserId;
 import org.larpconnect.tayt.database.auth.AdminAuthRepository;
@@ -85,5 +86,10 @@ final class DefaultAdminAuthBulkhead implements AdminAuthBulkhead {
   public Optional<OnboardingCompletionRecord> completeOnboarding(
       UserId userId, ProfileUpdateCommand command, Instant now) {
     return delegate.completeOnboarding(userId, command, now);
+  }
+
+  @Override
+  public <T> T execute(Supplier<T> action) {
+    return action.get();
   }
 }

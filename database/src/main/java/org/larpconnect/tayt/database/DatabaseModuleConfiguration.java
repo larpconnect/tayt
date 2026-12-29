@@ -7,6 +7,8 @@ import org.larpconnect.tayt.database.health.DatabaseHealthIndicator;
 import org.larpconnect.tayt.database.health.DatabaseProbe;
 import org.larpconnect.tayt.database.pool.DatabaseConnectionSettings;
 import org.larpconnect.tayt.database.pool.DatabasePoolFactory;
+import org.larpconnect.tayt.database.studio.InstanceAdminRepository;
+import org.larpconnect.tayt.database.studio.StudioRepository;
 import org.larpconnect.tayt.database.tx.AdminTransactionRunner;
 import org.larpconnect.tayt.database.tx.DatabaseTransactionFactory;
 import org.larpconnect.tayt.database.tx.UserRlsTransactionRunner;
@@ -254,6 +256,46 @@ public final class DatabaseModuleConfiguration {
   @Bean
   public PronounPresetRepository pronounPresetRepository(JdbcClient userJdbcClient) {
     return PronounPresetRepository.create(userJdbcClient);
+  }
+
+  /**
+   * Registers the {@link InstanceAdminRepository} reconciling {@code tayt_admin.instance_admins}
+   * grants on {@code tayt_admin} and reading own-row admin status under {@code tayt_user} RLS.
+   *
+   * @param adminJdbcClient administration {@link JdbcClient}
+   * @param adminTransactionRunner administration transaction runner
+   * @param userJdbcClient primary userland {@link JdbcClient}
+   * @param userRlsTransactionRunner userland RLS transaction runner
+   * @return configured {@link InstanceAdminRepository}
+   */
+  @Bean
+  public InstanceAdminRepository instanceAdminRepository(
+      @AdminDatabase JdbcClient adminJdbcClient,
+      @AdminDatabase AdminTransactionRunner adminTransactionRunner,
+      JdbcClient userJdbcClient,
+      UserRlsTransactionRunner userRlsTransactionRunner) {
+    return InstanceAdminRepository.create(
+        adminJdbcClient, adminTransactionRunner, userJdbcClient, userRlsTransactionRunner);
+  }
+
+  /**
+   * Registers the {@link StudioRepository} executing atomic {@code tayt_admin} Studio creation and
+   * RLS-scoped {@code tayt_user} Studio listing and lookup.
+   *
+   * @param adminJdbcClient administration {@link JdbcClient}
+   * @param adminTransactionRunner administration transaction runner
+   * @param userJdbcClient primary userland {@link JdbcClient}
+   * @param userRlsTransactionRunner userland RLS transaction runner
+   * @return configured {@link StudioRepository}
+   */
+  @Bean
+  public StudioRepository studioRepository(
+      @AdminDatabase JdbcClient adminJdbcClient,
+      @AdminDatabase AdminTransactionRunner adminTransactionRunner,
+      JdbcClient userJdbcClient,
+      UserRlsTransactionRunner userRlsTransactionRunner) {
+    return StudioRepository.create(
+        adminJdbcClient, adminTransactionRunner, userJdbcClient, userRlsTransactionRunner);
   }
 
   /**

@@ -25,8 +25,9 @@ public interface UserAccountRepository {
   }
 
   /**
-   * Loads the authenticated User's account, profile, verified primary email, and onboarding
-   * completion snapshot inside an RLS-scoped {@code tayt_user} transaction bound to {@code userId}.
+   * Loads the authenticated User's account, profile, verified primary email, onboarding completion,
+   * own-row Instance Admin privilege, and owned Studio count inside an RLS-scoped {@code tayt_user}
+   * transaction bound to {@code userId}.
    *
    * @param userId internal UUIDv7 identifier of the authenticated User
    * @return matching {@link UserAccountSnapshot}, or empty when absent or unverified

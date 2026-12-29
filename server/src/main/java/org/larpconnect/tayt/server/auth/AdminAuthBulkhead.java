@@ -2,6 +2,7 @@ package org.larpconnect.tayt.server.auth;
 
 import java.time.Instant;
 import java.util.Optional;
+import java.util.function.Supplier;
 import org.larpconnect.tayt.common.id.EntityId;
 import org.larpconnect.tayt.common.id.UserId;
 import org.larpconnect.tayt.database.auth.AdminAuthRepository;
@@ -14,10 +15,10 @@ import org.larpconnect.tayt.database.user.OnboardingCompletionRecord;
 import org.larpconnect.tayt.database.user.ProfileUpdateCommand;
 
 /**
- * Shared request-path bulkhead wrapping {@link AdminAuthRepository} behind a single class-level
- * {@code @ConcurrencyLimit} permit pool sized strictly below the 5-connection {@code tayt_admin}
- * HikariCP pool so bursty auth or onboarding traffic fails fast with HTTP 503 rather than starving
- * readiness probes or exhausting {@code adminDataSource}.
+ * Shared request-path bulkhead wrapping {@link AdminAuthRepository} and request-path {@code
+ * tayt_admin} writes behind a single class-level {@code @ConcurrencyLimit} permit pool sized
+ * strictly below the 5-connection {@code tayt_admin} HikariCP pool so bursty traffic fails fast
+ * with HTTP 503 rather than starving readiness probes or exhausting {@code adminDataSource}.
  */
 public interface AdminAuthBulkhead {
   /** Creates a default {@link AdminAuthBulkhead} delegating to {@code delegate}. */
@@ -56,4 +57,10 @@ public interface AdminAuthBulkhead {
   /** Atomically updates profile fields and records initial onboarding completion. */
   Optional<OnboardingCompletionRecord> completeOnboarding(
       UserId userId, ProfileUpdateCommand command, Instant now);
+
+  /**
+   * Executes a request-path {@code tayt_admin} repository operation under the shared bulkhead
+   * permit pool, rejecting overflow immediately with {@code InvocationRejectedException}.
+   */
+  <T> T execute(Supplier<T> action);
 }

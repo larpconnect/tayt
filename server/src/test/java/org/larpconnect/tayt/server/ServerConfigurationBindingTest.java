@@ -13,9 +13,12 @@ import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.larpconnect.tayt.api.auth.AuthHttpSettings;
+import org.larpconnect.tayt.api.auth.StudioRegistrationMode;
 import org.larpconnect.tayt.database.DatabaseProperties;
 import org.larpconnect.tayt.database.pool.DatabaseConnectionSettings;
 import org.larpconnect.tayt.server.auth.GoogleOidcSettings;
+import org.larpconnect.tayt.server.config.AdminBootstrapSettings;
+import org.larpconnect.tayt.server.config.StudioRegistrationSettings;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
@@ -63,6 +66,8 @@ final class ServerConfigurationBindingTest {
       var authHttp = context.getBean(AuthHttpSettings.class);
       var googleOidc = context.getBean(GoogleOidcSettings.class);
       var database = context.getBean(DatabaseConnectionSettings.class);
+      var adminBootstrap = context.getBean(AdminBootstrapSettings.class);
+      var studioRegistration = context.getBean(StudioRegistrationSettings.class);
 
       assertThat(authHttp.publicBaseUrl()).isEqualTo(URI.create("http://localhost:8080"));
       assertThat(googleOidc.isConfigured()).isFalse();
@@ -70,6 +75,11 @@ final class ServerConfigurationBindingTest {
       assertThat(database.connectionTimeoutMs()).isEqualTo(2000L);
       assertThat(database.validationTimeoutMs()).isEqualTo(1000L);
       assertThat(database.queryTimeoutSeconds()).isEqualTo(2);
+      assertThat(adminBootstrap.bootstrapEmails()).isEmpty();
+      assertThat(studioRegistration.mode()).isEqualTo(StudioRegistrationMode.ADMIN_ONLY);
+      assertThat(studioRegistration.maxOwnedStudiosPerUser()).isEqualTo(3);
+      assertThat(studioRegistration.maxConcurrency()).isEqualTo(3);
+      assertThat(studioRegistration.createMaxConcurrency()).isEqualTo(2);
     }
   }
 

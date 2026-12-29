@@ -12,6 +12,7 @@ import org.larpconnect.tayt.api.auth.AuthCeremonyRoutes;
 import org.larpconnect.tayt.api.auth.AuthSessionService;
 import org.larpconnect.tayt.api.profile.ProfileService;
 import org.larpconnect.tayt.api.profile.PronounPresetService;
+import org.larpconnect.tayt.api.studio.StudioService;
 import org.larpconnect.tayt.test.openapi.OpenApiContractValidator;
 import org.larpconnect.tayt.test.openapi.OpenApiRoute;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -57,7 +58,10 @@ final class OpenApiRouteParityTest {
             new OpenApiRoute("PATCH", "/api/v1/users/{user}/profile"),
             new OpenApiRoute("POST", "/api/v1/users/{user}:completeOnboarding"),
             new OpenApiRoute("GET", "/api/v1/pronounPresets"),
-            new OpenApiRoute("GET", "/api/v1/pronounPresets/{pronounPreset}"));
+            new OpenApiRoute("GET", "/api/v1/pronounPresets/{pronounPreset}"),
+            new OpenApiRoute("POST", "/api/v1/studios"),
+            new OpenApiRoute("GET", "/api/v1/studios"),
+            new OpenApiRoute("GET", "/api/v1/studios/{studio}"));
     assertThat(Sets.difference(ceremonyRoutes, openApiRoutes)).isEmpty();
     assertThat(Sets.intersection(springMvcRoutes, ceremonyRoutes)).isEmpty();
     var expectedMvcRoutes = Sets.difference(openApiRoutes, ceremonyRoutes).immutableCopy();
@@ -177,6 +181,11 @@ final class OpenApiRouteParityTest {
     @Bean
     PronounPresetService pronounPresetService() {
       return new StubPronounPresetService();
+    }
+
+    @Bean
+    StudioService studioService() {
+      return new StubStudioService();
     }
   }
 

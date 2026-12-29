@@ -7,6 +7,8 @@ export type AuthenticatedSessionResponse = components["schemas"]["AuthenticatedS
 export type UnauthenticatedSessionResponse =
   components["schemas"]["UnauthenticatedSessionResponse"];
 export type AuthenticatedUser = components["schemas"]["AuthenticatedUser"];
+export type StudioRegistrationMode = components["schemas"]["StudioRegistrationMode"];
+export type StudioRegistrationPolicy = components["schemas"]["StudioRegistrationPolicy"];
 export type ProblemDetailResponse = components["schemas"]["ProblemDetail"];
 export type LogoutResponseStatus = keyof paths["/api/auth/logout"]["post"]["responses"];
 
@@ -15,6 +17,7 @@ export type AuthSessionSnapshot =
       readonly authenticated: true;
       readonly googleLoginEnabled: boolean;
       readonly user: AuthenticatedUser;
+      readonly studioRegistration: StudioRegistrationPolicy;
       readonly httpStatus: number;
       readonly errorDetail: null;
     }
@@ -40,6 +43,10 @@ function isNonBlankString(value: unknown): value is string {
   return typeof value === "string" && value.trim().length > 0;
 }
 
+function isStudioRegistrationMode(value: unknown): value is StudioRegistrationMode {
+  return value === "ADMIN_ONLY" || value === "SELF_SERVE";
+}
+
 function parseAuthenticatedUser(value: unknown): AuthenticatedUser | null {
   if (typeof value !== "object" || value === null) {
     return null;
@@ -48,7 +55,8 @@ function parseAuthenticatedUser(value: unknown): AuthenticatedUser | null {
     !("id" in value) ||
     !("displayName" in value) ||
     !("primaryEmail" in value) ||
-    !("onboardingCompleted" in value)
+    !("onboardingCompleted" in value) ||
+    !("instanceAdmin" in value)
   ) {
     return null;
   }
@@ -56,7 +64,8 @@ function parseAuthenticatedUser(value: unknown): AuthenticatedUser | null {
     !isNonBlankString(value.id) ||
     !isNonBlankString(value.displayName) ||
     !isNonBlankString(value.primaryEmail) ||
-    typeof value.onboardingCompleted !== "boolean"
+    typeof value.onboardingCompleted !== "boolean" ||
+    typeof value.instanceAdmin !== "boolean"
   ) {
     return null;
   }
@@ -65,6 +74,39 @@ function parseAuthenticatedUser(value: unknown): AuthenticatedUser | null {
     displayName: value.displayName,
     primaryEmail: value.primaryEmail,
     onboardingCompleted: value.onboardingCompleted,
+    instanceAdmin: value.instanceAdmin,
+  };
+}
+
+function parseStudioRegistrationPolicy(value: unknown): StudioRegistrationPolicy | null {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return null;
+  }
+  if (
+    !("mode" in value) ||
+    !("maxOwnedStudiosPerUser" in value) ||
+    !("ownedStudioCount" in value) ||
+    !("canCreateStudio" in value)
+  ) {
+    return null;
+  }
+  if (
+    !isStudioRegistrationMode(value.mode) ||
+    typeof value.maxOwnedStudiosPerUser !== "number" ||
+    !Number.isInteger(value.maxOwnedStudiosPerUser) ||
+    value.maxOwnedStudiosPerUser < 1 ||
+    typeof value.ownedStudioCount !== "number" ||
+    !Number.isInteger(value.ownedStudioCount) ||
+    value.ownedStudioCount < 0 ||
+    typeof value.canCreateStudio !== "boolean"
+  ) {
+    return null;
+  }
+  return {
+    mode: value.mode,
+    maxOwnedStudiosPerUser: value.maxOwnedStudiosPerUser,
+    ownedStudioCount: value.ownedStudioCount,
+    canCreateStudio: value.canCreateStudio,
   };
 }
 
@@ -107,13 +149,15 @@ export function parseAuthSessionPayload(
         errorDetail: null,
       };
     }
-    if ("user" in body) {
+    if ("user" in body && "studioRegistration" in body) {
       const user = parseAuthenticatedUser(body.user);
-      if (user !== null) {
+      const studioRegistration = parseStudioRegistrationPolicy(body.studioRegistration);
+      if (user !== null && studioRegistration !== null) {
         const authenticated: AuthenticatedSessionResponse = {
           authenticated: true,
           googleLoginEnabled: body.googleLoginEnabled,
           user,
+          studioRegistration,
         };
         return {
           ...authenticated,

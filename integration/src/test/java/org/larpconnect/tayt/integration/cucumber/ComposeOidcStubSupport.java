@@ -128,24 +128,30 @@ final class ComposeOidcStubSupport {
 
     private final HttpClient httpClient;
     private final String baseUrl;
+    private final String clientId;
 
-    private OidcStubClient(HttpClient httpClient, String baseUrl) {
+    private OidcStubClient(HttpClient httpClient, String baseUrl, String clientId) {
       this.httpClient = httpClient;
       this.baseUrl = baseUrl;
+      this.clientId = clientId;
     }
 
-    static OidcStubClient forEndpoint(String host, int port) {
+    static OidcStubClient forEndpoint(String host, int port, String clientId) {
       var httpClient =
           HttpClient.newBuilder()
               .version(HttpClient.Version.HTTP_1_1)
               .connectTimeout(CONNECT_TIMEOUT)
               .followRedirects(HttpClient.Redirect.NEVER)
               .build();
-      return create(httpClient, "http://" + host + ":" + port);
+      return create(httpClient, "http://" + host + ":" + port, clientId);
     }
 
-    private static OidcStubClient create(HttpClient httpClient, String baseUrl) {
-      return new OidcStubClient(httpClient, baseUrl);
+    private static OidcStubClient create(HttpClient httpClient, String baseUrl, String clientId) {
+      return new OidcStubClient(httpClient, baseUrl, clientId);
+    }
+
+    String clientId() {
+      return clientId;
     }
 
     void selectPersona(OidcPersona persona) {

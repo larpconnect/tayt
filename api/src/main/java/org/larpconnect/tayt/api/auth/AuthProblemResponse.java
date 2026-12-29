@@ -19,6 +19,9 @@ import org.larpconnect.tayt.common.text.ControlCharacters;
 @Immutable
 @JsonPropertyOrder({"type", "title", "status", "detail", "instance"})
 public record AuthProblemResponse(URI type, String title, int status, String detail, URI instance) {
+  /** Canonical RFC 9457 default problem type URI ({@code about:blank}). */
+  public static final URI ABOUT_BLANK_TYPE = URI.create("about:blank");
+
   /** Maximum permitted length for RFC 9457 {@code detail} strings. */
   public static final int MAX_DETAIL_LENGTH = 1024;
 

@@ -5,6 +5,7 @@ import org.larpconnect.tayt.api.auth.AuthController;
 import org.larpconnect.tayt.api.auth.AuthProblemResponse;
 import org.larpconnect.tayt.api.profile.ProfileController;
 import org.larpconnect.tayt.api.profile.PronounPresetController;
+import org.larpconnect.tayt.api.studio.StudioController;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.TypeMismatchException;
@@ -29,16 +30,17 @@ import org.springframework.web.multipart.support.MissingServletRequestPartExcept
 
 /**
  * Fail-closed RFC 9457 exception handler scoped to {@link AuthController}, {@link
- * ProfileController}, and {@link PronounPresetController}, preserving Spring MVC {@link
- * ErrorResponse} client errors, mapping bounded body-size violations to HTTP 413, converting
- * concurrency rejections to HTTP 503 with {@code Retry-After}, and converting unexpected failures
- * to HTTP 500 without leaking diagnostics.
+ * ProfileController}, {@link PronounPresetController}, and {@link StudioController}, preserving
+ * Spring MVC {@link ErrorResponse} client errors, mapping bounded body-size violations to HTTP 413,
+ * converting concurrency rejections to HTTP 503 with {@code Retry-After}, and converting unexpected
+ * failures to HTTP 500 without leaking diagnostics.
  */
 @RestControllerAdvice(
     assignableTypes = {
       AuthController.class,
       ProfileController.class,
-      PronounPresetController.class
+      PronounPresetController.class,
+      StudioController.class
     })
 public final class ApiExceptionHandler {
   static final String BUSY_DETAIL = "Service is temporarily busy; please retry";

@@ -9,10 +9,13 @@ import org.jspecify.annotations.Nullable;
 import org.larpconnect.tayt.api.auth.AuthCeremonyRoutes;
 import org.larpconnect.tayt.api.auth.AuthenticatedUserResponse;
 import org.larpconnect.tayt.api.auth.SessionLookupResult;
+import org.larpconnect.tayt.api.auth.StudioRegistrationMode;
+import org.larpconnect.tayt.api.auth.StudioRegistrationPolicyResponse;
 import org.larpconnect.tayt.api.auth.TaytAuthenticatedPrincipal;
 import org.larpconnect.tayt.database.auth.OauthProviderRecord;
 import org.larpconnect.tayt.database.auth.OauthProviderResolution;
 import org.larpconnect.tayt.database.user.UserAccountSnapshot;
+import org.larpconnect.tayt.server.config.StudioRegistrationSettings;
 
 /**
  * Pure logic operations supporting {@link DefaultAuthSessionService} and {@code :server} Spring
@@ -159,9 +162,14 @@ public final class AuthFlowSupport {
         || exceedsLength(errorDescription, MAX_ERROR_DESCRIPTION_LENGTH);
   }
 
-  /** Maps an optional userland RLS snapshot to an authenticated or stale-cookie session result. */
+  /**
+   * Maps an optional userland RLS snapshot and Studio registration settings to an authenticated or
+   * stale-cookie session result.
+   */
   public static SessionLookupResult toSessionLookupResult(
-      Optional<UserAccountSnapshot> snapshot, boolean googleLoginEnabled) {
+      Optional<UserAccountSnapshot> snapshot,
+      boolean googleLoginEnabled,
+      StudioRegistrationSettings studioRegistrationSettings) {
     if (snapshot.isEmpty()) {
       return new SessionLookupResult.Unauthenticated(googleLoginEnabled, true);
     }
@@ -171,8 +179,29 @@ public final class AuthFlowSupport {
             account.publicId(),
             account.displayName(),
             account.primaryEmail(),
-            account.onboardingCompleted());
-    return new SessionLookupResult.Authenticated(googleLoginEnabled, response);
+            account.onboardingCompleted(),
+            account.instanceAdmin());
+    var policy = toStudioRegistrationPolicy(account, studioRegistrationSettings);
+    return new SessionLookupResult.Authenticated(googleLoginEnabled, response, policy);
+  }
+
+  /** Computes the Studio registration policy and quota summary for an authenticated User. */
+  public static StudioRegistrationPolicyResponse toStudioRegistrationPolicy(
+      UserAccountSnapshot account, StudioRegistrationSettings settings) {
+    var canCreateStudio = canCreateStudio(account, settings);
+    return new StudioRegistrationPolicyResponse(
+        settings.mode(),
+        settings.maxOwnedStudiosPerUser(),
+        account.ownedStudioCount(),
+        canCreateStudio);
+  }
+
+  private static boolean canCreateStudio(
+      UserAccountSnapshot account, StudioRegistrationSettings settings) {
+    return account.instanceAdmin()
+        || (settings.mode() == StudioRegistrationMode.SELF_SERVE
+            && account.onboardingCompleted()
+            && account.ownedStudioCount() < settings.maxOwnedStudiosPerUser());
   }
 
   /**

@@ -246,7 +246,8 @@ final class AdminAuthRepositoryTest {
     var outcome = repository.provisionOrResolveOidcUserAndCreateSession(sampleProvisionRequest());
 
     assertThat(outcome)
-        .isEqualTo(new OidcProvisionOutcome.Provisioned(EXISTING_USER_ID, EXISTING_PUBLIC_USER_ID));
+        .isEqualTo(
+            new OidcProvisionOutcome.Provisioned(EXISTING_USER_ID, EXISTING_PUBLIC_USER_ID, false));
     var statements = jdbcClient.executedStatements();
     assertThat(statements).hasSize(3);
     assertThat(statements.get(0).sql())
@@ -285,7 +286,7 @@ final class AdminAuthRepositoryTest {
     var outcome = repository.provisionOrResolveOidcUserAndCreateSession(sampleProvisionRequest());
 
     assertThat(outcome)
-        .isEqualTo(new OidcProvisionOutcome.Provisioned(NEW_USER_ID, NEW_PUBLIC_USER_ID));
+        .isEqualTo(new OidcProvisionOutcome.Provisioned(NEW_USER_ID, NEW_PUBLIC_USER_ID, false));
     var statements = jdbcClient.executedStatements();
     assertThat(statements).hasSize(10);
     assertThat(statements.get(2).sql()).contains("INSERT INTO tayt_user.users");
@@ -313,7 +314,8 @@ final class AdminAuthRepositoryTest {
     var outcome = repository.provisionOrResolveOidcUserAndCreateSession(sampleProvisionRequest());
 
     assertThat(outcome)
-        .isEqualTo(new OidcProvisionOutcome.Provisioned(EXISTING_USER_ID, EXISTING_PUBLIC_USER_ID));
+        .isEqualTo(
+            new OidcProvisionOutcome.Provisioned(EXISTING_USER_ID, EXISTING_PUBLIC_USER_ID, false));
     assertThat(txManager.beginCount()).isEqualTo(2);
     assertThat(txManager.rollbackCount()).isEqualTo(1);
     assertThat(txManager.commitCount()).isEqualTo(1);

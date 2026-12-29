@@ -117,6 +117,25 @@ final class FlywayMigrationExecutorTest {
   }
 
   @Test
+  void execute_orderedV1ThroughV5ThenIdempotentRerun_reportsFiveExecutedThenZero() {
+    var initialResult = new MigrateResult("12.11.0", "tayt", "tayt", "PostgreSQL");
+    initialResult.migrationsExecuted = 5;
+    initialResult.targetSchemaVersion = "5";
+    var rerunResult = new MigrateResult("12.11.0", "tayt", "tayt", "PostgreSQL");
+    rerunResult.migrationsExecuted = 0;
+    rerunResult.targetSchemaVersion = "5";
+    when(flyway.migrate()).thenReturn(initialResult, rerunResult);
+    var configuration = stubRealConfiguration();
+    var executor = FlywayMigrationExecutor.create(() -> configuration);
+
+    var firstOutcome = executor.execute(SAMPLE_CONFIG);
+    var secondOutcome = executor.execute(SAMPLE_CONFIG);
+
+    assertThat(firstOutcome).isEqualTo(new MigrationOutcome.Succeeded(5, "5"));
+    assertThat(secondOutcome).isEqualTo(new MigrationOutcome.Succeeded(0, "5"));
+  }
+
+  @Test
   void createDefault_defaultClasspath_returnsExecutorAndFindsMigrationResources() {
     var executor = FlywayMigrationExecutor.createDefault();
     var v1Resource =
@@ -131,6 +150,9 @@ final class FlywayMigrationExecutorTest {
     var v4Resource =
         FlywayMigrationExecutorTest.class.getResource(
             "/db/migration/V4__add_user_session_factors.sql");
+    var v5Resource =
+        FlywayMigrationExecutorTest.class.getResource(
+            "/db/migration/V5__add_instance_admins_and_studios.sql");
     var logbackResource = FlywayMigrationExecutorTest.class.getResource("/logback.xml");
 
     assertThat(executor).isInstanceOf(DefaultFlywayMigrationExecutor.class);
@@ -138,6 +160,7 @@ final class FlywayMigrationExecutorTest {
     assertThat(v2Resource).isNotNull();
     assertThat(v3Resource).isNotNull();
     assertThat(v4Resource).isNotNull();
+    assertThat(v5Resource).isNotNull();
     assertThat(logbackResource).isNotNull();
   }
 

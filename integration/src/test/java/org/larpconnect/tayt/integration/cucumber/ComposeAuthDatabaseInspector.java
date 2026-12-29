@@ -32,7 +32,11 @@ final class ComposeAuthDatabaseInspector {
           "tayt_admin.user_sessions",
           "tayt_admin.user_session_factors",
           "tayt_admin.user_onboarding_completions",
-          "tayt_admin.pronoun_presets");
+          "tayt_admin.pronoun_presets",
+          "tayt_admin.instance_admins",
+          "tayt_user.studios",
+          "tayt_user.studio_descriptions",
+          "tayt_user.studio_admins");
   private static final ImmutableList<String> ADMIN_TABLES =
       ImmutableList.of(
           "tayt_admin.oauth_providers",
@@ -58,7 +62,8 @@ final class ComposeAuthDatabaseInspector {
   static void resetAuthTables(ServingStackFixture fixture) {
     queryAsAdmin(
         fixture,
-        "DELETE FROM tayt_admin.user_onboarding_completions; "
+        "DELETE FROM tayt_user.studios; "
+            + "DELETE FROM tayt_admin.user_onboarding_completions; "
             + "DELETE FROM tayt_user.user_profile_pronouns; "
             + "DELETE FROM tayt_user.user_profile_backgrounds; "
             + "DELETE FROM tayt_user.users; "
@@ -357,10 +362,16 @@ final class ComposeAuthDatabaseInspector {
 
   static ComposeDatabaseSupport.CommandOutcome execAsUserWithRlsSubject(
       ServingStackFixture fixture, UUID currentUserId, String statementSql) {
+    return execAsUserWithRawRlsSubject(fixture, currentUserId.toString(), statementSql);
+  }
+
+  static ComposeDatabaseSupport.CommandOutcome execAsUserWithRawRlsSubject(
+      ServingStackFixture fixture, String rawCurrentUserId, String statementSql) {
+    var escapedSubject = rawCurrentUserId.replace("'", "''");
     var script =
         "BEGIN;\n"
             + "SET LOCAL tayt.current_user_id = '"
-            + currentUserId
+            + escapedSubject
             + "';\n"
             + statementSql
             + "\n"

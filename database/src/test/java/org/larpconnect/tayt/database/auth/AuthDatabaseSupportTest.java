@@ -201,24 +201,39 @@ final class AuthDatabaseSupportTest {
     assertThat(
             AuthDatabaseSupport.routeIdentityLookup(
                 Optional.of(identityIds),
-                ids -> new OidcProvisionOutcome.Provisioned(ids.userId(), ids.publicUserId()),
+                ids ->
+                    new OidcProvisionOutcome.Provisioned(ids.userId(), ids.publicUserId(), false),
                 OidcProvisionOutcome.EmailAlreadyRegistered::new))
-        .isEqualTo(new OidcProvisionOutcome.Provisioned(USER_ID, PUBLIC_USER_ID));
+        .isEqualTo(new OidcProvisionOutcome.Provisioned(USER_ID, PUBLIC_USER_ID, false));
     assertThat(
             AuthDatabaseSupport.routeIdentityLookup(
                 Optional.empty(),
-                ids -> new OidcProvisionOutcome.Provisioned(ids.userId(), ids.publicUserId()),
+                ids ->
+                    new OidcProvisionOutcome.Provisioned(ids.userId(), ids.publicUserId(), false),
                 OidcProvisionOutcome.EmailAlreadyRegistered::new))
         .isEqualTo(new OidcProvisionOutcome.EmailAlreadyRegistered());
 
     assertThat(
             AuthDatabaseSupport.routeEmailAvailability(
-                true, () -> new OidcProvisionOutcome.Provisioned(USER_ID, PUBLIC_USER_ID)))
+                true, () -> new OidcProvisionOutcome.Provisioned(USER_ID, PUBLIC_USER_ID, false)))
         .isEqualTo(new OidcProvisionOutcome.EmailAlreadyRegistered());
     assertThat(
             AuthDatabaseSupport.routeEmailAvailability(
-                false, () -> new OidcProvisionOutcome.Provisioned(USER_ID, PUBLIC_USER_ID)))
-        .isEqualTo(new OidcProvisionOutcome.Provisioned(USER_ID, PUBLIC_USER_ID));
+                false, () -> new OidcProvisionOutcome.Provisioned(USER_ID, PUBLIC_USER_ID, false)))
+        .isEqualTo(new OidcProvisionOutcome.Provisioned(USER_ID, PUBLIC_USER_ID, false));
+
+    var bootstrapCalls = new AtomicInteger();
+    assertThat(
+            AuthDatabaseSupport.routeInstanceAdminBootstrapGrant(
+                false, () -> bootstrapCalls.incrementAndGet() > 0))
+        .isFalse();
+    assertThat(bootstrapCalls.get()).isZero();
+    assertThat(
+            AuthDatabaseSupport.routeInstanceAdminBootstrapGrant(
+                true, () -> bootstrapCalls.incrementAndGet() > 0))
+        .isTrue();
+    assertThat(bootstrapCalls.get()).isEqualTo(1);
+    assertThat(AuthDatabaseSupport.routeInstanceAdminBootstrapGrant(true, () -> false)).isFalse();
   }
 
   @Test
@@ -371,7 +386,10 @@ final class AuthDatabaseSupportTest {
             new UserSessionRecord(
                 USER_ID, PUBLIC_USER_ID, CREATED_AT, CREATED_AT, ImmutableList.of()))
         .isInstanceOf(IllegalArgumentException.class);
+  }
 
+  @Test
+  void oidcProvisionRequest_defaultAndBootstrapFlags_normalizeAndRedactSecrets() {
     var rawHash = TokenDigests.sha256("raw-cookie-token");
     var provisionRequest =
         OidcProvisionRequest.create(
@@ -388,8 +406,40 @@ final class AuthDatabaseSupportTest {
     assertThat(provisionRequest.displayName()).isEqualTo("Ada Lovelace");
     assertThat(provisionRequest.sessionTokenHashBytes()).isEqualTo(rawHash);
     assertThat(provisionRequest.factors()).containsExactly(AUTH_CODE_FACTOR);
+    assertThat(provisionRequest.grantInstanceAdminIfVerifiedEmailMatches()).isFalse();
     assertThat(provisionRequest.toString())
         .doesNotContain(provisionRequest.sessionTokenHashBase64Url())
-        .contains("[REDACTED]");
+        .contains("[REDACTED]")
+        .contains("grantInstanceAdminIfVerifiedEmailMatches=false");
+
+    var bootstrapRequest =
+        OidcProvisionRequest.create(
+            PROVIDER_ID,
+            "google-sub-42",
+            "  Founder@Example.ORG  ",
+            "Ada Lovelace",
+            rawHash,
+            CREATED_AT,
+            EXPIRES_AT,
+            ImmutableList.of(AUTH_CODE_FACTOR),
+            true);
+    assertThat(bootstrapRequest.email()).isEqualTo("founder@example.org");
+    assertThat(bootstrapRequest.grantInstanceAdminIfVerifiedEmailMatches()).isTrue();
+    assertThat(bootstrapRequest.toString())
+        .doesNotContain(bootstrapRequest.sessionTokenHashBase64Url())
+        .contains("grantInstanceAdminIfVerifiedEmailMatches=true");
+  }
+
+  @Test
+  void normalizeEmail_controlCharInvalidSyntaxAndNbsp_throwsIllegalArgumentException() {
+    assertThatThrownBy(() -> AuthDatabaseSupport.normalizeEmail("email", "bad\n@example.com"))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("control characters");
+    assertThatThrownBy(() -> AuthDatabaseSupport.normalizeEmail("email", "not-an-email"))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("email");
+    assertThatThrownBy(() -> AuthDatabaseSupport.normalizeEmail("email", "ada@example.com\u00A0"))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("email");
   }
 }

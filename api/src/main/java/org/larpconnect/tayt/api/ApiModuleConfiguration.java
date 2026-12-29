@@ -9,6 +9,8 @@ import org.larpconnect.tayt.api.profile.ProfileController;
 import org.larpconnect.tayt.api.profile.ProfileService;
 import org.larpconnect.tayt.api.profile.PronounPresetController;
 import org.larpconnect.tayt.api.profile.PronounPresetService;
+import org.larpconnect.tayt.api.studio.StudioController;
+import org.larpconnect.tayt.api.studio.StudioService;
 import org.larpconnect.tayt.api.web.ApiExceptionHandler;
 import org.larpconnect.tayt.api.web.ApiMutationGuardFilter;
 import org.larpconnect.tayt.api.web.ApiSecurityHeadersFilter;
@@ -70,6 +72,13 @@ public final class ApiModuleConfiguration {
     return PronounPresetController.create(pronounPresetService, authHttpSettings);
   }
 
+  /** Registers the public {@link StudioController} exposing {@code /api/v1/studios*} endpoints. */
+  @Bean
+  public StudioController studioController(
+      StudioService studioService, AuthHttpSettings authHttpSettings) {
+    return StudioController.create(studioService, authHttpSettings);
+  }
+
   /** Registers the {@link ApiSecurityHeadersFilter} applying defense-in-depth HTTP headers. */
   @Bean
   public ApiSecurityHeadersFilter apiSecurityHeadersFilter() {
@@ -93,7 +102,7 @@ public final class ApiModuleConfiguration {
 
   /**
    * Registers the fail-closed {@link ApiExceptionHandler} scoped to {@link AuthController}, {@link
-   * ProfileController}, and {@link PronounPresetController}.
+   * ProfileController}, {@link PronounPresetController}, and {@link StudioController}.
    */
   @Bean
   public ApiExceptionHandler apiExceptionHandler() {

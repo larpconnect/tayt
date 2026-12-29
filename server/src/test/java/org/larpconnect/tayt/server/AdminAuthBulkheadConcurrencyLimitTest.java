@@ -39,7 +39,8 @@ import org.springframework.test.web.servlet.client.RestTestClient;
       "tayt.auth.google.client-secret=bulkhead-secret",
       "tayt.auth.google.issuer-uri=https://accounts.google.com",
       "tayt.public-base-url=http://localhost:8080",
-      "tayt.auth.admin.max-concurrency=1"
+      "tayt.auth.admin.max-concurrency=2",
+      "tayt.studios.create.max-concurrency=1"
     })
 final class AdminAuthBulkheadConcurrencyLimitTest {
   private static final String SESSION_COOKIE = "tayt_session=bulkhead-session";
@@ -65,17 +66,18 @@ final class AdminAuthBulkheadConcurrencyLimitTest {
   }
 
   @Test
-  void sharedAdminAuthBulkhead_whenSolePermitHeld_rejectsSessionLogoutAndCallbackWith503()
+  void sharedAdminAuthBulkhead_whenAllPermitsHeld_rejectsSessionLogoutAndCallbackWith503()
       throws Exception {
     var xsrfToken = fetchXsrfToken();
-    var entered = new CountDownLatch(1);
+    var entered = new CountDownLatch(2);
     var release = new CountDownLatch(1);
     var userId = uuidGenerator.nextUserId();
     var publicId = uuidGenerator.nextPublicUserId();
     when(userAccountRepository.findAccountById(userId))
         .thenReturn(
             Optional.of(
-                new UserAccountSnapshot(userId, publicId, "Ada Lovelace", "ada@skein.dev", false)));
+                new UserAccountSnapshot(
+                    userId, publicId, "Ada Lovelace", "ada@skein.dev", false, false, 0)));
     when(adminAuthRepository.findActiveSession(any(), any()))
         .thenAnswer(ignored -> {
           entered.countDown();
@@ -91,9 +93,10 @@ final class AdminAuthBulkheadConcurrencyLimitTest {
                   ImmutableList.of()));
         });
 
-    try (var executor = Executors.newSingleThreadExecutor()) {
+    try (var executor = Executors.newFixedThreadPool(2)) {
       try {
-        final var holder = executor.submit(() -> getSession().getStatus().value());
+        final var holder1 = executor.submit(() -> getSession().getStatus().value());
+        final var holder2 = executor.submit(() -> getSession().getStatus().value());
         assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
 
         assertBusy503("GET", "/api/auth/session", this::getSession);
@@ -101,7 +104,8 @@ final class AdminAuthBulkheadConcurrencyLimitTest {
         assertBusy503("GET", "/api/auth/callback/google", this::getCallback);
 
         release.countDown();
-        assertThat(holder.get(5, TimeUnit.SECONDS)).isEqualTo(200);
+        assertThat(holder1.get(5, TimeUnit.SECONDS)).isEqualTo(200);
+        assertThat(holder2.get(5, TimeUnit.SECONDS)).isEqualTo(200);
       } finally {
         release.countDown();
       }

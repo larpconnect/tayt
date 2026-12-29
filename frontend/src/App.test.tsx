@@ -18,6 +18,7 @@ const ONBOARDED_USER = {
   displayName: "Ada Lovelace",
   primaryEmail: "ada@example.com",
   onboardingCompleted: true,
+  instanceAdmin: false,
 };
 
 const NEW_USER = {
@@ -25,6 +26,14 @@ const NEW_USER = {
   displayName: "Alice Vane",
   primaryEmail: "alice@example.org",
   onboardingCompleted: false,
+  instanceAdmin: false,
+};
+
+const DEFAULT_STUDIO_POLICY = {
+  mode: "ADMIN_ONLY" as const,
+  maxOwnedStudiosPerUser: 3,
+  ownedStudioCount: 0,
+  canCreateStudio: false,
 };
 
 const SEEDED_PRESETS = [
@@ -164,11 +173,18 @@ describe("App", () => {
           authenticated: true,
           googleLoginEnabled: true,
           user: NEW_USER,
+          studioRegistration: DEFAULT_STUDIO_POLICY,
         });
       }
       if (input === "/api/v1/pronounPresets?pageSize=100") {
         return jsonResponse(200, {
           pronounPresets: SEEDED_PRESETS,
+          nextPageToken: "",
+        });
+      }
+      if (input === "/api/v1/studios?mine=true&pageSize=100") {
+        return jsonResponse(200, {
+          studios: [],
           nextPageToken: "",
         });
       }
@@ -262,6 +278,7 @@ describe("App", () => {
           authenticated: true,
           googleLoginEnabled: true,
           user: NEW_USER,
+          studioRegistration: DEFAULT_STUDIO_POLICY,
         });
       }
       if (input === "/api/v1/pronounPresets?pageSize=100") {
@@ -327,10 +344,17 @@ describe("App", () => {
           authenticated: true,
           googleLoginEnabled: true,
           user: ONBOARDED_USER,
+          studioRegistration: DEFAULT_STUDIO_POLICY,
         });
       }
       if (input === "/api/v1/users/me/profile" && (init?.method ?? "GET") === "GET") {
         return jsonResponse(200, ONBOARDED_PROFILE);
+      }
+      if (input === "/api/v1/studios?mine=true&pageSize=100") {
+        return jsonResponse(200, {
+          studios: [],
+          nextPageToken: "",
+        });
       }
       if (input === "/api/v1/pronounPresets?pageSize=100") {
         return jsonResponse(200, {
@@ -440,8 +464,12 @@ describe("App", () => {
             authenticated: true,
             googleLoginEnabled: true,
             user: ONBOARDED_USER,
+            studioRegistration: DEFAULT_STUDIO_POLICY,
           }),
         );
+      }
+      if (input === "/api/v1/studios?mine=true&pageSize=100") {
+        return Promise.resolve(jsonResponse(200, { studios: [], nextPageToken: "" }));
       }
       if (input === "/api/v1/users/me/profile") {
         profileFetchCount += 1;
@@ -530,10 +558,14 @@ describe("App", () => {
           authenticated: true,
           googleLoginEnabled: true,
           user: ONBOARDED_USER,
+          studioRegistration: DEFAULT_STUDIO_POLICY,
         });
       }
       if (input === "/api/v1/users/me/profile") {
         return jsonResponse(200, ONBOARDED_PROFILE);
+      }
+      if (input === "/api/v1/studios?mine=true&pageSize=100") {
+        return jsonResponse(200, { studios: [], nextPageToken: "" });
       }
       if (input === "/api/auth/logout" && init?.method === "POST") {
         logoutAttempts += 1;
@@ -585,8 +617,12 @@ describe("App", () => {
             authenticated: true,
             googleLoginEnabled: true,
             user: ONBOARDED_USER,
+            studioRegistration: DEFAULT_STUDIO_POLICY,
           }),
         );
+      }
+      if (input === "/api/v1/studios?mine=true&pageSize=100") {
+        return Promise.resolve(jsonResponse(200, { studios: [], nextPageToken: "" }));
       }
       if (input === "/api/v1/users/me/profile") {
         profileCalls += 1;
@@ -647,6 +683,7 @@ describe("App", () => {
             authenticated: true,
             googleLoginEnabled: true,
             user: NEW_USER,
+            studioRegistration: DEFAULT_STUDIO_POLICY,
           }),
         );
       }
@@ -720,7 +757,11 @@ describe("App", () => {
             authenticated: true,
             googleLoginEnabled: true,
             user: ONBOARDED_USER,
+            studioRegistration: DEFAULT_STUDIO_POLICY,
           });
+        }
+        if (input === "/api/v1/studios?mine=true&pageSize=100") {
+          return jsonResponse(200, { studios: [], nextPageToken: "" });
         }
         if (input === "/api/v1/users/me/profile") {
           return unauthorizedProblem("/api/v1/users/me/profile", "Your session has expired.");
@@ -750,6 +791,7 @@ describe("App", () => {
             authenticated: true,
             googleLoginEnabled: false,
             user: NEW_USER,
+            studioRegistration: DEFAULT_STUDIO_POLICY,
           });
         }
         if (input === "/api/v1/pronounPresets?pageSize=100") {
@@ -779,6 +821,7 @@ describe("App", () => {
             authenticated: true,
             googleLoginEnabled: true,
             user: NEW_USER,
+            studioRegistration: DEFAULT_STUDIO_POLICY,
           });
         }
         if (input === "/api/v1/pronounPresets?pageSize=100") {
@@ -820,8 +863,12 @@ describe("App", () => {
               authenticated: true,
               googleLoginEnabled: true,
               user: ONBOARDED_USER,
+              studioRegistration: DEFAULT_STUDIO_POLICY,
             }),
           );
+        }
+        if (input === "/api/v1/studios?mine=true&pageSize=100") {
+          return Promise.resolve(jsonResponse(200, { studios: [], nextPageToken: "" }));
         }
         if (input === "/api/v1/users/me/profile" && (init?.method ?? "GET") === "GET") {
           return Promise.resolve(jsonResponse(200, ONBOARDED_PROFILE));
@@ -1029,11 +1076,15 @@ describe("App", () => {
             authenticated: true,
             googleLoginEnabled: true,
             user: ONBOARDED_USER,
+            studioRegistration: DEFAULT_STUDIO_POLICY,
           }),
         );
       }
       if (input === "/api/v1/users/me/profile") {
         return Promise.resolve(jsonResponse(200, ONBOARDED_PROFILE));
+      }
+      if (input === "/api/v1/studios?mine=true&pageSize=100") {
+        return Promise.resolve(jsonResponse(200, { studios: [], nextPageToken: "" }));
       }
       logoutSignal = init?.signal;
       return new Promise<Response>((resolve) => {
@@ -1071,6 +1122,7 @@ describe("App", () => {
             authenticated: true,
             googleLoginEnabled: true,
             user: NEW_USER,
+            studioRegistration: DEFAULT_STUDIO_POLICY,
           }),
         );
       }
@@ -1115,11 +1167,15 @@ describe("App", () => {
             authenticated: true,
             googleLoginEnabled: true,
             user: ONBOARDED_USER,
+            studioRegistration: DEFAULT_STUDIO_POLICY,
           }),
         );
       }
       if (input === "/api/v1/users/me/profile" && (init?.method ?? "GET") === "GET") {
         return Promise.resolve(jsonResponse(200, ONBOARDED_PROFILE));
+      }
+      if (input === "/api/v1/studios?mine=true&pageSize=100") {
+        return Promise.resolve(jsonResponse(200, { studios: [], nextPageToken: "" }));
       }
       if (input === "/api/v1/pronounPresets?pageSize=100") {
         return Promise.resolve(jsonResponse(200, { pronounPresets: [], nextPageToken: "" }));

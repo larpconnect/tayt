@@ -8,6 +8,7 @@ import java.time.ZoneOffset;
 import java.util.Arrays;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -15,6 +16,8 @@ import org.jspecify.annotations.Nullable;
 import org.larpconnect.tayt.common.crypto.TokenDigests;
 import org.larpconnect.tayt.common.id.PublicUserId;
 import org.larpconnect.tayt.common.id.UserId;
+import org.larpconnect.tayt.common.text.BasicEmails;
+import org.larpconnect.tayt.common.text.ControlCharacters;
 import org.larpconnect.tayt.database.user.OnboardingCompletionRecord;
 import org.larpconnect.tayt.database.user.UserProfileRecord;
 import org.springframework.dao.DuplicateKeyException;
@@ -38,6 +41,17 @@ final class AuthDatabaseSupport {
 
   static String normalizeLowercaseKey(String fieldName, String value) {
     return requireNonBlankTrimmed(fieldName, value).toLowerCase(Locale.ROOT);
+  }
+
+  static String normalizeEmail(String fieldName, String value) {
+    if (ControlCharacters.containsControlChar(value)) {
+      throw new IllegalArgumentException(fieldName + " must not contain control characters");
+    }
+    var normalized = BasicEmails.normalize(value);
+    if (!BasicEmails.isValid(normalized)) {
+      throw new IllegalArgumentException(fieldName + " must be a valid email address");
+    }
+    return normalized;
   }
 
   static String requireNonBlankTrimmed(String fieldName, String value) {
@@ -154,6 +168,14 @@ final class AuthDatabaseSupport {
       return new OidcProvisionOutcome.EmailAlreadyRegistered();
     }
     return onEmailAvailable.get();
+  }
+
+  static boolean routeInstanceAdminBootstrapGrant(
+      boolean grantIfVerifiedEmailMatches, BooleanSupplier onGrantRequested) {
+    if (!grantIfVerifiedEmailMatches) {
+      return false;
+    }
+    return onGrantRequested.getAsBoolean();
   }
 
   static Optional<UserSessionRecord> assembleActiveSession(

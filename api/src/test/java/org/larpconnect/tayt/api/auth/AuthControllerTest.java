@@ -63,9 +63,12 @@ final class AuthControllerTest {
 
   @Test
   void session_authenticated_returns200WithPublicUserAndNoSetCookie() {
-    var user = new AuthenticatedUserResponse(PUBLIC_USER_ID, "Morgan", "morgan@example.com", false);
+    var user =
+        new AuthenticatedUserResponse(PUBLIC_USER_ID, "Morgan", "morgan@example.com", false, true);
+    var policy =
+        new StudioRegistrationPolicyResponse(StudioRegistrationMode.ADMIN_ONLY, 3, 0, true);
     var service = new RecordingAuthSessionService();
-    service.sessionResult = new SessionLookupResult.Authenticated(true, user);
+    service.sessionResult = new SessionLookupResult.Authenticated(true, user, policy);
     var controller = AuthController.create(service, HTTP_SETTINGS);
     var headers = new HttpHeaders();
     headers.add(HttpHeaders.COOKIE, "tayt_session=valid-token");
@@ -75,7 +78,8 @@ final class AuthControllerTest {
     assertThat(service.invocations).containsExactly(new Invocation(PRINCIPAL, true));
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
     assertThat(response.getHeaders().get(HttpHeaders.SET_COOKIE)).isNull();
-    assertThat(response.getBody()).isEqualTo(new AuthSessionResponse.Authenticated(true, user));
+    assertThat(response.getBody())
+        .isEqualTo(new AuthSessionResponse.Authenticated(true, user, policy));
   }
 
   private record Invocation(

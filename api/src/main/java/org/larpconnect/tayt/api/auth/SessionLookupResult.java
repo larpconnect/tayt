@@ -15,9 +15,13 @@ public sealed interface SessionLookupResult
    *
    * @param googleLoginEnabled whether Google OIDC login is currently enabled
    * @param user authenticated User public projection
+   * @param studioRegistration active Studio registration policy and caller quota summary
    */
   @Immutable
-  record Authenticated(boolean googleLoginEnabled, AuthenticatedUserResponse user)
+  record Authenticated(
+      boolean googleLoginEnabled,
+      AuthenticatedUserResponse user,
+      StudioRegistrationPolicyResponse studioRegistration)
       implements SessionLookupResult {}
 
   /**

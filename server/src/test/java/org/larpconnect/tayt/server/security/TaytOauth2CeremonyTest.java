@@ -44,6 +44,7 @@ import org.larpconnect.tayt.server.auth.OidcDiscoveryResult;
 import org.larpconnect.tayt.server.auth.OidcJwksUnavailableException;
 import org.larpconnect.tayt.server.auth.OidcProviderMetadata;
 import org.larpconnect.tayt.server.auth.OidcTokenExchangeResult;
+import org.larpconnect.tayt.server.config.AdminBootstrapSettings;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataAccessResourceFailureException;
@@ -277,13 +278,16 @@ final class TaytOauth2CeremonyTest {
             LazyGoogleClientRegistrationRepository.create(CONFIGURED, HTTP_SETTINGS, initiator)
                 .findByRegistrationId("google"));
     var bulkhead = AdminAuthBulkhead.create(adminAuthRepository);
+    var bootstrapSettings =
+        AdminBootstrapSettings.fromRawEmails(ImmutableList.of("ADA@example.com"));
     var userService =
-        TaytOidcUserService.create(bulkhead, HTTP_SETTINGS, tokenGenerator, FIXED_CLOCK);
+        TaytOidcUserService.create(
+            bulkhead, HTTP_SETTINGS, bootstrapSettings, tokenGenerator, FIXED_CLOCK);
     var userId = uuidGenerator.nextUserId();
     var publicId = uuidGenerator.nextPublicUserId();
     when(tokenGenerator.nextToken()).thenReturn("raw-sess-1", "raw-sess-2");
     when(adminAuthRepository.provisionOrResolveOidcUserAndCreateSession(any()))
-        .thenReturn(new OidcProvisionOutcome.Provisioned(userId, publicId))
+        .thenReturn(new OidcProvisionOutcome.Provisioned(userId, publicId, true))
         .thenReturn(new OidcProvisionOutcome.EmailAlreadyRegistered());
     var idToken = validIdToken(true);
     var oidcUser =

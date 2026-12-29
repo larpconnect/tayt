@@ -416,7 +416,7 @@ final class ServerAuthFlowTest {
                       req.createdAt(),
                       req.sessionExpiresAt(),
                       req.factors()));
-          return new OidcProvisionOutcome.Provisioned(state.userId(), state.publicId());
+          return new OidcProvisionOutcome.Provisioned(state.userId(), state.publicId(), false);
         });
     when(adminAuthRepository.findActiveSession(any(), any()))
         .thenAnswer(invocation -> {
@@ -432,7 +432,13 @@ final class ServerAuthFlowTest {
         .thenReturn(
             Optional.of(
                 new UserAccountSnapshot(
-                    state.userId(), state.publicId(), "Ada Lovelace", "ada@skein.dev", false)));
+                    state.userId(),
+                    state.publicId(),
+                    "Ada Lovelace",
+                    "ada@skein.dev",
+                    false,
+                    false,
+                    0)));
   }
 
   private static void assertSingleAuthCodeFactor(Map<String, UserSessionRecord> sessions) {

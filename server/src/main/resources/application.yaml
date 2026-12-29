@@ -127,3 +127,17 @@ tayt:
     max-concurrency: 3
     presets:
       max-concurrency: 3
+  admin:
+    bootstrap-emails: []
+  # Bounded below the 10-connection @Primary tayt_user HikariCP RLS pool so authenticated Studio
+  # reads reserve headroom for session, profile, and health reads.
+  studios:
+    registration:
+      mode: ADMIN_ONLY
+      max-owned-studios-per-user: 3
+    max-concurrency: 3
+    # Bounded strictly below tayt.auth.admin.max-concurrency so bursty POST /api/v1/studios calls
+    # fail closed with HTTP 503 without starving session lookups, OIDC logins/callbacks, or logout
+    # revocations on adminAuthBulkhead.
+    create:
+      max-concurrency: 2

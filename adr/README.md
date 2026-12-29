@@ -22,6 +22,7 @@ This directory records the accepted architectural decisions governing **Tayt** (
 | [ADR-0014](0014-expose-read-only-admin-tables-to-userland-and-decompose-optional-profile-facts.md) | Read-Only `tayt_admin` Lifecycle/Reference Tables for `tayt_user` and `1:0..1` Optional Profile Projections | Accepted | 2026-12-26 |
 | [ADR-0015](0015-adopt-spring-security-filter-chain-spa-csrf-and-hashed-admin-storage-spis.md) | Adopt Spring Security 7 `SecurityFilterChain`, SPA CSRF (`XSRF-TOKEN`), and Hashed `tayt_admin` Storage SPIs | Accepted | 2026-12-27 |
 | [ADR-0016](0016-standardize-layered-yaml-configtree-and-explicit-record-configuration-properties.md) | Standardize Runtime Configuration on Layered Spring Boot YAML, `configtree` Secret Mounts, and Module-Scoped `@EnableConfigurationProperties` Java 25 Records | Accepted | 2026-12-28 |
+| [ADR-0017](0017-partition-instance-admins-and-directory-readable-studios-with-non-uuid-aliases.md) | Partition Platform `instance_admins` and Directory-Readable `tayt_user.studios` with Non-UUID `[a-z]` Kebab-Case Aliases | Accepted | 2026-12-29 |
 
 ## Related Documentation
 

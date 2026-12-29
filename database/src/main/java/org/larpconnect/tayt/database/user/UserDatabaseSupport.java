@@ -78,6 +78,13 @@ final class UserDatabaseSupport {
     return sortOrder;
   }
 
+  static int requireNonNegativeCount(String fieldName, int value) {
+    if (value < 0) {
+      throw new IllegalArgumentException(fieldName + " must not be negative: " + value);
+    }
+    return value;
+  }
+
   static OffsetDateTime toUtcOffsetDateTime(Instant instant) {
     return OffsetDateTime.ofInstant(instant, ZoneOffset.UTC);
   }
