@@ -2,11 +2,13 @@ package org.larpconnect.tayt.database;
 
 import static java.util.Objects.requireNonNull;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.larpconnect.tayt.database.health.SelectOneJdbcStubs.stubSelectOne;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.zaxxer.hikari.HikariDataSource;
+import java.time.Duration;
 import java.util.Map;
 import java.util.Optional;
 import javax.sql.DataSource;
@@ -23,9 +25,9 @@ import org.larpconnect.tayt.database.user.PronounPresetRepository;
 import org.larpconnect.tayt.database.user.UserAccountRepository;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.beans.factory.BeanCreationException;
 import org.springframework.boot.health.contributor.Status;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
-import org.springframework.context.support.PropertySourcesPlaceholderConfigurer;
 import org.springframework.core.env.MapPropertySource;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -67,7 +69,8 @@ final class DatabaseModuleConfigurationTest {
     var configuration = new DatabaseModuleConfiguration();
     var indicator =
         configuration.databaseHealthIndicator(
-            configuration.databaseProbe(userJdbcClient, adminJdbcClient, "PT1S"));
+            configuration.databaseProbe(
+                userJdbcClient, adminJdbcClient, defaultDatabaseProperties()));
 
     var health = indicator.health();
 
@@ -83,7 +86,8 @@ final class DatabaseModuleConfigurationTest {
     var configuration = new DatabaseModuleConfiguration();
     var indicator =
         configuration.databaseHealthIndicator(
-            configuration.databaseProbe(userJdbcClient, adminJdbcClient, "PT1S"));
+            configuration.databaseProbe(
+                userJdbcClient, adminJdbcClient, defaultDatabaseProperties()));
 
     var health = indicator.health();
 
@@ -102,7 +106,8 @@ final class DatabaseModuleConfigurationTest {
     var configuration = new DatabaseModuleConfiguration();
     var indicator =
         configuration.databaseHealthIndicator(
-            configuration.databaseProbe(userJdbcClient, adminJdbcClient, "PT1S"));
+            configuration.databaseProbe(
+                userJdbcClient, adminJdbcClient, defaultDatabaseProperties()));
 
     var health = indicator.health();
 
@@ -119,7 +124,8 @@ final class DatabaseModuleConfigurationTest {
     var configuration = new DatabaseModuleConfiguration();
     var indicator =
         configuration.databaseHealthIndicator(
-            configuration.databaseProbe(userJdbcClient, adminJdbcClient, "PT1S"));
+            configuration.databaseProbe(
+                userJdbcClient, adminJdbcClient, defaultDatabaseProperties()));
 
     var health = indicator.health();
 
@@ -217,10 +223,11 @@ final class DatabaseModuleConfigurationTest {
             Map.entry("tayt.database.user.password", "user-pass"),
             Map.entry("tayt.database.admin.username", "custom_admin"),
             Map.entry("tayt.database.admin.password", "admin-pass"),
-            Map.entry("tayt.database.hikari.initialization-fail-timeout", "-1"),
-            Map.entry("tayt.database.hikari.connection-timeout-ms", "1500"),
-            Map.entry("tayt.database.hikari.validation-timeout-ms", "750"),
-            Map.entry("tayt.database.query-timeout-seconds", "3"),
+            Map.entry("tayt.database.hikari.initialization-fail-timeout-ms", "-1"),
+            Map.entry("tayt.database.hikari.connection-timeout", "1500ms"),
+            Map.entry("tayt.database.hikari.validation-timeout", "750ms"),
+            Map.entry("tayt.database.query-timeout", "3s"),
+            Map.entry("tayt.database.health-probe.cache-ttl", "0s"),
             Map.entry("tayt.database.user.max-pool-size", "16"),
             Map.entry("tayt.database.admin.max-pool-size", "4"));
 
@@ -252,14 +259,39 @@ final class DatabaseModuleConfigurationTest {
     }
   }
 
+  @Test
+  void springContext_invalidQueryTimeoutPoolSizeOrUnknownKey_failsFastAtStartup() {
+    assertThatThrownBy(() -> createContext(Map.of("tayt.database.query-timeout", "500ms")))
+        .isInstanceOf(BeanCreationException.class)
+        .hasRootCauseInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> createContext(Map.of("tayt.database.user.max-pool-size", "0")))
+        .isInstanceOf(BeanCreationException.class)
+        .hasRootCauseInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() -> createContext(Map.of("tayt.database.user.max-pool-size", "201")))
+        .isInstanceOf(BeanCreationException.class)
+        .hasRootCauseInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(
+            () -> createContext(Map.of("tayt.database.migration.password", "forbidden-secret")))
+        .isInstanceOf(Exception.class)
+        .hasMessageNotContaining("forbidden-secret");
+  }
+
+  private static DatabaseProperties defaultDatabaseProperties() {
+    return new DatabaseProperties(
+        "jdbc:postgresql://localhost:5432/tayt",
+        new DatabaseProperties.UserPool("tayt_user", "", 10),
+        new DatabaseProperties.AdminPool("tayt_admin", "", 5),
+        new DatabaseProperties.Hikari(-1L, Duration.ofSeconds(2), Duration.ofSeconds(1)),
+        Duration.ofSeconds(2),
+        new DatabaseProperties.HealthProbe(Duration.ofSeconds(1)));
+  }
+
   private AnnotationConfigApplicationContext createContext(Map<String, Object> properties) {
     var context = new AnnotationConfigApplicationContext();
     context
         .getEnvironment()
         .getPropertySources()
         .addFirst(new MapPropertySource("test", properties));
-    context.registerBean(
-        PropertySourcesPlaceholderConfigurer.class, PropertySourcesPlaceholderConfigurer::new);
     context.register(DatabaseModuleConfiguration.class, DualDatabaseConsumer.class);
     context.refresh();
     return context;

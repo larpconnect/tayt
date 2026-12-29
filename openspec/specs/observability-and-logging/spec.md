@@ -24,10 +24,10 @@ The `:test` module SHALL expose `ch.qos.logback:logback-classic` in `api` scope 
 - **THEN** `logback-test.xml` is absent from both runtime distributions, leaving `:migration` governed by `migration/src/main/resources/logback.xml` and `:server` governed by `server/src/main/resources/logback-spring.xml`
 
 ### Requirement: Elastic Common Schema structured JSON console logging in `:server`
-The `:server` application SHALL configure Spring Boot `4.2` structured console logging in Elastic Common Schema (`ecs`) format via `server/src/main/resources/logback-spring.xml` (`structured-console-appender.xml` / `StructuredLogEncoder`) and `logging.structured.format.console=ecs`, writing single-line JSON objects to standard output for every `:server` log event.
+The `:server` application SHALL configure Spring Boot `4.2` structured console logging in Elastic Common Schema (`ecs`) format via `server/src/main/resources/logback-spring.xml` (`structured-console-appender.xml` / `StructuredLogEncoder`) and `logging.structured.format.console: ecs` in `server/src/main/resources/application.yaml`, writing single-line JSON objects to standard output for every `:server` log event.
 
 #### Scenario: Server emits single-line ECS JSON records with service metadata
-- **GIVEN** `:server` runs with its production `logback-spring.xml` and `application.properties` configuration
+- **GIVEN** `:server` runs with its production `logback-spring.xml` and `application.yaml` configuration
 - **WHEN** `:server` logs an informational startup or operational event
 - **THEN** standard output receives a single newline-delimited valid JSON object containing `@timestamp`, non-blank `ecs.version`, `service.name` equal to `"tayt-server"`, `log.level`, `log.logger`, `process.thread.name`, and `message`
 
@@ -42,7 +42,7 @@ The `:server` application SHALL configure Spring Boot `4.2` structured console l
 - **THEN** the entire log record remains a single valid JSON line containing structured `error.type`, `error.message`, and `error.stack_trace` fields rather than unescaped multi-line plain-text stack traces
 
 ### Requirement: In-process OpenTelemetry tracing and async MDC context propagation with quiet-by-default OTLP export
-The `:server` **Module Composition Root** SHALL enable `spring-boot-starter-opentelemetry` with `open-telemetry` conventions, `trace-id-ratio` `1.0` sampling, W3C-only inbound consumption, baggage disabled, and auto-configured async MDC propagation, while disabling OTLP trace, metric, and log exporters by default and keeping external OIDC calls non-propagating.
+The `:server` **Module Composition Root** SHALL enable `spring-boot-starter-opentelemetry` in `server/src/main/resources/application.yaml` using standard `management.*` keys (`open-telemetry` conventions, `trace-id-ratio` `1.0` sampling, W3C-only inbound consumption, baggage disabled, and auto-configured async MDC propagation, with zero custom `TAYT_OTEL_*` wrapper placeholders), while disabling OTLP trace, metric, and log exporters by default and keeping external OIDC calls non-propagating.
 
 #### Scenario: Inbound HTTP request without traceparent generates fresh OpenTelemetry traceId and spanId in MDC
 - **GIVEN** `:server` is running and receives an HTTP request without a `traceparent` header
@@ -60,7 +60,7 @@ The `:server` **Module Composition Root** SHALL enable `spring-boot-starter-open
 - **THEN** the auto-configured `ContextPropagatingTaskDecorator` restores the parent `traceId` into SLF4J MDC on the worker thread for the duration of the task and clears it afterward
 
 #### Scenario: Standalone server startup and request handling emit zero OTLP collector connection errors by default
-- **GIVEN** `:server` starts and serves traffic with no OTLP collector listening on `localhost:4317` or `localhost:4318` and no `OTEL_EXPORTER_OTLP_*` overrides supplied
+- **GIVEN** `:server` starts and serves traffic with no OTLP collector listening on `localhost:4317` or `localhost:4318` and no `management.*` OTLP export or `OTEL_EXPORTER_OTLP_*` overrides supplied
 - **WHEN** requests, external OIDC calls, and background cleanup tasks execute
 - **THEN** in-process span creation and MDC **Correlation ID** population remain active, caller `traceparent`/`tracestate` headers are not leaked to external OIDC endpoints, and zero OTLP network export attempts or `ConnectException` errors are logged
 

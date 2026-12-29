@@ -38,7 +38,7 @@ import org.springframework.test.web.servlet.client.RestTestClient;
       "tayt.auth.google.client-id=bulkhead-client",
       "tayt.auth.google.client-secret=bulkhead-secret",
       "tayt.auth.google.issuer-uri=https://accounts.google.com",
-      "tayt.auth.public-base-url=http://localhost:8080",
+      "tayt.public-base-url=http://localhost:8080",
       "tayt.auth.admin.max-concurrency=1"
     })
 final class AdminAuthBulkheadConcurrencyLimitTest {

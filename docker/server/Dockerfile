@@ -80,15 +80,15 @@ RUN ./gradlew --no-daemon :migration:installDist :server:installDist -x check \
     && rm -f /workspace/server/build/install/server/bin/server.bat
 
 FROM eclipse-temurin:25.0.5.1_2-jre-noble AS runtime
-RUN groupadd --system tayt \
-    && useradd --system --gid tayt --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin tayt
+RUN groupadd --system --gid 10001 tayt \
+    && useradd --system --uid 10001 --gid 10001 --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin tayt
 
 WORKDIR /opt/tayt
 COPY --from=build /workspace/migration/build/install/migration /opt/tayt/migration
 COPY --from=build /workspace/server/build/install/server /opt/tayt/server
 COPY --chmod=0755 docker/server/entrypoint.sh /opt/tayt/entrypoint.sh
 
-USER tayt:tayt
+USER 10001:10001
 
 EXPOSE 8080 8081
 

@@ -33,7 +33,7 @@ import org.springframework.test.web.servlet.client.RestTestClient;
       "tayt.auth.google.client-id=limit-client",
       "tayt.auth.google.client-secret=limit-secret",
       "tayt.auth.google.issuer-uri=https://accounts.google.com",
-      "tayt.auth.public-base-url=http://localhost:8080",
+      "tayt.public-base-url=http://localhost:8080",
       "tayt.auth.login.max-concurrency=1"
     })
 final class LoginConcurrencyLimitTest {

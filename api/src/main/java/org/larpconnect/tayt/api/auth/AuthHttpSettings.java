@@ -18,7 +18,7 @@ import java.util.Locale;
 @Immutable
 public record AuthHttpSettings(
     URI publicBaseUrl, String sessionCookieName, Duration sessionTtl, String oauthStateCookieName) {
-  /** Default public base URL when {@code tayt.auth.public-base-url} is unset or blank. */
+  /** Default public base URL when {@code tayt.public-base-url} is unset or blank. */
   public static final URI DEFAULT_PUBLIC_BASE_URL = URI.create("http://localhost:8080");
 
   /** Default browser session cookie name when {@code tayt.auth.session.cookie-name} is blank. */
@@ -40,6 +40,8 @@ public record AuthHttpSettings(
   public static final String DEFAULT_OAUTH_STATE_COOKIE_NAME = "tayt_oauth_state";
 
   private static final int MAX_COOKIE_NAME_LENGTH = 128;
+  private static final int MAX_PORT = 65_535;
+  private static final String RESERVED_CSRF_COOKIE_NAME = "XSRF-TOKEN";
   private static final String HOST_COOKIE_PREFIX = "__Host-";
   private static final String SECURE_COOKIE_PREFIX = "__Secure-";
   private static final String TCHAR_PUNCTUATION = "!#$%&'*+-.^_`|~";
@@ -67,10 +69,16 @@ public record AuthHttpSettings(
     }
   }
 
-  /** Parses {@code rawPublicBaseUrl}, falling back to {@link #DEFAULT_PUBLIC_BASE_URL} if blank. */
+  /**
+   * Parses a non-blank {@code rawPublicBaseUrl} into a {@link URI}, rejecting blank values so
+   * explicit empty overrides cannot silently downgrade cookie security to HTTP defaults.
+   */
   public static URI parsePublicBaseUrl(String rawPublicBaseUrl) {
     var trimmed = rawPublicBaseUrl.trim();
-    return trimmed.isEmpty() ? DEFAULT_PUBLIC_BASE_URL : URI.create(trimmed);
+    if (trimmed.isEmpty()) {
+      throw new IllegalArgumentException("tayt.public-base-url must not be blank");
+    }
+    return URI.create(trimmed);
   }
 
   /**
@@ -79,12 +87,6 @@ public record AuthHttpSettings(
   public static String resolveCookieName(String rawCookieName) {
     var trimmed = rawCookieName.trim();
     return trimmed.isEmpty() ? DEFAULT_SESSION_COOKIE_NAME : trimmed;
-  }
-
-  /** Parses {@code rawSessionTtl}, falling back to {@link #DEFAULT_SESSION_TTL} if blank. */
-  public static Duration parseSessionTtl(String rawSessionTtl) {
-    var trimmed = rawSessionTtl.trim();
-    return trimmed.isEmpty() ? DEFAULT_SESSION_TTL : Duration.parse(trimmed);
   }
 
   /**
@@ -168,6 +170,15 @@ public record AuthHttpSettings(
       throw new IllegalArgumentException(
           fieldName + " must be a valid RFC 6265 token (1-" + MAX_COOKIE_NAME_LENGTH + " chars)");
     }
+    if (RESERVED_CSRF_COOKIE_NAME.equalsIgnoreCase(name)) {
+      throw new IllegalArgumentException(
+          fieldName + " must not collide with reserved CSRF cookie " + RESERVED_CSRF_COOKIE_NAME);
+    }
+    validateCookiePrefix(fieldName, name, secure, disallowedPrefixWhenSecure);
+  }
+
+  private static void validateCookiePrefix(
+      String fieldName, String name, boolean secure, String disallowedPrefixWhenSecure) {
     if (!secure && (name.startsWith(HOST_COOKIE_PREFIX) || name.startsWith(SECURE_COOKIE_PREFIX))) {
       throw new IllegalArgumentException(
           fieldName + " must not use __Host- or __Secure- prefix without an https publicBaseUrl");
@@ -199,11 +210,21 @@ public record AuthHttpSettings(
         scheme == null || (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme));
     if (invalidScheme || uri.getHost() == null || uri.getHost().isBlank()) {
       throw new IllegalArgumentException(
-          "publicBaseUrl must be an absolute http(s) URI with a host: " + uri);
+          "publicBaseUrl must be an absolute http(s) URI with a host: "
+              + sanitizeUriForMessage(uri));
+    }
+    var port = uri.getPort();
+    if (port != -1 && (port < 1 || port > MAX_PORT)) {
+      throw new IllegalArgumentException(
+          "publicBaseUrl port must be between 1 and "
+              + MAX_PORT
+              + ": "
+              + sanitizeUriForMessage(uri));
     }
     if (hasDisallowedUrlComponent(uri)) {
       throw new IllegalArgumentException(
-          "publicBaseUrl must not contain userInfo, query, fragment, or non-root path: " + uri);
+          "publicBaseUrl must not contain userInfo, query, fragment, or non-root path: "
+              + sanitizeUriForMessage(uri));
     }
   }
 
@@ -214,5 +235,17 @@ public record AuthHttpSettings(
         || uri.getRawQuery() != null
         || uri.getRawFragment() != null
         || nonRootPath;
+  }
+
+  private static String sanitizeUriForMessage(URI uri) {
+    var scheme = uri.getScheme();
+    var host = uri.getHost();
+    if (scheme == null || host == null || host.isBlank()) {
+      return "[invalid URI]";
+    }
+    var port = uri.getPort();
+    var base = port == -1 ? scheme + "://" + host : scheme + "://" + host + ":" + port;
+    var path = uri.getRawPath();
+    return path != null && !path.isEmpty() ? base + path : base;
   }
 }

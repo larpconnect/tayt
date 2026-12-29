@@ -33,17 +33,12 @@ export TAYT_DATABASE_MIGRATION_PASSWORD="$(openssl rand -base64 32)"
 export TAYT_DATABASE_ADMIN_PASSWORD="$(openssl rand -base64 32)"
 export TAYT_DATABASE_USER_PASSWORD="$(openssl rand -base64 32)"
 
-# Optional. Leave unset to start with Google sign-in disabled:
-# export TAYT_AUTH_GOOGLE_CLIENT_ID="<your-google-client-id>"
-# export TAYT_AUTH_GOOGLE_CLIENT_SECRET="<your-google-client-secret>"
-# export TAYT_PUBLIC_BASE_URL="http://localhost:8080"
-
 docker compose up --build
 ```
 
-When `server` starts, it runs database migrations from `:migration` first, clears the migration credentials from its environment, and then starts `:server`. Once the containers are healthy, open the Skein web App in a browser at the URL set in `TAYT_PUBLIC_BASE_URL` (default `http://localhost:8080`).
+When `server` starts, it runs database migrations from `:migration` first, clears the migration credentials from its environment, and then starts `:server`. Once the containers are healthy, open the Skein web App in a browser at `http://localhost:8080` (or the URL configured in `tayt.public-base-url`).
 
-You will see the welcome view while signed out. When Google OIDC credentials are configured, signing in takes a new User through first-time onboarding (display name, pronouns, and optional background) and then opens the workspace where they can view and edit their Profile or sign out.
+You will see the welcome view while signed out. To enable Google OIDC sign-in or customize `tayt.public-base-url`, mount an external `/etc/tayt/tayt.yaml` file and `/run/secrets/` directory as described under [Configuration](#configuration). When Google OIDC credentials are configured, signing in takes a new User through first-time onboarding (display name, pronouns, and optional background) and then opens the workspace where they can view and edit their Profile or sign out.
 
 Stop and remove the local stack when you are done:
 
@@ -158,7 +153,16 @@ Planned capabilities for 1.0 include public Event discovery, structured Intake F
 
 ## Configuration
 
-[compose.yaml](compose.yaml) and [server/src/main/resources/application.properties](server/src/main/resources/application.properties) read runtime settings from environment variables.
+`:server` loads runtime configuration in layers (later layers override earlier ones):
+
+1. Packaged defaults in [server/src/main/resources/application.yaml](server/src/main/resources/application.yaml).
+2. Optional external YAML file at `/etc/tayt/tayt.yaml` (or the path set in `TAYT_CONFIG_FILE`).
+3. Optional file-backed secrets in `/run/secrets/tayt/` (or the directory set in `TAYT_SECRETS_DIR`) loaded via Spring Boot `configtree` (each filename matches a property key, such as `tayt.auth.google.client-secret`, `tayt.database.admin.password`, or `tayt.database.user.password`). Using a Tayt-scoped subdirectory isolates application secrets from shared platform mounts such as Kubernetes `/run/secrets/kubernetes.io/serviceaccount`.
+4. Standard Spring Boot relaxed-binding environment variables (`TAYT_*`) and CLI flags (`--tayt.*`). Never pass secrets on the command line (`--tayt.*`), as CLI arguments are visible in process listings (`/proc/<pid>/cmdline`).
+
+When `TAYT_CONFIG_FILE` or `TAYT_SECRETS_DIR` is explicitly set, `:server` fails closed at startup if the configured path is missing or unreadable. When left unset, absent `/etc/tayt/tayt.yaml` and `/run/secrets/tayt/` paths fall back cleanly to packaged defaults.
+
+[compose.yaml](compose.yaml) requires four fail-closed PostgreSQL Ephemeral Credential password variables (`TAYT_DATABASE_SUPERUSER_PASSWORD` is isolated to `database`, and `TAYT_DATABASE_MIGRATION_PASSWORD` is scrubbed by `docker/server/entrypoint.sh` after `:migration` finishes so `:server` never holds DDL credentials):
 
 | Variable | Required | Default | Purpose |
 | --- | --- | --- | --- |
@@ -167,16 +171,52 @@ Planned capabilities for 1.0 include public Event discovery, structured Intake F
 | `TAYT_DATABASE_ADMIN_PASSWORD` | Yes (Compose, `:server`) | None | Password for the `tayt_admin` role used by `:server`. |
 | `TAYT_DATABASE_USER_PASSWORD` | Yes (Compose, `:server`) | None | Password for the `tayt_user` role used by `:server`. |
 | `TAYT_HTTP_PORT` | No | `8080` | Host port mapped to the `haproxy` Front Door Proxy. |
-| `TAYT_PUBLIC_BASE_URL` | No | `http://localhost:8080` | Public origin for OAuth redirects, secure cookies, and same-origin checks. |
-| `TAYT_AUTH_GOOGLE_CLIENT_ID` | No | Empty | Google OAuth 2.0 client ID for sign-in. |
-| `TAYT_AUTH_GOOGLE_CLIENT_SECRET` | No | Empty | Google OAuth 2.0 client secret for sign-in. |
-| `TAYT_AUTH_GOOGLE_ISSUER_URI` | No | `https://accounts.google.com` | OIDC issuer override for `:server`. |
-| `TAYT_DATABASE_NAME` | No | `tayt` | PostgreSQL database name in [compose.yaml](compose.yaml). |
-| `TAYT_DATABASE_URL` | No | `jdbc:postgresql://localhost:5432/tayt` | JDBC connection URL for standalone `:migration` and `:server` runs. |
+| `TAYT_DATABASE_NAME` | No | `tayt` | PostgreSQL database name (`[a-zA-Z0-9_]+`) in [compose.yaml](compose.yaml). |
+| `TAYT_DATABASE_URL` | No | `jdbc:postgresql://localhost:5432/tayt` | PostgreSQL JDBC URL for standalone `:migration` and `:server` runs (append `?sslmode=verify-full` for remote hosts; never embed credentials in the URL). |
+| `TAYT_CONFIG_FILE` | No | `/etc/tayt/tayt.yaml` | External YAML configuration file path imported by `:server` (fails closed when explicitly set to a missing path). |
+| `TAYT_SECRETS_DIR` | No | `/run/secrets/tayt` | Spring Boot `configtree` secret directory imported by `:server` (fails closed when explicitly set to a missing path). |
 
-When `TAYT_AUTH_GOOGLE_CLIENT_ID` or `TAYT_AUTH_GOOGLE_CLIENT_SECRET` is empty, the stack still starts cleanly with Google sign-in disabled. To enable live Google sign-in, configure a Google Cloud OAuth 2.0 Web Application client with `<TAYT_PUBLIC_BASE_URL>/api/auth/callback/google` as an authorized redirect URI.
+To enable live Google sign-in or customize instance settings in Docker Compose, create a local `tayt.yaml` file and secret files (written without trailing newlines for database passwords using `printf '%s' "$SECRET" > secrets/tayt.database.user.password`, and owned with restrictive `0400` permissions for the `server` image's pinned `10001:10001` non-root UID/GID) and mount them via a `compose.override.yaml`:
 
-In-process OpenTelemetry tracing is enabled by default, while external OTLP exporters stay disabled so local runs produce no collector errors. See [server/src/main/resources/application.properties](server/src/main/resources/application.properties) for optional `TAYT_OTEL_*` and concurrency overrides.
+```yaml
+# Example /etc/tayt/tayt.yaml
+tayt:
+  public-base-url: "http://localhost:8080"
+  auth:
+    google:
+      client-id: "<your-google-client-id>"
+      issuer-uri: "https://accounts.google.com"
+```
+
+```yaml
+# Example compose.override.yaml
+services:
+  server:
+    configs:
+      - source: tayt_yaml
+        target: /etc/tayt/tayt.yaml
+        uid: "10001"
+        gid: "10001"
+        mode: 0400
+    secrets:
+      - source: google_client_secret
+        target: /run/secrets/tayt/tayt.auth.google.client-secret
+        uid: "10001"
+        gid: "10001"
+        mode: 0400
+
+configs:
+  tayt_yaml:
+    file: ./tayt.yaml
+
+secrets:
+  google_client_secret:
+    file: ./secrets/tayt.auth.google.client-secret
+```
+
+When `tayt.auth.google.client-id` or `tayt.auth.google.client-secret` is empty, the stack still starts cleanly with Google sign-in disabled. To enable live Google sign-in, configure a Google Cloud OAuth 2.0 Web Application client with `<tayt.public-base-url>/api/auth/callback/google` as an authorized redirect URI.
+
+In-process OpenTelemetry tracing is enabled by default, while external OTLP exporters stay disabled so local runs produce no collector errors. See [server/src/main/resources/application.yaml](server/src/main/resources/application.yaml) for standard `management.*`, `Duration`-typed `tayt.database.*` timeout, and concurrency defaults.
 
 ## Contributing
 

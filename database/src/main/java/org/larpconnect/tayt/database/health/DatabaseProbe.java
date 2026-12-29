@@ -46,22 +46,6 @@ public interface DatabaseProbe {
   }
 
   /**
-   * Parses {@code rawCacheTtl}, falling back to {@link #DEFAULT_CACHE_TTL} when blank and rejecting
-   * negative durations.
-   *
-   * @param rawCacheTtl ISO-8601 duration string
-   * @return parsed non-negative {@link Duration}
-   */
-  static Duration parseCacheTtl(String rawCacheTtl) {
-    var trimmed = rawCacheTtl.trim();
-    var parsed = trimmed.isEmpty() ? DEFAULT_CACHE_TTL : Duration.parse(trimmed);
-    if (parsed.isNegative()) {
-      throw new IllegalArgumentException("health probe cacheTtl must not be negative: " + parsed);
-    }
-    return parsed;
-  }
-
-  /**
    * Checks whether the database responds to a connectivity probe query.
    *
    * @return {@code true} when the probe query returns {@code 1}; {@code false} otherwise

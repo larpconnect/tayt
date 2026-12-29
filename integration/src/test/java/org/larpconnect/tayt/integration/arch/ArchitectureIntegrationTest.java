@@ -214,6 +214,25 @@ final class ArchitectureIntegrationTest {
   }
 
   @Test
+  void productionClasses_configurationBinding_forbidValueAndConfigurationPropertiesScan() {
+    assertThat(PRODUCTION).as("imported production classes").isNotEmpty();
+    var valueAnnotation = "org.springframework.beans.factory.annotation.Value";
+    var scanAnnotation = "org.springframework.boot.context.properties.ConfigurationPropertiesScan";
+    noClasses()
+        .should()
+        .dependOnClassesThat()
+        .haveFullyQualifiedName(valueAnnotation)
+        .orShould()
+        .dependOnClassesThat()
+        .haveFullyQualifiedName(scanAnnotation)
+        .orShould()
+        .beMetaAnnotatedWith(valueAnnotation)
+        .orShould()
+        .beMetaAnnotatedWith(scanAnnotation)
+        .check(PRODUCTION);
+  }
+
+  @Test
   void integrationModule_contents_containsOnlyArchAndCucumberTests() {
     assertThat(INTEGRATION_MAIN_LOCS).as(":integration main locations").isNotEmpty();
     assertThat(INTEGRATION_MAIN).as(":integration production classes").isEmpty();

@@ -36,7 +36,7 @@ final class ServerApplicationOidcWarningsTest {
 
   @Test
   void googleOidcSettings_bothEmptyAndDefaultIssuer_logsNoWarnings() {
-    application.googleOidcSettings("", "", "https://accounts.google.com", "PT10M", "PT5S", "PT5S");
+    application.googleOidcSettings(oidcProperties("", "", "https://accounts.google.com"));
 
     assertThat(warnMessages()).isEmpty();
   }
@@ -44,7 +44,7 @@ final class ServerApplicationOidcWarningsTest {
   @Test
   void googleOidcSettings_bothConfiguredAndDefaultIssuer_logsNoWarnings() {
     application.googleOidcSettings(
-        "client-id", "super-secret", "https://accounts.google.com", "PT10M", "PT5S", "PT5S");
+        oidcProperties("client-id", "super-secret", "https://accounts.google.com"));
 
     assertThat(warnMessages()).isEmpty();
   }
@@ -52,7 +52,7 @@ final class ServerApplicationOidcWarningsTest {
   @Test
   void googleOidcSettings_onlyClientIdConfigured_logsPartialCredentialsWarning() {
     application.googleOidcSettings(
-        "only-client-id", "", "https://accounts.google.com", "PT10M", "PT5S", "PT5S");
+        oidcProperties("only-client-id", "", "https://accounts.google.com"));
 
     assertThat(warnMessages())
         .singleElement()
@@ -65,8 +65,7 @@ final class ServerApplicationOidcWarningsTest {
   void googleOidcSettings_onlyClientSecretConfigured_logsWarningWithoutExposingSecret() {
     var secret = "never-log-this-secret-value";
 
-    application.googleOidcSettings(
-        "", secret, "https://accounts.google.com", "PT10M", "PT5S", "PT5S");
+    application.googleOidcSettings(oidcProperties("", secret, "https://accounts.google.com"));
 
     assertThat(warnMessages())
         .singleElement()
@@ -79,7 +78,7 @@ final class ServerApplicationOidcWarningsTest {
   @Test
   void googleOidcSettings_httpsIssuerOverride_logsIssuerOverrideWarning() {
     application.googleOidcSettings(
-        "client-id", "client-secret", "https://oidc.example.org", "PT10M", "PT5S", "PT5S");
+        oidcProperties("client-id", "client-secret", "https://oidc.example.org"));
 
     assertThat(warnMessages())
         .singleElement()
@@ -91,7 +90,7 @@ final class ServerApplicationOidcWarningsTest {
   @Test
   void googleOidcSettings_httpIssuerOverride_logsNonHttpsIssuerOverrideWarning() {
     application.googleOidcSettings(
-        "client-id", "client-secret", "http://oidc-stub:9000", "PT10M", "PT5S", "PT5S");
+        oidcProperties("client-id", "client-secret", "http://oidc-stub:9000"));
 
     assertThat(warnMessages())
         .singleElement()
@@ -114,6 +113,17 @@ final class ServerApplicationOidcWarningsTest {
         .asString()
         .contains("event=auth.config.insecure_public_base_url")
         .contains("skein.example.com");
+  }
+
+  private static GoogleOidcProperties oidcProperties(
+      String clientId, String clientSecret, String issuerUri) {
+    return new GoogleOidcProperties(
+        clientId,
+        clientSecret,
+        issuerUri,
+        Duration.ofMinutes(10),
+        Duration.ofSeconds(5),
+        Duration.ofSeconds(5));
   }
 
   private static AuthHttpSettings httpSettings(String url) {

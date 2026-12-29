@@ -23,7 +23,7 @@ import org.springframework.jdbc.datasource.LazyConnectionDataSourceProxy;
 final class DatabasePoolFactoryTest {
   private static final String UNREACHABLE_URL = "jdbc:postgresql://127.0.0.1:1/tayt";
   private static final String URL_WITH_QUERY =
-      "jdbc:postgresql://127.0.0.1:1/tayt?sslmode=require&password=url-secret-value";
+      "jdbc:postgresql://127.0.0.1:1/tayt?sslmode=verify-full&connectTimeout=5";
 
   @Test
   void userPoolSettings_validConnectionSettings_projectsUserPoolSettings() {
@@ -81,8 +81,8 @@ final class DatabasePoolFactoryTest {
         .contains("jdbcUrl=" + UNREACHABLE_URL + ",")
         .contains("userPassword=[REDACTED]")
         .contains("adminPassword=[REDACTED]")
-        .doesNotContain("url-secret-value")
-        .doesNotContain("sslmode=require")
+        .doesNotContain("connectTimeout=5")
+        .doesNotContain("sslmode=verify-full")
         .doesNotContain("?")
         .doesNotContain("user-secret-value")
         .doesNotContain("admin-secret-value");
@@ -105,8 +105,8 @@ final class DatabasePoolFactoryTest {
     assertThat(poolSettings.toString())
         .contains("jdbcUrl=" + UNREACHABLE_URL + ",")
         .contains("password=[REDACTED]")
-        .doesNotContain("url-secret-value")
-        .doesNotContain("sslmode=require")
+        .doesNotContain("connectTimeout=5")
+        .doesNotContain("sslmode=verify-full")
         .doesNotContain("?")
         .doesNotContain("secret");
   }

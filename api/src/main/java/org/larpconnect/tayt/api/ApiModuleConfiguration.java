@@ -13,14 +13,15 @@ import org.larpconnect.tayt.api.web.ApiExceptionHandler;
 import org.larpconnect.tayt.api.web.ApiMutationGuardFilter;
 import org.larpconnect.tayt.api.web.ApiSecurityHeadersFilter;
 import org.larpconnect.tayt.api.web.ApiTraceIdFilter;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.availability.ApplicationAvailability;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.health.registry.HealthContributorRegistry;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 /** Explicit Spring module configuration for the {@code :api} module. */
 @Configuration(proxyBeanMethods = false)
+@EnableConfigurationProperties(ApiProperties.class)
 public final class ApiModuleConfiguration {
   /** Registers the {@link HealthStatusEvaluator} backed by Spring health and readiness state. */
   @Bean
@@ -36,20 +37,13 @@ public final class ApiModuleConfiguration {
     return HealthzController.create(healthStatusEvaluator);
   }
 
-  /** Binds immutable HTTP-layer authentication settings from {@code tayt.auth.*} properties. */
+  /**
+   * Projects bound {@code tayt.public-base-url} and {@code tayt.auth.*} properties into immutable
+   * {@link AuthHttpSettings}.
+   */
   @Bean
-  public AuthHttpSettings authHttpSettings(
-      @Value("${tayt.auth.public-base-url:http://localhost:8080}") String publicBaseUrl,
-      @Value("${tayt.auth.session.cookie-name:tayt_session}") String sessionCookieName,
-      @Value("${tayt.auth.session.ttl:PT24H}") String sessionTtl,
-      @Value("${tayt.auth.oauth-state.cookie-name:tayt_oauth_state}") String oauthStateCookieName) {
-    var parsedBaseUrl = AuthHttpSettings.parsePublicBaseUrl(publicBaseUrl);
-    var resolvedCookieName = AuthHttpSettings.resolveCookieName(sessionCookieName);
-    var parsedSessionTtl = AuthHttpSettings.parseSessionTtl(sessionTtl);
-    var resolvedOauthStateCookieName =
-        AuthHttpSettings.resolveOauthStateCookieName(oauthStateCookieName);
-    return new AuthHttpSettings(
-        parsedBaseUrl, resolvedCookieName, parsedSessionTtl, resolvedOauthStateCookieName);
+  public AuthHttpSettings authHttpSettings(ApiProperties properties) {
+    return properties.toAuthHttpSettings();
   }
 
   /** Registers the public {@link AuthController} exposing {@code GET /api/auth/session}. */

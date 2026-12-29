@@ -12,7 +12,7 @@ import org.larpconnect.tayt.database.tx.DatabaseTransactionFactory;
 import org.larpconnect.tayt.database.tx.UserRlsTransactionRunner;
 import org.larpconnect.tayt.database.user.PronounPresetRepository;
 import org.larpconnect.tayt.database.user.UserAccountRepository;
-import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Primary;
@@ -29,52 +29,21 @@ import org.springframework.transaction.support.TransactionTemplate;
  * probing.
  */
 @Configuration(proxyBeanMethods = false)
+@EnableConfigurationProperties(DatabaseProperties.class)
 public final class DatabaseModuleConfiguration {
   private static final String USER_POOL_LABEL = "tayt_user";
   private static final String ADMIN_POOL_LABEL = "tayt_admin";
 
   /**
-   * Binds immutable dual-pool connection settings from {@code tayt.database.*} properties.
+   * Projects bound {@code tayt.database.*} properties into immutable {@link
+   * DatabaseConnectionSettings}.
    *
-   * @param jdbcUrl shared PostgreSQL JDBC URL
-   * @param userUsername userland PostgreSQL role username
-   * @param userPassword userland PostgreSQL role password
-   * @param adminUsername administration PostgreSQL role username
-   * @param adminPassword administration PostgreSQL role password
-   * @param initializationFailTimeout HikariCP {@code initializationFailTimeout} in milliseconds
-   * @param connectionTimeoutMs HikariCP connection timeout in milliseconds
-   * @param validationTimeoutMs HikariCP validation timeout in milliseconds
-   * @param queryTimeoutSeconds default JDBC statement query timeout in seconds
-   * @param userMaxPoolSize maximum HikariCP pool size for {@code tayt_user}
-   * @param adminMaxPoolSize maximum HikariCP pool size for {@code tayt_admin}
+   * @param properties bound {@code tayt.database.*} configuration properties
    * @return immutable {@link DatabaseConnectionSettings}
    */
   @Bean
-  public DatabaseConnectionSettings databaseConnectionSettings(
-      @Value("${tayt.database.url:jdbc:postgresql://localhost:5432/tayt}") String jdbcUrl,
-      @Value("${tayt.database.user.username:tayt_user}") String userUsername,
-      @Value("${tayt.database.user.password:}") String userPassword,
-      @Value("${tayt.database.admin.username:tayt_admin}") String adminUsername,
-      @Value("${tayt.database.admin.password:}") String adminPassword,
-      @Value("${tayt.database.hikari.initialization-fail-timeout:-1}")
-          long initializationFailTimeout,
-      @Value("${tayt.database.hikari.connection-timeout-ms:2000}") long connectionTimeoutMs,
-      @Value("${tayt.database.hikari.validation-timeout-ms:1000}") long validationTimeoutMs,
-      @Value("${tayt.database.query-timeout-seconds:2}") int queryTimeoutSeconds,
-      @Value("${tayt.database.user.max-pool-size:10}") int userMaxPoolSize,
-      @Value("${tayt.database.admin.max-pool-size:5}") int adminMaxPoolSize) {
-    return new DatabaseConnectionSettings(
-        jdbcUrl,
-        userUsername,
-        userPassword,
-        adminUsername,
-        adminPassword,
-        initializationFailTimeout,
-        connectionTimeoutMs,
-        validationTimeoutMs,
-        queryTimeoutSeconds,
-        userMaxPoolSize,
-        adminMaxPoolSize);
+  public DatabaseConnectionSettings databaseConnectionSettings(DatabaseProperties properties) {
+    return properties.toConnectionSettings();
   }
 
   /**
@@ -293,19 +262,19 @@ public final class DatabaseModuleConfiguration {
    *
    * @param userJdbcClient primary {@code tayt_user} {@link JdbcClient}
    * @param adminJdbcClient qualified {@code tayt_admin} {@link JdbcClient}
-   * @param cacheTtl ISO-8601 TTL memoizing dual-pool probe outcomes (default {@code PT1S})
+   * @param properties bound {@code tayt.database.*} properties supplying the probe cache TTL
    * @return cached dual-pool composite {@link DatabaseProbe}
    */
   @Bean
   public DatabaseProbe databaseProbe(
       JdbcClient userJdbcClient,
       @AdminDatabase JdbcClient adminJdbcClient,
-      @Value("${tayt.database.health-probe.cache-ttl:PT1S}") String cacheTtl) {
+      DatabaseProperties properties) {
     var composite =
         DatabaseProbe.createComposite(
             DatabaseProbe.create(userJdbcClient, USER_POOL_LABEL),
             DatabaseProbe.create(adminJdbcClient, ADMIN_POOL_LABEL));
-    return DatabaseProbe.createCaching(composite, DatabaseProbe.parseCacheTtl(cacheTtl));
+    return DatabaseProbe.createCaching(composite, properties.validatedHealthProbeCacheTtl());
   }
 
   /**
