@@ -21,6 +21,7 @@ final class UuidGeneratorTest {
     var publicUserId = generator.nextPublicUserId();
     var studioId = generator.nextStudioId();
     var publicStudioId = generator.nextPublicStudioId();
+    var studioInviteId = generator.nextStudioInviteId();
     var entityId = generator.nextEntityId();
 
     assertThat(UuidVersions.isVersion(v7, UuidVersions.VERSION_7)).isTrue();
@@ -29,9 +30,13 @@ final class UuidGeneratorTest {
     assertThat(publicUserId.value().version()).isEqualTo(4);
     assertThat(studioId.value().version()).isEqualTo(7);
     assertThat(publicStudioId.value().version()).isEqualTo(4);
+    assertThat(studioInviteId.value().version()).isEqualTo(7);
+    assertThat(studioInviteId.value().variant()).isEqualTo(UuidVersions.RFC_9562_VARIANT);
     assertThat(entityId.value().version()).isEqualTo(7);
     assertThat(userId.value()).isNotEqualTo(entityId.value());
     assertThat(studioId.value()).isNotEqualTo(entityId.value());
+    assertThat(studioInviteId.value()).isNotEqualTo(studioId.value());
+    assertThat(studioInviteId.value()).isNotEqualTo(entityId.value());
     assertThat(StudioAlias.isValid(publicStudioId.value().toString())).isFalse();
   }
 
@@ -61,6 +66,47 @@ final class UuidGeneratorTest {
     assertThat(uuid.version()).isEqualTo(7);
     assertThat(uuid.variant()).isEqualTo(2);
     assertThat(UuidVersions.extractV7EpochMillis(uuid)).isEqualTo(fixedEpochMillis);
+  }
+
+  @Test
+  void nextStudioInviteId_withAdvancingClockAndSystemGenerator_producesMonotonicUniqueV7Ids() {
+    var earlierMillis = 1_645_557_742_000L; // 0x017F22E279B0
+    var laterMillis = earlierMillis + 1L;
+    var fixedBytes =
+        new byte[] {
+          0x0c,
+          (byte) 0xc3,
+          (byte) 0x18,
+          (byte) 0xc4,
+          (byte) 0xdc,
+          0x0c,
+          0x0c,
+          0x07,
+          0x39,
+          (byte) 0x8f
+        };
+    var earlierGenerator =
+        UuidGenerator.create(
+            Clock.fixed(Instant.ofEpochMilli(earlierMillis), ZoneOffset.UTC),
+            new FixedBytesSecureRandom(fixedBytes));
+    var laterGenerator =
+        UuidGenerator.create(
+            Clock.fixed(Instant.ofEpochMilli(laterMillis), ZoneOffset.UTC),
+            new FixedBytesSecureRandom(fixedBytes));
+
+    var earlierId = earlierGenerator.nextStudioInviteId();
+    var laterId = laterGenerator.nextStudioInviteId();
+    var systemGenerator = UuidGenerator.system();
+    var firstSystemId = systemGenerator.nextStudioInviteId();
+    var secondSystemId = systemGenerator.nextStudioInviteId();
+
+    assertThat(earlierId).isEqualTo(StudioInviteId.parse("017f22e2-79b0-7cc3-98c4-dc0c0c07398f"));
+    assertThat(UuidVersions.extractV7EpochMillis(earlierId.value())).isEqualTo(earlierMillis);
+    assertThat(UuidVersions.extractV7EpochMillis(laterId.value())).isEqualTo(laterMillis);
+    assertThat(earlierId.value().toString()).isLessThan(laterId.value().toString());
+    assertThat(firstSystemId).isNotEqualTo(secondSystemId);
+    assertThat(UuidVersions.isVersion(firstSystemId.value(), UuidVersions.VERSION_7)).isTrue();
+    assertThat(UuidVersions.isVersion(secondSystemId.value(), UuidVersions.VERSION_7)).isTrue();
   }
 
   @Test

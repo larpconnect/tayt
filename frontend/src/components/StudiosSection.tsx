@@ -1,4 +1,4 @@
-import { createSignal, For, Show } from "solid-js";
+import { createEffect, createSignal, For, Show } from "solid-js";
 import type { AuthenticatedUser, StudioRegistrationPolicy } from "../api/authClient.ts";
 import type { CreateStudioRequest, Studio } from "../api/studioClient.ts";
 import type { CreateStudioActionOutcome } from "../state/studioSessionActions.ts";
@@ -7,6 +7,7 @@ import { CreateStudioForm } from "./CreateStudioForm.tsx";
 export interface StudiosSectionProps {
   readonly user: AuthenticatedUser;
   readonly studioRegistration: StudioRegistrationPolicy;
+  readonly usableInviteToken?: string | null;
   readonly studios: readonly Studio[];
   readonly studiosLoading: boolean;
   readonly studiosError: string | null;
@@ -18,13 +19,20 @@ export interface StudiosSectionProps {
 export function describeStudioRegistrationStatus(
   user: AuthenticatedUser,
   policy: StudioRegistrationPolicy,
+  hasUsableInvite = false,
 ): string {
   if (!user.onboardingCompleted) {
     return "Complete account setup before creating a studio.";
   }
   if (!policy.canCreateStudio) {
+    if (hasUsableInvite) {
+      return "Your invitation link unlocks one-time studio creation for this account.";
+    }
     if (policy.mode === "ADMIN_ONLY") {
       return "Creating studios is currently restricted to Instance Admins.";
+    }
+    if (policy.mode === "INVITE_ONLY") {
+      return "Creating studios currently requires an invitation link from an Instance Admin.";
     }
     return `You have reached your studio limit (${policy.ownedStudioCount} of ${policy.maxOwnedStudiosPerUser} studios).`;
   }
@@ -39,8 +47,19 @@ export function StudiosSection(props: StudiosSectionProps) {
   const [createdNotice, setCreatedNotice] = createSignal<string | null>(null);
   const [refreshWarning, setRefreshWarning] = createSignal<string | null>(null);
 
+  const hasUsableInvite = (): boolean => (props.usableInviteToken?.trim().length ?? 0) > 0;
   const canCreateStudio = (): boolean =>
-    props.user.onboardingCompleted && props.studioRegistration.canCreateStudio;
+    props.user.onboardingCompleted &&
+    (props.studioRegistration.canCreateStudio || hasUsableInvite());
+
+  createEffect(
+    () => canCreateStudio(),
+    (allowed) => {
+      if (!allowed) {
+        setCreating(false);
+      }
+    },
+  );
 
   const toggleCreating = (): void => {
     if (props.loggingOut || !canCreateStudio()) {
@@ -65,6 +84,20 @@ export function StudiosSection(props: StudiosSectionProps) {
     setRefreshWarning(warning);
   };
 
+  const handleSubmitCreateStudio = async (
+    payload: CreateStudioRequest,
+  ): Promise<CreateStudioActionOutcome> => {
+    const outcome = await props.onCreateStudio(payload);
+    if (outcome.ok) {
+      handleStudioCreated(
+        outcome.studio,
+        payload.ownerEmail ?? null,
+        outcome.refreshWarning ?? null,
+      );
+    }
+    return outcome;
+  };
+
   return (
     <section
       data-testid="studios-section"
@@ -77,7 +110,11 @@ export function StudiosSection(props: StudiosSectionProps) {
             Your Studios
           </h3>
           <p data-testid="studio-registration-status" class="mt-1 text-xs leading-5 text-slate-300">
-            {describeStudioRegistrationStatus(props.user, props.studioRegistration)}
+            {describeStudioRegistrationStatus(
+              props.user,
+              props.studioRegistration,
+              hasUsableInvite(),
+            )}
           </p>
         </div>
 
@@ -122,10 +159,11 @@ export function StudiosSection(props: StudiosSectionProps) {
       <Show when={creating() && canCreateStudio()}>
         <CreateStudioForm
           isInstanceAdmin={props.user.instanceAdmin}
+          inviteToken={props.usableInviteToken ?? null}
           disabled={props.loggingOut}
           onCancel={() => setCreating(false)}
-          onCreated={handleStudioCreated}
-          onCreateStudio={props.onCreateStudio}
+          onCreated={() => {}}
+          onCreateStudio={handleSubmitCreateStudio}
         />
       </Show>
 

@@ -10,6 +10,7 @@ import java.time.Instant;
 import java.util.Base64;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
+import org.larpconnect.tayt.api.TestOpenApiValidators;
 import org.larpconnect.tayt.api.auth.AuthProblemResponse;
 import org.larpconnect.tayt.common.id.EntityId;
 import org.larpconnect.tayt.common.id.PublicUserId;
@@ -27,7 +28,7 @@ final class ProfileDtosTest {
   private static final JsonMapper trailingDisabledMapper =
       JsonMapper.builder().disable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).build();
   private static final OpenApiContractValidator contractValidator =
-      OpenApiContractValidator.fromDefaultClasspath();
+      TestOpenApiValidators.defaultValidator();
 
   @Test
   void profileResponse_fullAndMinimal_serializesOpenApiValidJsonOmittingNullOptionals() {

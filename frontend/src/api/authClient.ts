@@ -44,7 +44,7 @@ function isNonBlankString(value: unknown): value is string {
 }
 
 function isStudioRegistrationMode(value: unknown): value is StudioRegistrationMode {
-  return value === "ADMIN_ONLY" || value === "SELF_SERVE";
+  return value === "ADMIN_ONLY" || value === "INVITE_ONLY" || value === "SELF_SERVE";
 }
 
 function parseAuthenticatedUser(value: unknown): AuthenticatedUser | null {

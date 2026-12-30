@@ -12,6 +12,7 @@ import org.larpconnect.tayt.api.auth.AuthCeremonyRoutes;
 import org.larpconnect.tayt.api.auth.AuthSessionService;
 import org.larpconnect.tayt.api.profile.ProfileService;
 import org.larpconnect.tayt.api.profile.PronounPresetService;
+import org.larpconnect.tayt.api.studio.StudioInviteService;
 import org.larpconnect.tayt.api.studio.StudioService;
 import org.larpconnect.tayt.test.openapi.OpenApiContractValidator;
 import org.larpconnect.tayt.test.openapi.OpenApiRoute;
@@ -33,8 +34,8 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
 @ContextConfiguration(classes = OpenApiRouteParityTest.SliceConfiguration.class)
 final class OpenApiRouteParityTest {
   private final RequestMappingHandlerMapping handlerMapping;
-  private final OpenApiContractValidator contractValidator =
-      OpenApiContractValidator.fromDefaultClasspath();
+  private static final OpenApiContractValidator contractValidator =
+      TestOpenApiValidators.defaultValidator();
 
   @Autowired
   OpenApiRouteParityTest(RequestMappingHandlerMapping handlerMapping) {
@@ -61,7 +62,11 @@ final class OpenApiRouteParityTest {
             new OpenApiRoute("GET", "/api/v1/pronounPresets/{pronounPreset}"),
             new OpenApiRoute("POST", "/api/v1/studios"),
             new OpenApiRoute("GET", "/api/v1/studios"),
-            new OpenApiRoute("GET", "/api/v1/studios/{studio}"));
+            new OpenApiRoute("GET", "/api/v1/studios/{studio}"),
+            new OpenApiRoute("POST", "/api/v1/studioInvites"),
+            new OpenApiRoute("GET", "/api/v1/studioInvites"),
+            new OpenApiRoute("POST", "/api/v1/studioInvites:inspect"),
+            new OpenApiRoute("POST", "/api/v1/studioInvites/{studioInvite}:revoke"));
     assertThat(Sets.difference(ceremonyRoutes, openApiRoutes)).isEmpty();
     assertThat(Sets.intersection(springMvcRoutes, ceremonyRoutes)).isEmpty();
     var expectedMvcRoutes = Sets.difference(openApiRoutes, ceremonyRoutes).immutableCopy();
@@ -186,6 +191,11 @@ final class OpenApiRouteParityTest {
     @Bean
     StudioService studioService() {
       return new StubStudioService();
+    }
+
+    @Bean
+    StudioInviteService studioInviteService() {
+      return new StubStudioInviteService();
     }
   }
 

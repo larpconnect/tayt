@@ -10,6 +10,7 @@ import { flush } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CompleteOnboardingRequest } from "../api/profileClient.ts";
 import { OnboardingCard } from "./OnboardingCard.tsx";
+import type { PendingStudioInviteBannerProps } from "./PendingStudioInviteBanner.tsx";
 import type { ProfileActionOutcome } from "./ProfileFormFields.tsx";
 
 const disposers: Array<() => void> = [];
@@ -31,6 +32,7 @@ function mountOnboarding(options?: {
   readonly presetsLoading?: boolean;
   readonly loggingOut?: boolean;
   readonly logoutError?: string | null;
+  readonly pendingInvite?: PendingStudioInviteBannerProps | null;
   readonly onLogout?: () => void;
   readonly onCompleteOnboarding?: (
     payload: CompleteOnboardingRequest,
@@ -46,6 +48,7 @@ function mountOnboarding(options?: {
         presetsLoading={options?.presetsLoading ?? false}
         loggingOut={options?.loggingOut ?? false}
         logoutError={options?.logoutError ?? null}
+        pendingInvite={options?.pendingInvite ?? null}
         onLogout={options?.onLogout ?? (() => {})}
         onCompleteOnboarding={
           options?.onCompleteOnboarding ?? (async () => ({ ok: true, errorDetail: null }))
@@ -204,5 +207,32 @@ describe("OnboardingCard", () => {
     expect(logoutButton.textContent).toBe("Signing out...");
     expect(getByTestId(container2, "logout-error").textContent).toBe("Cross-site logout rejected.");
     fireEvent.submit(getByTestId(container2, "onboarding-form"));
+  });
+
+  it("renders PendingStudioInviteBanner during onboarding and disables Dismiss while logging out", () => {
+    const onDismiss = vi.fn();
+    const activeContainer = mountOnboarding({
+      pendingInvite: {
+        status: "pending-onboarding",
+        onDismiss,
+      },
+    });
+    expect(
+      getByTestId(activeContainer, "studio-invite-banner").getAttribute("data-invite-status"),
+    ).toBe("pending-onboarding");
+    fireEvent.click(getByTestId(activeContainer, "studio-invite-dismiss-button"));
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+
+    const loggingOutContainer = mountOnboarding({
+      loggingOut: true,
+      pendingInvite: {
+        status: "pending-onboarding",
+        onDismiss,
+      },
+    });
+    expect(
+      (getByTestId(loggingOutContainer, "studio-invite-dismiss-button") as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
   });
 });

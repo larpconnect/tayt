@@ -1,8 +1,13 @@
 import { Show } from "solid-js";
+import {
+  PendingStudioInviteBanner,
+  type PendingStudioInviteBannerProps,
+} from "./PendingStudioInviteBanner.tsx";
 
 export interface SignedOutWelcomeCardProps {
   readonly googleLoginEnabled: boolean;
   readonly notice?: string | null;
+  readonly pendingInvite?: PendingStudioInviteBannerProps | null;
 }
 
 export function SignedOutWelcomeCard(props: SignedOutWelcomeCardProps) {
@@ -34,6 +39,21 @@ export function SignedOutWelcomeCard(props: SignedOutWelcomeCardProps) {
           >
             {noticeText()}
           </div>
+        )}
+      </Show>
+
+      <Show when={props.pendingInvite}>
+        {(invite) => (
+          <PendingStudioInviteBanner
+            status={invite().status}
+            expireTime={invite().expireTime}
+            errorDetail={invite().errorDetail}
+            persisted={invite().persisted}
+            disabled={invite().disabled}
+            onDismiss={invite().onDismiss}
+            onSwitchAccount={invite().onSwitchAccount}
+            onRetryInspect={invite().onRetryInspect}
+          />
         )}
       </Show>
 

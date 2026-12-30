@@ -10,7 +10,8 @@ import com.google.errorprone.annotations.Immutable;
  * authenticated User's current Studio ownership quota, matching {@code StudioRegistrationPolicy} in
  * {@code openapi.json}.
  *
- * @param mode active Studio registration mode ({@code ADMIN_ONLY} or {@code SELF_SERVE})
+ * @param mode active Studio registration mode ({@code ADMIN_ONLY}, {@code INVITE_ONLY}, or {@code
+ *     SELF_SERVE})
  * @param maxOwnedStudiosPerUser positive per-User Studio ownership limit in {@code SELF_SERVE} mode
  *     (at least {@code 1})
  * @param ownedStudioCount non-negative number of Studios currently owned by the caller

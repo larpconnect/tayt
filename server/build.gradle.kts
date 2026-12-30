@@ -29,3 +29,10 @@ dependencies {
 application {
   mainClass.set("org.larpconnect.tayt.server.ServerApplication")
 }
+
+tasks.withType<Test>().configureEach {
+  // Bound the Spring TestContext cache and heap so multiple @SpringBootTest suites in :server
+  // do not exhaust the default Gradle test JVM heap.
+  maxHeapSize = "1024m"
+  systemProperty("spring.test.context.cache.maxSize", "4")
+}

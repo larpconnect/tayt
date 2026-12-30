@@ -2,6 +2,10 @@ import { createSignal, Show, untrack } from "solid-js";
 import type { AuthenticatedUser } from "../api/authClient.ts";
 import type { CompleteOnboardingRequest, PronounPreset } from "../api/profileClient.ts";
 import {
+  PendingStudioInviteBanner,
+  type PendingStudioInviteBannerProps,
+} from "./PendingStudioInviteBanner.tsx";
+import {
   buildProfileUpdateRequest,
   type ProfileActionOutcome,
   ProfileFormFields,
@@ -14,6 +18,7 @@ export interface OnboardingCardProps {
   readonly presetsLoading: boolean;
   readonly loggingOut: boolean;
   readonly logoutError: string | null;
+  readonly pendingInvite?: PendingStudioInviteBannerProps | null;
   readonly onLogout: () => void;
   readonly onCompleteOnboarding: (
     payload: CompleteOnboardingRequest,
@@ -117,6 +122,21 @@ export function OnboardingCard(props: OnboardingCardProps) {
           >
             {errorMessage()}
           </div>
+        )}
+      </Show>
+
+      <Show when={props.pendingInvite}>
+        {(invite) => (
+          <PendingStudioInviteBanner
+            status={invite().status}
+            expireTime={invite().expireTime}
+            errorDetail={invite().errorDetail}
+            persisted={invite().persisted}
+            disabled={Boolean(invite().disabled) || submitting() || props.loggingOut}
+            onDismiss={invite().onDismiss}
+            onSwitchAccount={invite().onSwitchAccount}
+            onRetryInspect={invite().onRetryInspect}
+          />
         )}
       </Show>
 

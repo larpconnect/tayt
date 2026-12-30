@@ -2,15 +2,18 @@ package org.larpconnect.tayt.database.studio;
 
 import static com.google.common.base.Preconditions.checkArgument;
 
+import com.google.common.base.Strings;
 import com.google.common.collect.ImmutableSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Optional;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
+import org.larpconnect.tayt.common.id.StudioInviteId;
 import org.larpconnect.tayt.common.id.UserId;
 import org.larpconnect.tayt.common.text.BasicEmails;
 import org.larpconnect.tayt.common.text.ControlCharacters;
@@ -28,12 +31,19 @@ final class StudioDatabaseSupport {
   static final int MAX_DISPLAY_NAME_LENGTH = 120;
   static final int MAX_DESCRIPTION_LENGTH = 2000;
   static final int MAX_PAGE_SIZE = 100;
+  static final Instant MIN_CURSOR_INSTANT = Instant.parse("0001-01-01T00:00:00Z");
+  static final Instant MAX_CURSOR_INSTANT = Instant.parse("9999-12-31T23:59:59.999999Z");
   private static final String UNIQUE_VIOLATION_SQL_STATE = "23505";
   private static final String STUDIOS_ALIAS_CONSTRAINT = "studios_alias_key";
 
   private StudioDatabaseSupport() {}
 
   record ActorEligibility(boolean instanceAdmin, boolean onboardingCompleted) {}
+
+  record LockedInvite(StudioInviteId inviteId, Instant createTime, Instant expireTime) {}
+
+  record InviteRedemptionState(
+      boolean redeemed, boolean revoked, boolean emailRestricted, boolean verifiedEmailMatches) {}
 
   static String normalizeDisplayName(String value) {
     checkArgument(
@@ -64,6 +74,13 @@ final class StudioDatabaseSupport {
 
   static Optional<String> normalizeOptionalEmail(String fieldName, Optional<String> email) {
     return email.map(raw -> normalizeEmail(fieldName, raw));
+  }
+
+  static void requireNotBothOwnerEmailAndInviteToken(
+      Optional<String> ownerEmail, Optional<String> inviteTokenHashBase64Url) {
+    checkArgument(
+        !(ownerEmail.isPresent() && inviteTokenHashBase64Url.isPresent()),
+        "ownerEmail and inviteTokenHashBase64Url must not both be present");
   }
 
   static ImmutableSet<String> normalizeEmails(ImmutableSet<String> emails) {
@@ -110,6 +127,10 @@ final class StudioDatabaseSupport {
     return OffsetDateTime.ofInstant(instant, ZoneOffset.UTC);
   }
 
+  static boolean isWithinCursorBounds(Instant instant) {
+    return !instant.isBefore(MIN_CURSOR_INSTANT) && !instant.isAfter(MAX_CURSOR_INSTANT);
+  }
+
   static boolean isAliasDuplicateConflict(DataIntegrityViolationException ex) {
     if (!(ex instanceof DuplicateKeyException) && !hasSqlState(ex, UNIQUE_VIOLATION_SQL_STATE)) {
       return false;
@@ -143,6 +164,53 @@ final class StudioDatabaseSupport {
       return new CreateStudioOutcome.ActorNotFound();
     }
     return onLocked.get();
+  }
+
+  static <T> void runIfPresent(Optional<T> value, Consumer<T> action) {
+    value.ifPresent(action);
+  }
+
+  static CreateStudioOutcome routeInviteOrStandardPolicy(
+      CreateStudioCommand command,
+      ActorEligibility eligibility,
+      Function<String, CreateStudioOutcome> onInviteRedemption,
+      Supplier<CreateStudioOutcome> onInstanceAdmin,
+      Supplier<CreateStudioOutcome> onEligibleRegularUser) {
+    if (command.inviteTokenHashBase64Url().isPresent()) {
+      if (!eligibility.onboardingCompleted()) {
+        return new CreateStudioOutcome.OnboardingRequired();
+      }
+      return onInviteRedemption.apply(command.inviteTokenHashBase64Url().orElseThrow());
+    }
+    return routeActorEligibility(command, eligibility, onInstanceAdmin, onEligibleRegularUser);
+  }
+
+  static CreateStudioOutcome routeLockedInvite(
+      Optional<LockedInvite> lockedInvite, Function<LockedInvite, CreateStudioOutcome> onFound) {
+    if (lockedInvite.isEmpty()) {
+      return new CreateStudioOutcome.InviteNotFound();
+    }
+    return onFound.apply(lockedInvite.orElseThrow());
+  }
+
+  static CreateStudioOutcome routeInviteEligibility(
+      Instant expireTime,
+      InviteRedemptionState state,
+      Instant now,
+      Supplier<CreateStudioOutcome> onUsable) {
+    if (state.redeemed()) {
+      return new CreateStudioOutcome.InviteAlreadyRedeemed();
+    }
+    if (state.revoked()) {
+      return new CreateStudioOutcome.InviteRevoked();
+    }
+    if (!now.isBefore(expireTime)) {
+      return new CreateStudioOutcome.InviteExpired();
+    }
+    if (state.emailRestricted() && !state.verifiedEmailMatches()) {
+      return new CreateStudioOutcome.InviteEmailMismatch();
+    }
+    return onUsable.get();
   }
 
   static CreateStudioOutcome routeActorEligibility(
@@ -194,7 +262,7 @@ final class StudioDatabaseSupport {
   }
 
   static CreateStudioOutcome.Created createdOutcome(
-      CreateStudioCommand command, UserId ownerUserId) {
+      CreateStudioCommand command, UserId ownerUserId, Optional<StudioInviteId> redeemedInviteId) {
     var studio =
         new StudioRecord(
             command.studioId(),
@@ -205,13 +273,13 @@ final class StudioDatabaseSupport {
             ownerUserId.equals(command.actorUserId()),
             command.now(),
             command.now());
-    return new CreateStudioOutcome.Created(studio);
+    return new CreateStudioOutcome.Created(studio, redeemedInviteId);
   }
 
   static StudioPageResult routePageToken(
       @Nullable String rawPageToken,
       Function<Optional<StudioPageCursor>, StudioPageResult> onValidCursor) {
-    if (rawPageToken == null || rawPageToken.isEmpty()) {
+    if (Strings.isNullOrEmpty(rawPageToken)) {
       return onValidCursor.apply(Optional.empty());
     }
     var decoded = StudioPageCursor.decode(rawPageToken);

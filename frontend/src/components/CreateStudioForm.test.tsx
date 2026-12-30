@@ -27,6 +27,7 @@ const SAMPLE_STUDIO: Studio = {
 
 function mountForm(options?: {
   readonly isInstanceAdmin?: boolean;
+  readonly inviteToken?: string | null;
   readonly disabled?: boolean;
   readonly onCancel?: () => void;
   readonly onCreated?: (
@@ -43,6 +44,7 @@ function mountForm(options?: {
     () => (
       <CreateStudioForm
         isInstanceAdmin={options?.isInstanceAdmin ?? false}
+        inviteToken={options?.inviteToken ?? null}
         disabled={options?.disabled ?? false}
         onCancel={options?.onCancel ?? (() => {})}
         onCreated={options?.onCreated ?? (() => {})}
@@ -383,6 +385,57 @@ describe("CreateStudioForm behavior, focus management, and unmount cleanup", () 
       displayName: "Raven Collective",
       alias: "raven-collective",
       ownerEmail: "director@example.org",
+    });
+  });
+
+  it("hides ownerEmail input and submits inviteToken when redeeming an invite with 409 retry", async () => {
+    const validToken = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijk012345";
+    let attempts = 0;
+    const onCreated = vi.fn();
+    const onCreateStudio = vi.fn<
+      (payload: CreateStudioRequest) => Promise<CreateStudioActionOutcome>
+    >(async () =>
+      ++attempts === 1
+        ? { ok: false, studio: null, errorDetail: "Studio alias is already in use." }
+        : { ok: true, studio: SAMPLE_STUDIO, errorDetail: null },
+    );
+
+    const { container } = mountForm({
+      isInstanceAdmin: true,
+      inviteToken: validToken,
+      onCreated,
+      onCreateStudio,
+    });
+    expect(queryByTestId(container, "studio-owner-email-input")).toBeNull();
+
+    fireEvent.input(getByTestId(container, "studio-display-name-input"), {
+      target: { value: "Emerald Troupe" },
+    });
+    flush();
+    fireEvent.submit(getByTestId(container, "create-studio-form"));
+    await waitFor(() => {
+      expect(getByTestId(container, "create-studio-error").textContent).toBe(
+        "Studio alias is already in use.",
+      );
+    });
+    expect(onCreateStudio).toHaveBeenLastCalledWith({
+      displayName: "Emerald Troupe",
+      alias: "emerald-troupe",
+      inviteToken: validToken,
+    });
+
+    fireEvent.input(getByTestId(container, "studio-alias-input"), {
+      target: { value: "emerald-troupe-two" },
+    });
+    flush();
+    fireEvent.submit(getByTestId(container, "create-studio-form"));
+    await waitFor(() => {
+      expect(onCreated).toHaveBeenCalledWith(SAMPLE_STUDIO, null, null);
+    });
+    expect(onCreateStudio).toHaveBeenLastCalledWith({
+      displayName: "Emerald Troupe",
+      alias: "emerald-troupe-two",
+      inviteToken: validToken,
     });
   });
 

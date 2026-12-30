@@ -52,6 +52,8 @@ final class ServerStudioFlowTest {
   private static final String SESSION_TOKEN = "server-studio-flow-session";
   private static final String SESSION_COOKIE = "tayt_session=" + SESSION_TOKEN;
   private static final Instant CREATED_AT = Instant.parse("2026-12-29T01:00:00Z");
+  private static final OpenApiContractValidator contractValidator =
+      OpenApiContractValidator.fromDefaultClasspath();
 
   @MockitoBean private AdminAuthRepository adminAuthRepository;
   @MockitoBean private UserAccountRepository userAccountRepository;
@@ -60,8 +62,6 @@ final class ServerStudioFlowTest {
 
   private final UuidGenerator uuidGenerator = UuidGenerator.system();
   private final RestTestClient publicClient;
-  private final OpenApiContractValidator contractValidator =
-      OpenApiContractValidator.fromDefaultClasspath();
 
   @Autowired
   ServerStudioFlowTest(@LocalServerPort int serverPort) {
@@ -196,8 +196,8 @@ final class ServerStudioFlowTest {
     var delegated = sampleStudio(false, Optional.empty());
 
     when(studioRepository.createStudio(any()))
-        .thenReturn(new CreateStudioOutcome.Created(studio))
-        .thenReturn(new CreateStudioOutcome.Created(delegated))
+        .thenReturn(new CreateStudioOutcome.Created(studio, Optional.empty()))
+        .thenReturn(new CreateStudioOutcome.Created(delegated, Optional.empty()))
         .thenReturn(new CreateStudioOutcome.RegistrationRestricted())
         .thenReturn(new CreateStudioOutcome.OnboardingRequired())
         .thenReturn(new CreateStudioOutcome.OwnerEmailForbidden())

@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.net.URI;
 import org.junit.jupiter.api.Test;
+import org.larpconnect.tayt.api.TestOpenApiValidators;
 import org.larpconnect.tayt.common.id.PublicUserId;
 import org.larpconnect.tayt.common.id.UserId;
 import org.larpconnect.tayt.test.openapi.OpenApiContractValidator;
@@ -16,7 +17,7 @@ final class AuthDtosTest {
       PublicUserId.parse("f47ac10b-58cc-4372-a567-0e02b2c3d479");
   private static final JsonMapper jsonMapper = JsonMapper.builder().build();
   private static final OpenApiContractValidator contractValidator =
-      OpenApiContractValidator.fromDefaultClasspath();
+      TestOpenApiValidators.defaultValidator();
 
   @Test
   void taytAuthenticatedPrincipal_getName_returnsExternalUuidV4NeverInternalUserId() {
@@ -154,6 +155,22 @@ final class AuthDtosTest {
                 + "\"studioRegistration\":{\"mode\":\"SELF_SERVE\","
                 + "\"maxOwnedStudiosPerUser\":3,\"ownedStudioCount\":1,"
                 + "\"canCreateStudio\":true}}");
+    contractValidator.assertValidResponse(
+        "GET", "/api/auth/session", 200, "application/json", json);
+  }
+
+  @Test
+  void authSessionResponse_inviteOnlyMode_serializesClosedJsonAndMatchesOpenApi() {
+    var user =
+        new AuthenticatedUserResponse(
+            SAMPLE_PUBLIC_ID, "Morgan", "morgan@example.com", true, false);
+    var policy =
+        new StudioRegistrationPolicyResponse(StudioRegistrationMode.INVITE_ONLY, 3, 0, false);
+    AuthSessionResponse response = new AuthSessionResponse.Authenticated(true, user, policy);
+
+    var json = jsonMapper.writeValueAsString(response);
+
+    assertThat(json).contains("\"mode\":\"INVITE_ONLY\"").contains("\"canCreateStudio\":false");
     contractValidator.assertValidResponse(
         "GET", "/api/auth/session", 200, "application/json", json);
   }

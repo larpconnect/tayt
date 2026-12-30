@@ -244,4 +244,53 @@ final class ApiExceptionHandlerTest {
                 .instance())
         .isEqualTo(URI.create("/api/v1"));
   }
+
+  @Test
+  void handleUnexpectedException_studioInviteV1Paths_preservesSafeInstancesAndFallsBack() {
+    var invites = new MockHttpServletRequest("POST", "/api/v1/studioInvites");
+    var inspect = new MockHttpServletRequest("POST", "/api/v1/studioInvites:inspect");
+    var revokeUuidV7 =
+        new MockHttpServletRequest(
+            "POST", "/api/v1/studioInvites/01960b6a-7e20-7c10-8000-000000000010:revoke");
+    var revokeUuidV4 =
+        new MockHttpServletRequest(
+            "POST", "/api/v1/studioInvites/f47ac10b-58cc-4372-a567-0e02b2c3d479:revoke");
+    var revokeMissingSuffix =
+        new MockHttpServletRequest(
+            "POST", "/api/v1/studioInvites/01960b6a-7e20-7c10-8000-000000000010");
+    var revokeEmptyId = new MockHttpServletRequest("POST", "/api/v1/studioInvites/:revoke");
+    var revokeTraversal =
+        new MockHttpServletRequest("POST", "/api/v1/studioInvites/../evil:revoke");
+    var failure = new IllegalStateException("secret-invite-db-error");
+
+    assertThat(
+            requireNonNull(handler.handleUnexpectedException(failure, invites).getBody())
+                .instance())
+        .isEqualTo(URI.create("/api/v1/studioInvites"));
+    assertThat(
+            requireNonNull(handler.handleUnexpectedException(failure, inspect).getBody())
+                .instance())
+        .isEqualTo(URI.create("/api/v1/studioInvites:inspect"));
+    assertThat(
+            requireNonNull(handler.handleUnexpectedException(failure, revokeUuidV7).getBody())
+                .instance())
+        .isEqualTo(URI.create("/api/v1/studioInvites/01960b6a-7e20-7c10-8000-000000000010:revoke"));
+    assertThat(
+            requireNonNull(handler.handleUnexpectedException(failure, revokeUuidV4).getBody())
+                .instance())
+        .isEqualTo(URI.create("/api/v1"));
+    assertThat(
+            requireNonNull(
+                    handler.handleUnexpectedException(failure, revokeMissingSuffix).getBody())
+                .instance())
+        .isEqualTo(URI.create("/api/v1"));
+    assertThat(
+            requireNonNull(handler.handleUnexpectedException(failure, revokeEmptyId).getBody())
+                .instance())
+        .isEqualTo(URI.create("/api/v1"));
+    assertThat(
+            requireNonNull(handler.handleUnexpectedException(failure, revokeTraversal).getBody())
+                .instance())
+        .isEqualTo(URI.create("/api/v1"));
+  }
 }

@@ -80,7 +80,8 @@ record StudioPageCursor(Instant createTime, PublicStudioId publicId) {
     try {
       var createTime = Instant.parse(timestampPart);
       var publicId = PublicStudioId.parse(publicIdPart);
-      if (!encode(createTime, publicId).equals(originalToken)) {
+      if (!StudioDatabaseSupport.isWithinCursorBounds(createTime)
+          || !encode(createTime, publicId).equals(originalToken)) {
         return Optional.empty();
       }
       return Optional.of(new StudioPageCursor(createTime, publicId));

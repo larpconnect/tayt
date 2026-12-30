@@ -20,6 +20,7 @@ import org.larpconnect.tayt.database.health.DatabaseHealthIndicator;
 import org.larpconnect.tayt.database.health.DatabaseProbe;
 import org.larpconnect.tayt.database.pool.DatabaseConnectionSettings;
 import org.larpconnect.tayt.database.studio.InstanceAdminRepository;
+import org.larpconnect.tayt.database.studio.StudioInviteRepository;
 import org.larpconnect.tayt.database.studio.StudioRepository;
 import org.larpconnect.tayt.database.tx.AdminTransactionRunner;
 import org.larpconnect.tayt.database.tx.UserRlsTransactionRunner;
@@ -205,6 +206,7 @@ final class DatabaseModuleConfigurationTest {
     assertThat(consumer.pronounPresetRepository()).isNotNull();
     assertThat(consumer.instanceAdminRepository()).isNotNull();
     assertThat(consumer.studioRepository()).isNotNull();
+    assertThat(consumer.studioInviteRepository()).isNotNull();
   }
 
   private static void assertPoolProperties(
@@ -317,5 +319,6 @@ final class DatabaseModuleConfigurationTest {
       UserAccountRepository userAccountRepository,
       PronounPresetRepository pronounPresetRepository,
       InstanceAdminRepository instanceAdminRepository,
-      StudioRepository studioRepository) {}
+      StudioRepository studioRepository,
+      StudioInviteRepository studioInviteRepository) {}
 }

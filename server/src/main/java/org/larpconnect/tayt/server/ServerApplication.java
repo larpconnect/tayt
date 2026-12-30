@@ -7,6 +7,7 @@ import org.larpconnect.tayt.api.auth.AuthHttpSettings;
 import org.larpconnect.tayt.api.auth.AuthSessionService;
 import org.larpconnect.tayt.api.profile.ProfileService;
 import org.larpconnect.tayt.api.profile.PronounPresetService;
+import org.larpconnect.tayt.api.studio.StudioInviteService;
 import org.larpconnect.tayt.api.studio.StudioService;
 import org.larpconnect.tayt.common.crypto.OpaqueTokenGenerator;
 import org.larpconnect.tayt.common.id.UuidGenerator;
@@ -14,6 +15,7 @@ import org.larpconnect.tayt.database.DatabaseModuleConfiguration;
 import org.larpconnect.tayt.database.auth.AdminAuthRepository;
 import org.larpconnect.tayt.database.pool.DatabaseConnectionSettings;
 import org.larpconnect.tayt.database.studio.InstanceAdminRepository;
+import org.larpconnect.tayt.database.studio.StudioInviteRepository;
 import org.larpconnect.tayt.database.studio.StudioRepository;
 import org.larpconnect.tayt.database.user.PronounPresetRepository;
 import org.larpconnect.tayt.database.user.UserAccountRepository;
@@ -30,9 +32,12 @@ import org.larpconnect.tayt.server.health.DrainFileHealthIndicator;
 import org.larpconnect.tayt.server.profile.DefaultProfileService;
 import org.larpconnect.tayt.server.profile.DefaultPronounPresetService;
 import org.larpconnect.tayt.server.security.TaytSecurityConfiguration;
+import org.larpconnect.tayt.server.studio.DefaultStudioInviteService;
 import org.larpconnect.tayt.server.studio.DefaultStudioService;
 import org.larpconnect.tayt.server.studio.InstanceAdminBootstrapService;
 import org.larpconnect.tayt.server.studio.StudioCreateBulkhead;
+import org.larpconnect.tayt.server.studio.StudioInviteBulkhead;
+import org.larpconnect.tayt.server.studio.StudioInviteInspectBulkhead;
 import org.larpconnect.tayt.server.studio.StudioReadBulkhead;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -353,6 +358,65 @@ public final class ServerApplication {
       Clock clock) {
     return DefaultStudioService.create(
         studioCreateBulkhead, studioReadBulkhead, studioRegistrationSettings, uuidGenerator, clock);
+  }
+
+  /**
+   * Registers the {@link StudioInviteBulkhead} bounding Instance Admin {@code POST/GET
+   * /api/v1/studioInvites} and {@code :revoke} operations strictly below {@link AdminAuthBulkhead}.
+   *
+   * @param adminAuthBulkhead shared {@code tayt_admin} bulkhead
+   * @param studioInviteRepository {@code tayt_admin} Studio invite repository
+   * @return configured {@link StudioInviteBulkhead}
+   */
+  @Bean
+  public StudioInviteBulkhead studioInviteBulkhead(
+      AdminAuthBulkhead adminAuthBulkhead, StudioInviteRepository studioInviteRepository) {
+    return StudioInviteBulkhead.create(adminAuthBulkhead, studioInviteRepository);
+  }
+
+  /**
+   * Registers the {@link StudioInviteInspectBulkhead} bounding user-facing {@code POST
+   * /api/v1/studioInvites:inspect} calls strictly below {@link AdminAuthBulkhead} and isolated from
+   * Instance Admin invite management.
+   *
+   * @param adminAuthBulkhead shared {@code tayt_admin} bulkhead
+   * @param studioInviteRepository {@code tayt_admin} Studio invite repository
+   * @return configured {@link StudioInviteInspectBulkhead}
+   */
+  @Bean
+  public StudioInviteInspectBulkhead studioInviteInspectBulkhead(
+      AdminAuthBulkhead adminAuthBulkhead, StudioInviteRepository studioInviteRepository) {
+    return StudioInviteInspectBulkhead.create(adminAuthBulkhead, studioInviteRepository);
+  }
+
+  /**
+   * Registers the {@link StudioInviteService} bridging {@code :api} Studio invite endpoints with
+   * isolated {@link StudioInviteBulkhead} and {@link StudioInviteInspectBulkhead} protection.
+   *
+   * @param studioInviteBulkhead admin invite sub-bulkhead guarding {@code /api/v1/studioInvites}
+   *     and {@code :revoke}
+   * @param studioInviteInspectBulkhead inspect sub-bulkhead guarding {@code :inspect}
+   * @param studioRegistrationSettings validated Studio registration settings providing invite TTL
+   * @param opaqueTokenGenerator 256-bit random Base64URL token generator
+   * @param uuidGenerator RFC 9562 UUIDv7 generator
+   * @param clock UTC clock
+   * @return configured {@link StudioInviteService}
+   */
+  @Bean
+  public StudioInviteService studioInviteService(
+      StudioInviteBulkhead studioInviteBulkhead,
+      StudioInviteInspectBulkhead studioInviteInspectBulkhead,
+      StudioRegistrationSettings studioRegistrationSettings,
+      OpaqueTokenGenerator opaqueTokenGenerator,
+      UuidGenerator uuidGenerator,
+      Clock clock) {
+    return DefaultStudioInviteService.create(
+        studioInviteBulkhead,
+        studioInviteInspectBulkhead,
+        studioRegistrationSettings,
+        opaqueTokenGenerator,
+        uuidGenerator,
+        clock);
   }
 
   /**

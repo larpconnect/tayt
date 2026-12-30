@@ -11,10 +11,12 @@ import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.larpconnect.tayt.api.TestOpenApiValidators;
 import org.larpconnect.tayt.common.id.PublicStudioId;
 import org.larpconnect.tayt.common.id.StudioAlias;
 import org.larpconnect.tayt.test.openapi.OpenApiContractValidator;
 import tools.jackson.core.JacksonException;
+import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.json.JsonMapper;
 
 final class StudioDtosTest {
@@ -23,9 +25,12 @@ final class StudioDtosTest {
   private static final StudioAlias SAMPLE_ALIAS = StudioAlias.parse("emerald-troupe");
   private static final Instant CREATE_TIME = Instant.parse("2026-12-28T10:00:00Z");
   private static final Instant UPDATE_TIME = Instant.parse("2026-12-28T10:05:00Z");
+  private static final String SAMPLE_INVITE_TOKEN = "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-AbCdE";
   private static final JsonMapper jsonMapper = JsonMapper.builder().build();
+  private static final JsonMapper trailingDisabledMapper =
+      JsonMapper.builder().disable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).build();
   private static final OpenApiContractValidator contractValidator =
-      OpenApiContractValidator.fromDefaultClasspath();
+      TestOpenApiValidators.defaultValidator();
 
   @Test
   void studioResponse_withDescription_serializesClosedOpenApiValidJsonAndLocationUri() {
@@ -185,11 +190,18 @@ final class StudioDtosTest {
   }
 
   @Test
-  void createStudioRequest_validJson_deserializesStrictly() {
+  void createStudioRequest_validJson_deserializesStrictlyAndRedactsInviteTokenInToString() {
     var full =
         jsonMapper.readValue(
             "{\"displayName\":\"Emerald Troupe\",\"alias\":\"emerald-troupe\","
                 + "\"description\":\"Line 1\",\"ownerEmail\":\"ops@example.org\"}",
+            CreateStudioRequest.class);
+    var withInvite =
+        jsonMapper.readValue(
+            "{\"displayName\":\"Emerald\",\"alias\":\"emerald\","
+                + "\"inviteToken\":\""
+                + SAMPLE_INVITE_TOKEN
+                + "\"}",
             CreateStudioRequest.class);
     var minimal =
         jsonMapper.readValue(
@@ -198,8 +210,14 @@ final class StudioDtosTest {
     assertThat(full)
         .isEqualTo(
             new CreateStudioRequest(
-                "Emerald Troupe", "emerald-troupe", "Line 1", "ops@example.org"));
-    assertThat(minimal).isEqualTo(new CreateStudioRequest("Emerald", "emerald", null, null));
+                "Emerald Troupe", "emerald-troupe", "Line 1", "ops@example.org", null));
+    assertThat(withInvite)
+        .isEqualTo(new CreateStudioRequest("Emerald", "emerald", null, null, SAMPLE_INVITE_TOKEN));
+    assertThat(minimal).isEqualTo(new CreateStudioRequest("Emerald", "emerald", null, null, null));
+    assertThat(withInvite.toString())
+        .contains("inviteToken=[REDACTED]")
+        .doesNotContain(SAMPLE_INVITE_TOKEN);
+    assertThat(minimal.toString()).contains("inviteToken=[REDACTED]");
   }
 
   @ParameterizedTest
@@ -209,14 +227,26 @@ final class StudioDtosTest {
         "\"string\"",
         "{\"displayName\":\"A\",\"alias\":\"abc\",\"extra\":\"nope\"}",
         "{\"displayName\":\"A\",\"displayName\":\"B\",\"alias\":\"abc\"}",
+        "{\"displayName\":\"A\",\"alias\":\"abc\",\"inviteToken\":\"a\",\"inviteToken\":\"b\"}",
         "{\"displayName\":123,\"alias\":\"abc\"}",
         "{\"displayName\":null,\"alias\":\"abc\"}",
+        "{\"displayName\":\"A\",\"alias\":\"abc\",\"inviteToken\":123}",
+        "{\"displayName\":\"A\",\"alias\":\"abc\",\"inviteToken\":null}",
         "{\"displayName\":\"A\",\"alias\":\"abc\"} {}",
         "{\"displayName\":\"A\",\"alias\":\"abc\""
       })
   void createStudioRequest_malformedOrClosedViolation_throwsJacksonException(String rawJson) {
     assertThatThrownBy(() -> jsonMapper.readValue(rawJson, CreateStudioRequest.class))
         .isInstanceOf(JacksonException.class);
+  }
+
+  @Test
+  void createStudioRequest_trailingTokensWithJacksonTrailingCheckDisabled_throwsJacksonException() {
+    assertThatThrownBy(() ->
+            trailingDisabledMapper.readValue(
+                "{\"displayName\":\"A\",\"alias\":\"abc\"} {}", CreateStudioRequest.class))
+        .isInstanceOf(JacksonException.class)
+        .hasMessageContaining("trailing");
   }
 
   @ParameterizedTest
@@ -236,35 +266,132 @@ final class StudioDtosTest {
   }
 
   @Test
+  void openApiCreateStudioRequestSchema_ownerEmailAndInviteTokenMutualExclusion_enforced() {
+    var ownerOnly =
+        "{\"displayName\":\"Emerald Troupe\",\"alias\":\"emerald-troupe\","
+            + "\"ownerEmail\":\"director@example.org\"}";
+    var inviteOnly =
+        "{\"displayName\":\"Emerald Troupe\",\"alias\":\"emerald-troupe\","
+            + "\"inviteToken\":\""
+            + SAMPLE_INVITE_TOKEN
+            + "\"}";
+    var combined =
+        "{\"displayName\":\"Emerald Troupe\",\"alias\":\"emerald-troupe\","
+            + "\"ownerEmail\":\"director@example.org\",\"inviteToken\":\""
+            + SAMPLE_INVITE_TOKEN
+            + "\"}";
+
+    assertThat(TestOpenApiValidators.validateComponentSchema("CreateStudioRequest", ownerOnly))
+        .isEmpty();
+    assertThat(TestOpenApiValidators.validateComponentSchema("CreateStudioRequest", inviteOnly))
+        .isEmpty();
+    assertThat(TestOpenApiValidators.validateComponentSchema("CreateStudioRequest", combined))
+        .isNotEmpty();
+  }
+
+  @Test
   void createStudioCommand_validAndInvalidInputs_acceptsNormalizedAndRejectsInvalid() {
-    var command =
+    var ownerCommand =
         new CreateStudioCommand(
             "Emerald Troupe",
             SAMPLE_ALIAS,
             Optional.of("Parlour larps"),
-            Optional.of("director@example.org"));
-    assertThat(command.displayName()).isEqualTo("Emerald Troupe");
-    assertThat(command.ownerEmail()).contains("director@example.org");
+            Optional.of("director@example.org"),
+            Optional.empty());
+    var inviteCommand =
+        new CreateStudioCommand(
+            "Emerald Troupe",
+            SAMPLE_ALIAS,
+            Optional.empty(),
+            Optional.empty(),
+            Optional.of(SAMPLE_INVITE_TOKEN));
+    assertThat(ownerCommand.displayName()).isEqualTo("Emerald Troupe");
+    assertThat(ownerCommand.ownerEmail()).contains("director@example.org");
+    assertThat(ownerCommand.toString()).contains("inviteToken=[REDACTED]");
+    assertThat(inviteCommand.inviteToken()).contains(SAMPLE_INVITE_TOKEN);
+    assertThat(inviteCommand.toString())
+        .contains("inviteToken=[REDACTED]")
+        .doesNotContain(SAMPLE_INVITE_TOKEN);
+  }
 
+  @Test
+  void createStudioCommand_invalidEmailTokenOrCombined_throwsIllegalArgumentException() {
     assertThatThrownBy(() ->
             new CreateStudioCommand(
-                "Emerald", SAMPLE_ALIAS, Optional.empty(), Optional.of("UPPER@example.org")))
-        .isInstanceOf(IllegalArgumentException.class);
-    assertThatThrownBy(() ->
-            new CreateStudioCommand(
-                "Emerald", SAMPLE_ALIAS, Optional.empty(), Optional.of(" director@example.org ")))
+                "Emerald",
+                SAMPLE_ALIAS,
+                Optional.empty(),
+                Optional.of("UPPER@example.org"),
+                Optional.empty()))
         .isInstanceOf(IllegalArgumentException.class);
     assertThatThrownBy(() ->
             new CreateStudioCommand(
                 "Emerald",
                 SAMPLE_ALIAS,
                 Optional.empty(),
-                Optional.of("dir\u00A0ector@example.org")))
+                Optional.of(" director@example.org "),
+                Optional.empty()))
         .isInstanceOf(IllegalArgumentException.class);
     assertThatThrownBy(() ->
             new CreateStudioCommand(
-                "Emerald", SAMPLE_ALIAS, Optional.empty(), Optional.of("invalid-email")))
+                "Emerald",
+                SAMPLE_ALIAS,
+                Optional.empty(),
+                Optional.of("dir\u00A0ector@example.org"),
+                Optional.empty()))
         .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() ->
+            new CreateStudioCommand(
+                "Emerald",
+                SAMPLE_ALIAS,
+                Optional.empty(),
+                Optional.of("invalid-email"),
+                Optional.empty()))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void createStudioCommand_invalidInviteTokenOrCombinedWithOwnerEmail_throwsIllegalArgument() {
+    assertThat(StudioValidationSupport.isCanonicalRawInviteToken(SAMPLE_INVITE_TOKEN)).isTrue();
+    assertThat(
+            StudioValidationSupport.isCanonicalRawInviteToken(
+                "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"))
+        .isTrue();
+    assertThat(
+            StudioValidationSupport.isCanonicalRawInviteToken(
+                "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB"))
+        .isFalse();
+    assertThat(
+            StudioValidationSupport.isCanonicalRawInviteToken(
+                "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-AbCdF"))
+        .isFalse();
+    assertThat(StudioValidationSupport.isCanonicalRawInviteToken("too-short")).isFalse();
+
+    assertThatThrownBy(() ->
+            new CreateStudioCommand(
+                "Emerald",
+                SAMPLE_ALIAS,
+                Optional.empty(),
+                Optional.empty(),
+                Optional.of("too-short")))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() ->
+            new CreateStudioCommand(
+                "Emerald",
+                SAMPLE_ALIAS,
+                Optional.empty(),
+                Optional.empty(),
+                Optional.of("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB")))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() ->
+            new CreateStudioCommand(
+                "Emerald",
+                SAMPLE_ALIAS,
+                Optional.empty(),
+                Optional.of("director@example.org"),
+                Optional.of(SAMPLE_INVITE_TOKEN)))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("must not both be specified");
   }
 
   @Test

@@ -20,6 +20,7 @@ final class CreateStudioRequestDeserializer extends StdDeserializer<CreateStudio
   private static final String FIELD_ALIAS = "alias";
   private static final String FIELD_DESCRIPTION = "description";
   private static final String FIELD_OWNER_EMAIL = "ownerEmail";
+  private static final String FIELD_INVITE_TOKEN = "inviteToken";
 
   CreateStudioRequestDeserializer() {
     super(CreateStudioRequest.class);
@@ -37,6 +38,7 @@ final class CreateStudioRequestDeserializer extends StdDeserializer<CreateStudio
     @Nullable String alias = null;
     @Nullable String description = null;
     @Nullable String ownerEmail = null;
+    @Nullable String inviteToken = null;
     while (parser.nextToken() == JsonToken.PROPERTY_NAME) {
       var fieldName = requireUniqueField(parser, seenFields);
       switch (fieldName) {
@@ -44,6 +46,7 @@ final class CreateStudioRequestDeserializer extends StdDeserializer<CreateStudio
         case FIELD_ALIAS -> alias = readRequiredStringField(parser, fieldName);
         case FIELD_DESCRIPTION -> description = readRequiredStringField(parser, fieldName);
         case FIELD_OWNER_EMAIL -> ownerEmail = readRequiredStringField(parser, fieldName);
+        case FIELD_INVITE_TOKEN -> inviteToken = readRequiredStringField(parser, fieldName);
         default ->
             throw MismatchedInputException.from(
                 parser,
@@ -52,7 +55,7 @@ final class CreateStudioRequestDeserializer extends StdDeserializer<CreateStudio
       }
     }
     requireClosedRootOrNestedObject(parser);
-    return new CreateStudioRequest(displayName, alias, description, ownerEmail);
+    return new CreateStudioRequest(displayName, alias, description, ownerEmail, inviteToken);
   }
 
   private static Set<String> newFieldSet() {

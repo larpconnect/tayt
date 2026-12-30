@@ -15,9 +15,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.larpconnect.tayt.api.ApiModuleConfiguration;
 import org.larpconnect.tayt.api.TestApiSecurityConfiguration;
+import org.larpconnect.tayt.api.TestOpenApiValidators;
 import org.larpconnect.tayt.api.profile.ProfileService;
 import org.larpconnect.tayt.api.profile.PronounPresetService;
 import org.larpconnect.tayt.api.profile.TestProfileStubs;
+import org.larpconnect.tayt.api.studio.StudioInviteService;
 import org.larpconnect.tayt.api.studio.StudioService;
 import org.larpconnect.tayt.test.openapi.OpenApiContractValidator;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -37,8 +39,8 @@ import org.springframework.test.web.servlet.MockMvc;
 final class AuthWebMvcTest {
   private final MockMvc mockMvc;
   private final MutableAuthSessionService authSessionService;
-  private final OpenApiContractValidator contractValidator =
-      OpenApiContractValidator.fromDefaultClasspath();
+  private static final OpenApiContractValidator contractValidator =
+      TestOpenApiValidators.defaultValidator();
 
   @Autowired
   AuthWebMvcTest(MockMvc mockMvc, MutableAuthSessionService authSessionService) {
@@ -158,6 +160,37 @@ final class AuthWebMvcTest {
     assertOpenApi(response, 200, body);
   }
 
+  @Test
+  void session_authenticatedRegularUserInInviteOnlyMode_returnsOpenApiValid200WithInviteOnly()
+      throws Exception {
+    var user =
+        new AuthenticatedUserResponse(
+            TestApiSecurityConfiguration.SAMPLE_PUBLIC_USER_ID,
+            "Morgan",
+            "morgan@example.com",
+            true,
+            false);
+    var policy =
+        new StudioRegistrationPolicyResponse(StudioRegistrationMode.INVITE_ONLY, 3, 0, false);
+    authSessionService.sessionResult = new SessionLookupResult.Authenticated(true, user, policy);
+
+    var response =
+        mockMvc
+            .perform(
+                get("/api/auth/session")
+                    .with(authentication(TestApiSecurityConfiguration.sampleAuthentication())))
+            .andReturn()
+            .getResponse();
+
+    assertThat(response.getStatus()).isEqualTo(200);
+    var body = response.getContentAsString(StandardCharsets.UTF_8);
+    assertThat(body)
+        .contains("\"instanceAdmin\":false")
+        .contains("\"mode\":\"INVITE_ONLY\"")
+        .contains("\"canCreateStudio\":false");
+    assertOpenApi(response, 200, body);
+  }
+
   private void assertOpenApi(MockHttpServletResponse response, int expectedStatus, String body) {
     ImmutableMap<String, ImmutableList<String>> headerMap =
         response.getHeaderNames().stream()
@@ -214,6 +247,11 @@ final class AuthWebMvcTest {
     @Bean
     StudioService studioService() {
       return TestProfileStubs.emptyStudioService();
+    }
+
+    @Bean
+    StudioInviteService studioInviteService() {
+      return TestProfileStubs.emptyStudioInviteService();
     }
   }
 

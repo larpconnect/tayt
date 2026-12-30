@@ -208,6 +208,9 @@ describe("App workspace studios creation and refresh", () => {
         }
         return jsonResponse(200, { studios: [], nextPageToken: "" });
       }
+      if (input === "/api/v1/studioInvites?pageSize=20") {
+        return jsonResponse(200, { studioInvites: [], nextPageToken: "" });
+      }
       if (input === "/api/v1/studios" && init?.method === "POST") {
         createAttempts += 1;
         if (createAttempts === 1) {

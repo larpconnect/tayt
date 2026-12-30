@@ -13,10 +13,12 @@ import org.larpconnect.tayt.api.studio.ListStudiosResponse;
 import org.larpconnect.tayt.api.studio.ListStudiosResult;
 import org.larpconnect.tayt.api.studio.StudioResourceTarget;
 import org.larpconnect.tayt.api.studio.StudioResponse;
+import org.larpconnect.tayt.common.crypto.TokenDigests;
 import org.larpconnect.tayt.common.id.PublicStudioId;
 import org.larpconnect.tayt.common.id.PublicUserId;
 import org.larpconnect.tayt.common.id.StudioAlias;
 import org.larpconnect.tayt.common.id.StudioId;
+import org.larpconnect.tayt.common.id.StudioInviteId;
 import org.larpconnect.tayt.common.id.UserId;
 import org.larpconnect.tayt.database.studio.CreateStudioCommand;
 import org.larpconnect.tayt.database.studio.CreateStudioOutcome;
@@ -36,10 +38,19 @@ final class StudioFlowSupport {
       "Complete User onboarding before creating a Studio";
   private static final String REGISTRATION_RESTRICTED_DETAIL =
       "Studio creation is restricted to Instance Admins";
+  private static final String REGISTRATION_INVITE_REQUIRED_DETAIL =
+      "Studio creation currently requires an invitation.";
   private static final String OWNER_EMAIL_NOT_FOUND_DETAIL =
       "No verified User account matches the requested ownerEmail";
   private static final String ALIAS_ALREADY_EXISTS_DETAIL =
       "A Studio with that alias already exists";
+  private static final String INVITE_NOT_FOUND_DETAIL = "Studio invite was not found.";
+  private static final String INVITE_ALREADY_REDEEMED_DETAIL =
+      "This Studio invite has already been redeemed.";
+  private static final String INVITE_REVOKED_DETAIL = "This Studio invite has been revoked.";
+  private static final String INVITE_EXPIRED_DETAIL = "This Studio invite has expired.";
+  private static final String INVITE_EMAIL_MISMATCH_DETAIL =
+      "This Studio invite is restricted to a different verified email address.";
   private static final String INVALID_PAGE_TOKEN_DETAIL = "Invalid pageToken";
   private static final String STUDIO_NOT_FOUND_DETAIL = "Studio not found";
 
@@ -58,6 +69,7 @@ final class StudioFlowSupport {
       StudioAlias alias,
       Optional<String> description,
       Optional<String> ownerEmail,
+      Optional<String> inviteToken,
       StudioRegistrationSettings settings,
       Instant now) {
     return new CreateStudioCommand(
@@ -68,6 +80,7 @@ final class StudioFlowSupport {
         alias,
         description,
         ownerEmail,
+        inviteToken.map(TokenDigests::sha256Base64Url),
         settings.allowSelfServe(),
         settings.maxOwnedStudiosPerUser(),
         now);
@@ -80,16 +93,31 @@ final class StudioFlowSupport {
       boolean delegated,
       StudioRegistrationMode mode) {
     return switch (outcome) {
-      case CreateStudioOutcome.Created(var studio) ->
+      case CreateStudioOutcome.Created(var studio, var redeemedInviteId) ->
           new MappedCreateOutcome(
               new CreateStudioResult.Created(toStudioResponse(studio)),
               true,
-              formatCreateSuccessLog(actorPublicId, studio.publicId(), delegated, mode));
+              formatCreateSuccessLog(
+                  actorPublicId, studio.publicId(), delegated, redeemedInviteId, mode));
       case CreateStudioOutcome.ActorNotFound ignored ->
           new MappedCreateOutcome(
               new CreateStudioResult.Unauthorized(AUTH_REQUIRED_DETAIL, true),
               false,
               "event=studio.create.unauthorized reason=missing_account");
+      case CreateStudioOutcome.AliasAlreadyExists ignored ->
+          new MappedCreateOutcome(
+              new CreateStudioResult.Conflict(ALIAS_ALREADY_EXISTS_DETAIL),
+              false,
+              "event=studio.create.conflict reason=alias_already_exists");
+      case CreateStudioOutcome.PolicyRejection rejection -> mapPolicyRejection(rejection, mode);
+      case CreateStudioOutcome.InviteRejection rejection ->
+          mapInviteRejection(rejection, actorPublicId);
+    };
+  }
+
+  private static MappedCreateOutcome mapPolicyRejection(
+      CreateStudioOutcome.PolicyRejection rejection, StudioRegistrationMode mode) {
+    return switch (rejection) {
       case CreateStudioOutcome.OwnerEmailForbidden ignored ->
           new MappedCreateOutcome(
               new CreateStudioResult.Forbidden(OWNER_EMAIL_FORBIDDEN_DETAIL),
@@ -102,41 +130,79 @@ final class StudioFlowSupport {
               "event=studio.create.forbidden reason=onboarding_required");
       case CreateStudioOutcome.RegistrationRestricted ignored ->
           new MappedCreateOutcome(
-              new CreateStudioResult.Forbidden(REGISTRATION_RESTRICTED_DETAIL),
+              new CreateStudioResult.Forbidden(registrationRestrictedDetail(mode)),
               false,
               "event=studio.create.forbidden reason=registration_restricted");
-      case CreateStudioOutcome.OwnerEmailNotFound ignored ->
-          new MappedCreateOutcome(
-              new CreateStudioResult.NotFound(OWNER_EMAIL_NOT_FOUND_DETAIL),
-              false,
-              "event=studio.create.not_found reason=owner_email_not_found");
       case CreateStudioOutcome.QuotaExceeded(var owned, var max) ->
           new MappedCreateOutcome(
               new CreateStudioResult.Conflict(
                   "Studio ownership limit reached (" + owned + " of " + max + ")"),
               false,
               "event=studio.create.conflict reason=quota_exceeded owned=" + owned + " max=" + max);
-      case CreateStudioOutcome.AliasAlreadyExists ignored ->
+      case CreateStudioOutcome.OwnerEmailNotFound ignored ->
           new MappedCreateOutcome(
-              new CreateStudioResult.Conflict(ALIAS_ALREADY_EXISTS_DETAIL),
+              new CreateStudioResult.NotFound(OWNER_EMAIL_NOT_FOUND_DETAIL),
               false,
-              "event=studio.create.conflict reason=alias_already_exists");
+              "event=studio.create.not_found reason=owner_email_not_found");
     };
+  }
+
+  private static MappedCreateOutcome mapInviteRejection(
+      CreateStudioOutcome.InviteRejection rejection, PublicUserId actorPublicId) {
+    var actorField = " actor_public_id=" + actorPublicId.value();
+    return switch (rejection) {
+      case CreateStudioOutcome.InviteNotFound ignored ->
+          new MappedCreateOutcome(
+              new CreateStudioResult.NotFound(INVITE_NOT_FOUND_DETAIL),
+              false,
+              "event=studio.create.not_found reason=invite_not_found" + actorField);
+      case CreateStudioOutcome.InviteAlreadyRedeemed ignored ->
+          new MappedCreateOutcome(
+              new CreateStudioResult.Conflict(INVITE_ALREADY_REDEEMED_DETAIL),
+              false,
+              "event=studio.create.conflict reason=invite_already_redeemed" + actorField);
+      case CreateStudioOutcome.InviteRevoked ignored ->
+          new MappedCreateOutcome(
+              new CreateStudioResult.Conflict(INVITE_REVOKED_DETAIL),
+              false,
+              "event=studio.create.conflict reason=invite_revoked" + actorField);
+      case CreateStudioOutcome.InviteExpired ignored ->
+          new MappedCreateOutcome(
+              new CreateStudioResult.Conflict(INVITE_EXPIRED_DETAIL),
+              false,
+              "event=studio.create.conflict reason=invite_expired" + actorField);
+      case CreateStudioOutcome.InviteEmailMismatch ignored ->
+          new MappedCreateOutcome(
+              new CreateStudioResult.Forbidden(INVITE_EMAIL_MISMATCH_DETAIL),
+              false,
+              "event=studio.create.forbidden reason=invite_email_mismatch" + actorField);
+    };
+  }
+
+  private static String registrationRestrictedDetail(StudioRegistrationMode mode) {
+    return mode == StudioRegistrationMode.INVITE_ONLY
+        ? REGISTRATION_INVITE_REQUIRED_DETAIL
+        : REGISTRATION_RESTRICTED_DETAIL;
   }
 
   private static String formatCreateSuccessLog(
       PublicUserId actorPublicId,
       PublicStudioId studioPublicId,
       boolean delegated,
+      Optional<StudioInviteId> redeemedInviteId,
       StudioRegistrationMode mode) {
-    return "event=studio.create.succeeded actor_public_id="
-        + actorPublicId.value()
-        + " studio_public_id="
-        + studioPublicId.value()
-        + " delegated="
-        + delegated
-        + " mode="
-        + mode;
+    var base =
+        "event=studio.create.succeeded actor_public_id="
+            + actorPublicId.value()
+            + " studio_public_id="
+            + studioPublicId.value()
+            + " delegated="
+            + delegated
+            + " mode="
+            + mode;
+    return redeemedInviteId
+        .map(inviteId -> base + " redeemed_invite_id=" + inviteId.value())
+        .orElse(base);
   }
 
   /** Maps a {@code :database} {@link StudioPageResult} to an API {@link ListStudiosResult}. */

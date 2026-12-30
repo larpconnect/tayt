@@ -12,8 +12,10 @@ import type { AuthenticatedUser, StudioRegistrationPolicy } from "../api/authCli
 import type { Profile, ProfileUpdateRequest, PronounPreset } from "../api/profileClient.ts";
 import type { CreateStudioRequest, Studio } from "../api/studioClient.ts";
 import type { CreateStudioActionOutcome } from "../state/studioSessionActions.ts";
+import type { PendingStudioInviteBannerProps } from "./PendingStudioInviteBanner.tsx";
 import type { ProfileActionOutcome } from "./ProfileFormFields.tsx";
 import { extractInitials, SignedInWorkspaceCard } from "./SignedInWorkspaceCard.tsx";
+import type { StudioInvitesSectionProps } from "./StudioInvitesSection.tsx";
 
 const disposers: Array<() => void> = [];
 
@@ -59,6 +61,9 @@ function mountWorkspace(options?: {
   readonly studiosError?: string | null;
   readonly loggingOut?: boolean;
   readonly logoutError?: string | null;
+  readonly pendingInvite?: PendingStudioInviteBannerProps | null;
+  readonly usableInviteToken?: string | null;
+  readonly adminInvites?: Omit<StudioInvitesSectionProps, "loggingOut"> | null;
   readonly onLogout?: () => void;
   readonly onRetryProfile?: () => void;
   readonly onEnsurePronounPresets?: () => void;
@@ -86,6 +91,9 @@ function mountWorkspace(options?: {
         studiosError={options?.studiosError ?? null}
         loggingOut={options?.loggingOut ?? false}
         logoutError={options?.logoutError ?? null}
+        pendingInvite={options?.pendingInvite ?? null}
+        usableInviteToken={options?.usableInviteToken ?? null}
+        adminInvites={options?.adminInvites ?? null}
         onLogout={options?.onLogout ?? (() => {})}
         onRetryProfile={options?.onRetryProfile ?? (() => {})}
         onEnsurePronounPresets={options?.onEnsurePronounPresets ?? (() => {})}
@@ -386,5 +394,52 @@ describe("SignedInWorkspaceCard", () => {
     const errorAlert = getByTestId(container2, "logout-error");
     expect(errorAlert.getAttribute("role")).toBe("alert");
     expect(errorAlert.textContent).toBe("Cross-site request rejected.");
+  });
+
+  it("renders StudioInvitesSection only for Instance Admins and wires PendingStudioInviteBanner + usableInviteToken", () => {
+    const adminInvitesProp: Omit<StudioInvitesSectionProps, "loggingOut"> = {
+      invites: [],
+      nextPageToken: "",
+      invitesLoading: false,
+      loadingMore: false,
+      invitesError: null,
+      mintedInvite: null,
+      revokingIds: [],
+      onRetryInvites: () => {},
+      onLoadMoreInvites: () => {},
+      onCreateInvite: async () => ({ ok: false, data: null, errorDetail: null }),
+      onRevokeInvite: async () => ({ ok: false, errorDetail: null }),
+      onDismissMintedInvite: () => {},
+    };
+
+    const regularContainer = mountWorkspace({
+      user: SAMPLE_USER,
+      studioRegistration: {
+        mode: "INVITE_ONLY",
+        maxOwnedStudiosPerUser: 3,
+        ownedStudioCount: 0,
+        canCreateStudio: false,
+      },
+      profile: SAMPLE_PROFILE,
+      pendingInvite: {
+        status: "USABLE",
+        expireTime: "2027-01-05T12:00:00Z",
+        onDismiss: () => {},
+      },
+      usableInviteToken: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijk012345",
+      adminInvites: adminInvitesProp,
+    });
+    expect(queryByTestId(regularContainer, "studio-invites-section")).toBeNull();
+    expect(
+      getByTestId(regularContainer, "studio-invite-banner").getAttribute("data-invite-status"),
+    ).toBe("USABLE");
+    expect(getByTestId(regularContainer, "create-studio-toggle")).not.toBeNull();
+
+    const adminContainer = mountWorkspace({
+      user: { ...SAMPLE_USER, instanceAdmin: true },
+      profile: SAMPLE_PROFILE,
+      adminInvites: adminInvitesProp,
+    });
+    expect(getByTestId(adminContainer, "studio-invites-section")).not.toBeNull();
   });
 });

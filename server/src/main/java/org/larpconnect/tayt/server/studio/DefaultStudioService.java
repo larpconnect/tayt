@@ -74,6 +74,7 @@ public final class DefaultStudioService implements StudioService {
             command.alias(),
             command.description(),
             command.ownerEmail(),
+            command.inviteToken(),
             studioRegistrationSettings,
             clock.instant());
     var outcome = studioCreateBulkhead.createStudio(dbCommand);

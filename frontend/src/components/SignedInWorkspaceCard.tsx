@@ -4,12 +4,17 @@ import type { Profile, ProfileUpdateRequest, PronounPreset } from "../api/profil
 import type { CreateStudioRequest, Studio } from "../api/studioClient.ts";
 import type { CreateStudioActionOutcome } from "../state/studioSessionActions.ts";
 import {
+  PendingStudioInviteBanner,
+  type PendingStudioInviteBannerProps,
+} from "./PendingStudioInviteBanner.tsx";
+import {
   buildProfileUpdateRequest,
   PROFILE_UPDATE_MASK,
   type ProfileActionOutcome,
   ProfileFormFields,
   validateProfileDisplayName,
 } from "./ProfileFormFields.tsx";
+import { StudioInvitesSection, type StudioInvitesSectionProps } from "./StudioInvitesSection.tsx";
 import { StudiosSection } from "./StudiosSection.tsx";
 
 export interface SignedInWorkspaceCardProps {
@@ -25,6 +30,9 @@ export interface SignedInWorkspaceCardProps {
   readonly studiosError: string | null;
   readonly loggingOut: boolean;
   readonly logoutError: string | null;
+  readonly pendingInvite?: PendingStudioInviteBannerProps | null;
+  readonly usableInviteToken?: string | null;
+  readonly adminInvites?: Omit<StudioInvitesSectionProps, "loggingOut"> | null;
   readonly onLogout: () => void;
   readonly onRetryProfile: () => void;
   readonly onEnsurePronounPresets: () => void;
@@ -175,6 +183,21 @@ export function SignedInWorkspaceCard(props: SignedInWorkspaceCardProps) {
           >
             {errorMessage()}
           </div>
+        )}
+      </Show>
+
+      <Show when={props.pendingInvite}>
+        {(invite) => (
+          <PendingStudioInviteBanner
+            status={invite().status}
+            expireTime={invite().expireTime}
+            errorDetail={invite().errorDetail}
+            persisted={invite().persisted}
+            disabled={Boolean(invite().disabled) || props.loggingOut}
+            onDismiss={invite().onDismiss}
+            onSwitchAccount={invite().onSwitchAccount}
+            onRetryInspect={invite().onRetryInspect}
+          />
         )}
       </Show>
 
@@ -334,6 +357,7 @@ export function SignedInWorkspaceCard(props: SignedInWorkspaceCardProps) {
       <StudiosSection
         user={props.user}
         studioRegistration={props.studioRegistration}
+        usableInviteToken={props.usableInviteToken ?? null}
         studios={props.studios}
         studiosLoading={props.studiosLoading}
         studiosError={props.studiosError}
@@ -341,6 +365,27 @@ export function SignedInWorkspaceCard(props: SignedInWorkspaceCardProps) {
         onRetryStudios={props.onRetryStudios}
         onCreateStudio={props.onCreateStudio}
       />
+
+      <Show when={props.user.instanceAdmin ? props.adminInvites : null}>
+        {(invites) => (
+          <StudioInvitesSection
+            invites={invites().invites}
+            nextPageToken={invites().nextPageToken}
+            invitesLoading={invites().invitesLoading}
+            loadingMore={invites().loadingMore}
+            invitesError={invites().invitesError}
+            mintedInvite={invites().mintedInvite}
+            revokingIds={invites().revokingIds}
+            loggingOut={props.loggingOut}
+            origin={invites().origin}
+            onRetryInvites={invites().onRetryInvites}
+            onLoadMoreInvites={invites().onLoadMoreInvites}
+            onCreateInvite={invites().onCreateInvite}
+            onRevokeInvite={invites().onRevokeInvite}
+            onDismissMintedInvite={invites().onDismissMintedInvite}
+          />
+        )}
+      </Show>
 
       <div
         data-testid="workspace-overview"

@@ -14,8 +14,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.larpconnect.tayt.api.ApiModuleConfiguration;
 import org.larpconnect.tayt.api.TestApiSecurityConfiguration;
+import org.larpconnect.tayt.api.TestOpenApiValidators;
 import org.larpconnect.tayt.api.auth.AuthSessionService;
 import org.larpconnect.tayt.api.auth.TaytAuthenticatedPrincipal;
+import org.larpconnect.tayt.api.studio.StudioInviteService;
 import org.larpconnect.tayt.api.studio.StudioService;
 import org.larpconnect.tayt.common.id.EntityId;
 import org.larpconnect.tayt.common.id.PublicUserId;
@@ -45,8 +47,8 @@ final class PronounPresetWebMvcTest {
 
   private final MockMvc mockMvc;
   private final ConfigurablePronounPresetService presetService;
-  private final OpenApiContractValidator contractValidator =
-      OpenApiContractValidator.fromDefaultClasspath();
+  private static final OpenApiContractValidator contractValidator =
+      TestOpenApiValidators.defaultValidator();
 
   @Autowired
   PronounPresetWebMvcTest(MockMvc mockMvc, ConfigurablePronounPresetService presetService) {
@@ -207,6 +209,11 @@ final class PronounPresetWebMvcTest {
     @Bean
     StudioService studioService() {
       return TestProfileStubs.emptyStudioService();
+    }
+
+    @Bean
+    StudioInviteService studioInviteService() {
+      return TestProfileStubs.emptyStudioInviteService();
     }
   }
 

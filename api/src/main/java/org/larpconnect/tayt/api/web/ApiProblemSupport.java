@@ -25,10 +25,12 @@ import org.larpconnect.tayt.api.auth.AuthController;
 import org.larpconnect.tayt.api.auth.AuthProblemResponse;
 import org.larpconnect.tayt.api.profile.PronounPresetController;
 import org.larpconnect.tayt.api.studio.StudioController;
+import org.larpconnect.tayt.api.studio.StudioInviteController;
 import org.larpconnect.tayt.common.id.EntityId;
 import org.larpconnect.tayt.common.id.PublicStudioId;
 import org.larpconnect.tayt.common.id.PublicUserId;
 import org.larpconnect.tayt.common.id.StudioAlias;
+import org.larpconnect.tayt.common.id.StudioInviteId;
 import org.larpconnect.tayt.common.text.ControlCharacters;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
@@ -64,6 +66,8 @@ public final class ApiProblemSupport {
   private static final String COMPLETE_ONBOARDING_SUFFIX = ":completeOnboarding";
   private static final String PRONOUN_PRESET_PREFIX = "/api/v1/pronounPresets/";
   private static final String STUDIOS_PREFIX = "/api/v1/studios/";
+  private static final String STUDIO_INVITES_PREFIX = "/api/v1/studioInvites/";
+  private static final String REVOKE_SUFFIX = ":revoke";
   private static final String INVALID_PATH_DETAIL = "Invalid request path.";
   private static final Splitter SLASH_SPLITTER = Splitter.on('/');
   private static final JsonMapper jsonMapper = JsonMapper.builder().build();
@@ -82,6 +86,12 @@ public final class ApiProblemSupport {
               PronounPresetController.PRONOUN_PRESETS_PATH,
               URI.create(PronounPresetController.PRONOUN_PRESETS_PATH))
           .put(StudioController.STUDIOS_PATH, URI.create(StudioController.STUDIOS_PATH))
+          .put(
+              StudioInviteController.STUDIO_INVITES_PATH,
+              URI.create(StudioInviteController.STUDIO_INVITES_PATH))
+          .put(
+              StudioInviteController.INSPECT_STUDIO_INVITE_PATH,
+              URI.create(StudioInviteController.INSPECT_STUDIO_INVITE_PATH))
           .put("/api/v1/users/me/profile", URI.create("/api/v1/users/me/profile"))
           .put(
               "/api/v1/users/me:completeOnboarding",
@@ -338,6 +348,22 @@ public final class ApiProblemSupport {
     }
     if (path.startsWith(STUDIOS_PREFIX)) {
       return tryResolveCanonicalStudioInstance(path);
+    }
+    if (path.startsWith(STUDIO_INVITES_PREFIX)) {
+      return tryResolveCanonicalStudioInviteInstance(path);
+    }
+    return null;
+  }
+
+  private static @Nullable URI tryResolveCanonicalStudioInviteInstance(String path) {
+    if (!path.endsWith(REVOKE_SUFFIX)) {
+      return null;
+    }
+    var rawInviteId =
+        path.substring(STUDIO_INVITES_PREFIX.length(), path.length() - REVOKE_SUFFIX.length());
+    if (UUID_V7_PATTERN.matcher(rawInviteId).matches()) {
+      var inviteId = StudioInviteId.parse(rawInviteId);
+      return URI.create(STUDIO_INVITES_PREFIX + inviteId.value() + REVOKE_SUFFIX);
     }
     return null;
   }

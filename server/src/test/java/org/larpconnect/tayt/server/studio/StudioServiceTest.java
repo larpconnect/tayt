@@ -1,5 +1,6 @@
 package org.larpconnect.tayt.server.studio;
 
+import static java.util.Arrays.deepToString;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
@@ -30,6 +31,8 @@ import org.larpconnect.tayt.api.studio.StudioPageRequest;
 import org.larpconnect.tayt.api.studio.StudioResourceTarget;
 import org.larpconnect.tayt.api.studio.StudioResponse;
 import org.larpconnect.tayt.api.studio.StudioService;
+import org.larpconnect.tayt.common.crypto.OpaqueTokenGenerator;
+import org.larpconnect.tayt.common.crypto.TokenDigests;
 import org.larpconnect.tayt.common.id.StudioAlias;
 import org.larpconnect.tayt.common.id.UuidGenerator;
 import org.larpconnect.tayt.database.auth.AdminAuthRepository;
@@ -70,16 +73,16 @@ final class StudioServiceTest {
   void createStudio_selfServeCreated_mapsResponseForwardsPolicyAndLogsNonPiiAuditFields() {
     var principal = samplePrincipal();
     var studioRecord = sampleStudioRecord(true, Optional.of("Parlor larps"));
-    var settings = new StudioRegistrationSettings(StudioRegistrationMode.SELF_SERVE, 4, 3, 2);
-    var service = createService(settings);
+    var service = createService(studioSettings(StudioRegistrationMode.SELF_SERVE, 4));
     var command =
         new CreateStudioCommand(
             "Emerald Troupe",
             StudioAlias.parse("emerald-troupe"),
             Optional.of("Parlor larps"),
+            Optional.empty(),
             Optional.empty());
     when(studioRepository.createStudio(any()))
-        .thenReturn(new CreateStudioOutcome.Created(studioRecord));
+        .thenReturn(new CreateStudioOutcome.Created(studioRecord, Optional.empty()));
 
     var created = service.createStudio(principal, command);
     assertThat(created)
@@ -93,11 +96,11 @@ final class StudioServiceTest {
                     true,
                     NOW,
                     NOW)));
-
     verify(studioRepository)
         .createStudio(
             argThat(cmd ->
                 cmd.actorUserId().equals(principal.userId())
+                    && cmd.inviteTokenHashBase64Url().isEmpty()
                     && cmd.allowSelfServe()
                     && cmd.maxOwnedStudiosPerUser() == 4
                     && cmd.now().equals(NOW)));
@@ -105,13 +108,15 @@ final class StudioServiceTest {
         .anySatisfy(event -> {
           assertThat(event.getLevel()).isEqualTo(Level.INFO);
           assertThat(event.getFormattedMessage())
-              .contains("event=studio.create.succeeded")
-              .contains("actor_public_id=" + principal.publicId().value())
-              .contains("studio_public_id=" + studioRecord.publicId().value())
-              .contains("delegated=false")
-              .contains("mode=SELF_SERVE")
-              .doesNotContain(principal.userId().value().toString())
-              .doesNotContain(studioRecord.id().value().toString());
+              .contains(
+                  "event=studio.create.succeeded",
+                  "actor_public_id=" + principal.publicId().value(),
+                  "studio_public_id=" + studioRecord.publicId().value(),
+                  "delegated=false",
+                  "mode=SELF_SERVE")
+              .doesNotContain("redeemed_invite_id=");
+          assertEventContainsNoSecrets(
+              event, principal.userId().value().toString(), studioRecord.id().value().toString());
         });
   }
 
@@ -125,9 +130,10 @@ final class StudioServiceTest {
             "Emerald Troupe",
             StudioAlias.parse("emerald-troupe"),
             Optional.empty(),
-            Optional.of("director@example.org"));
+            Optional.of("director@example.org"),
+            Optional.empty());
     when(studioRepository.createStudio(any()))
-        .thenReturn(new CreateStudioOutcome.Created(studioRecord));
+        .thenReturn(new CreateStudioOutcome.Created(studioRecord, Optional.empty()));
 
     assertThat(service.createStudio(principal, command))
         .isInstanceOf(CreateStudioResult.Created.class);
@@ -147,13 +153,67 @@ final class StudioServiceTest {
   }
 
   @Test
-  void createStudio_allRejectionOutcomes_mapExhaustively() {
+  void createStudio_withInviteToken_hashesTokenLogsInviteIdOnlyAndNeverLeaksSecret() {
     var principal = samplePrincipal();
-    var service = createService(StudioRegistrationSettings.defaults());
+    var studioRecord = sampleStudioRecord(true, Optional.empty());
+    var inviteId = uuidGenerator.nextStudioInviteId();
+    var rawToken = OpaqueTokenGenerator.system().nextToken();
+    var expectedHash = TokenDigests.sha256Base64Url(rawToken);
+    var settings =
+        new StudioRegistrationSettings(
+            StudioRegistrationMode.INVITE_ONLY,
+            3,
+            StudioRegistrationSettings.DEFAULT_INVITE_TTL,
+            3,
+            1,
+            1,
+            1);
+    var service = createService(settings);
     var command =
         new CreateStudioCommand(
             "Emerald Troupe",
             StudioAlias.parse("emerald-troupe"),
+            Optional.empty(),
+            Optional.empty(),
+            Optional.of(rawToken));
+    when(studioRepository.createStudio(any()))
+        .thenReturn(new CreateStudioOutcome.Created(studioRecord, Optional.of(inviteId)));
+
+    assertThat(service.createStudio(principal, command))
+        .isInstanceOf(CreateStudioResult.Created.class);
+    verify(studioRepository)
+        .createStudio(
+            argThat(cmd ->
+                cmd.inviteTokenHashBase64Url().equals(Optional.of(expectedHash))
+                    && !cmd.allowSelfServe()));
+    assertThat(logAppender.list)
+        .anySatisfy(event -> {
+          assertThat(event.getLevel()).isEqualTo(Level.INFO);
+          assertThat(event.getFormattedMessage())
+              .contains("event=studio.create.succeeded")
+              .contains("actor_public_id=" + principal.publicId().value())
+              .contains("studio_public_id=" + studioRecord.publicId().value())
+              .contains("mode=INVITE_ONLY")
+              .contains("redeemed_invite_id=" + inviteId.value());
+          assertEventContainsNoSecrets(
+              event,
+              rawToken,
+              expectedHash,
+              principal.userId().value().toString(),
+              studioRecord.id().value().toString());
+        });
+  }
+
+  @Test
+  void createStudio_coreRejectionOutcomes_mapExhaustively() {
+    var principal = samplePrincipal();
+    var adminOnlyService = createService(StudioRegistrationSettings.defaults());
+    var inviteOnlyService = createService(studioSettings(StudioRegistrationMode.INVITE_ONLY, 3));
+    var command =
+        new CreateStudioCommand(
+            "Emerald Troupe",
+            StudioAlias.parse("emerald-troupe"),
+            Optional.empty(),
             Optional.empty(),
             Optional.empty());
     when(studioRepository.createStudio(any()))
@@ -161,24 +221,103 @@ final class StudioServiceTest {
         .thenReturn(new CreateStudioOutcome.OwnerEmailForbidden())
         .thenReturn(new CreateStudioOutcome.OnboardingRequired())
         .thenReturn(new CreateStudioOutcome.RegistrationRestricted())
+        .thenReturn(new CreateStudioOutcome.RegistrationRestricted())
         .thenReturn(new CreateStudioOutcome.OwnerEmailNotFound())
         .thenReturn(new CreateStudioOutcome.QuotaExceeded(4, 4))
         .thenReturn(new CreateStudioOutcome.AliasAlreadyExists());
 
-    assertThat(service.createStudio(principal, command))
+    assertThat(adminOnlyService.createStudio(principal, command))
         .isEqualTo(new CreateStudioResult.Unauthorized("Authentication is required", true));
-    assertThat(service.createStudio(principal, command))
-        .isInstanceOf(CreateStudioResult.Forbidden.class);
-    assertThat(service.createStudio(principal, command))
-        .isInstanceOf(CreateStudioResult.Forbidden.class);
-    assertThat(service.createStudio(principal, command))
-        .isInstanceOf(CreateStudioResult.Forbidden.class);
-    assertThat(service.createStudio(principal, command))
-        .isInstanceOf(CreateStudioResult.NotFound.class);
-    assertThat(service.createStudio(principal, command))
+    assertThat(adminOnlyService.createStudio(principal, command))
+        .isEqualTo(
+            new CreateStudioResult.Forbidden(
+                "Only Instance Admins may assign an initial ownerEmail"));
+    assertThat(adminOnlyService.createStudio(principal, command))
+        .isEqualTo(
+            new CreateStudioResult.Forbidden("Complete User onboarding before creating a Studio"));
+    assertThat(adminOnlyService.createStudio(principal, command))
+        .isEqualTo(
+            new CreateStudioResult.Forbidden("Studio creation is restricted to Instance Admins"));
+    assertThat(inviteOnlyService.createStudio(principal, command))
+        .isEqualTo(
+            new CreateStudioResult.Forbidden("Studio creation currently requires an invitation."));
+    assertThat(adminOnlyService.createStudio(principal, command))
+        .isEqualTo(
+            new CreateStudioResult.NotFound(
+                "No verified User account matches the requested ownerEmail"));
+    assertThat(adminOnlyService.createStudio(principal, command))
         .isEqualTo(new CreateStudioResult.Conflict("Studio ownership limit reached (4 of 4)"));
-    assertThat(service.createStudio(principal, command))
+    assertThat(adminOnlyService.createStudio(principal, command))
         .isEqualTo(new CreateStudioResult.Conflict("A Studio with that alias already exists"));
+  }
+
+  @Test
+  void createStudio_inviteRejectionOutcomes_mapExhaustivelyAndNeverLeakSecrets() {
+    var principal = samplePrincipal();
+    final var rawToken = OpaqueTokenGenerator.system().nextToken();
+    final var tokenHash = TokenDigests.sha256Base64Url(rawToken);
+    var service = createService(studioSettings(StudioRegistrationMode.INVITE_ONLY, 3));
+    var command =
+        new CreateStudioCommand(
+            "Emerald Troupe",
+            StudioAlias.parse("emerald-troupe"),
+            Optional.empty(),
+            Optional.empty(),
+            Optional.of(rawToken));
+    when(studioRepository.createStudio(any()))
+        .thenReturn(new CreateStudioOutcome.InviteNotFound())
+        .thenReturn(new CreateStudioOutcome.InviteAlreadyRedeemed())
+        .thenReturn(new CreateStudioOutcome.InviteRevoked())
+        .thenReturn(new CreateStudioOutcome.InviteExpired())
+        .thenReturn(new CreateStudioOutcome.InviteEmailMismatch());
+
+    assertThat(service.createStudio(principal, command))
+        .isEqualTo(new CreateStudioResult.NotFound("Studio invite was not found."));
+    assertThat(service.createStudio(principal, command))
+        .isEqualTo(
+            new CreateStudioResult.Conflict("This Studio invite has already been redeemed."));
+    assertThat(service.createStudio(principal, command))
+        .isEqualTo(new CreateStudioResult.Conflict("This Studio invite has been revoked."));
+    assertThat(service.createStudio(principal, command))
+        .isEqualTo(new CreateStudioResult.Conflict("This Studio invite has expired."));
+    assertThat(service.createStudio(principal, command))
+        .isEqualTo(
+            new CreateStudioResult.Forbidden(
+                "This Studio invite is restricted to a different verified email address."));
+    assertThat(logAppender.list).hasSize(5);
+    var expectedReasons =
+        ImmutableList.of(
+            "reason=invite_not_found",
+            "reason=invite_already_redeemed",
+            "reason=invite_revoked",
+            "reason=invite_expired",
+            "reason=invite_email_mismatch");
+    for (int i = 0; i < expectedReasons.size(); i++) {
+      var event = logAppender.list.get(i);
+      assertThat(event.getLevel()).isEqualTo(Level.WARN);
+      assertThat(event.getFormattedMessage())
+          .contains(expectedReasons.get(i))
+          .contains("actor_public_id=" + principal.publicId().value());
+      assertEventContainsNoSecrets(
+          event, rawToken, tokenHash, principal.userId().value().toString());
+    }
+  }
+
+  private static StudioRegistrationSettings studioSettings(
+      StudioRegistrationMode mode, int maxOwnedStudiosPerUser) {
+    return new StudioRegistrationSettings(
+        mode, maxOwnedStudiosPerUser, StudioRegistrationSettings.DEFAULT_INVITE_TTL, 3, 1, 1, 1);
+  }
+
+  private static void assertEventContainsNoSecrets(ILoggingEvent event, String... secrets) {
+    var message = event.getFormattedMessage();
+    var keyValues = String.valueOf(event.getKeyValuePairs());
+    var args = deepToString(event.getArgumentArray());
+    for (var secret : secrets) {
+      assertThat(message).doesNotContain(secret);
+      assertThat(keyValues).doesNotContain(secret);
+      assertThat(args).doesNotContain(secret);
+    }
   }
 
   @Test

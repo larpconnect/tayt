@@ -86,11 +86,30 @@ final class DefaultStudioRepository implements StudioRepository {
 
   private CreateStudioOutcome evaluatePolicyAndCreate(CreateStudioCommand command) {
     var eligibility = adminQueries.findActorEligibility(command.actorUserId());
-    return StudioDatabaseSupport.routeActorEligibility(
+    return StudioDatabaseSupport.routeInviteOrStandardPolicy(
         command,
         eligibility,
+        tokenHash -> lockAndRedeemInvite(command, tokenHash),
         () -> createAsInstanceAdmin(command),
         () -> checkQuotaAndCreateForRegularUser(command));
+  }
+
+  private CreateStudioOutcome lockAndRedeemInvite(
+      CreateStudioCommand command, String tokenHashBase64Url) {
+    var lockedInvite = adminQueries.lockStudioInviteByTokenHash(tokenHashBase64Url);
+    return StudioDatabaseSupport.routeLockedInvite(
+        lockedInvite, invite -> verifyInviteAndInsert(command, invite));
+  }
+
+  private CreateStudioOutcome verifyInviteAndInsert(
+      CreateStudioCommand command, StudioDatabaseSupport.LockedInvite lockedInvite) {
+    var state =
+        adminQueries.findInviteRedemptionState(lockedInvite.inviteId(), command.actorUserId());
+    return StudioDatabaseSupport.routeInviteEligibility(
+        lockedInvite.expireTime(),
+        state,
+        command.now(),
+        () -> insertStudioAndRedemption(command, lockedInvite));
   }
 
   private CreateStudioOutcome createAsInstanceAdmin(CreateStudioCommand command) {
@@ -117,13 +136,29 @@ final class DefaultStudioRepository implements StudioRepository {
 
   private CreateStudioOutcome insertStudioAndBuildOutcome(
       CreateStudioCommand command, UserId ownerUserId) {
+    insertStudioRows(command, ownerUserId);
+    return StudioDatabaseSupport.createdOutcome(command, ownerUserId, Optional.empty());
+  }
+
+  private CreateStudioOutcome insertStudioAndRedemption(
+      CreateStudioCommand command, StudioDatabaseSupport.LockedInvite lockedInvite) {
+    insertStudioRows(command, command.actorUserId());
+    adminQueries.insertStudioInviteRedemption(
+        lockedInvite.inviteId(),
+        command.studioId(),
+        command.actorUserId(),
+        StudioInviteDatabaseSupport.clampNotBefore(lockedInvite.createTime(), command.now()));
+    return StudioDatabaseSupport.createdOutcome(
+        command, command.actorUserId(), Optional.of(lockedInvite.inviteId()));
+  }
+
+  private void insertStudioRows(CreateStudioCommand command, UserId ownerUserId) {
     adminQueries.insertStudio(command);
-    command
-        .description()
-        .ifPresent(description ->
+    StudioDatabaseSupport.runIfPresent(
+        command.description(),
+        description ->
             adminQueries.insertStudioDescription(command.studioId(), description, command.now()));
     adminQueries.insertStudioAdmin(command.studioId(), ownerUserId, command.now());
-    return StudioDatabaseSupport.createdOutcome(command, ownerUserId);
   }
 
   private StudioPageResult executeListStudios(

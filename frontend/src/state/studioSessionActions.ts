@@ -36,6 +36,8 @@ export interface StudioActionsContext {
     updater: (current: AuthenticatedSessionState) => AuthenticatedSessionState,
   ) => void;
   readonly expireAuthenticatedSession: (generation: number, notice: string) => void;
+  readonly onInviteRedeemed: (generation: number, inviteToken: string) => void;
+  readonly onInviteRedemptionRejected: (generation: number, inviteToken: string) => Promise<void>;
 }
 
 export function mergeCreatedStudio(studios: readonly Studio[], created: Studio): readonly Studio[] {
@@ -124,6 +126,9 @@ export function createStudioSessionActions(context: StudioActionsContext) {
         return { ok: false, studio: null, errorDetail: null };
       }
       if (result.ok) {
+        if (payload.inviteToken !== undefined) {
+          context.onInviteRedeemed(generation, payload.inviteToken);
+        }
         context.updateAuthenticatedSession(generation, (current) => ({
           ...current,
           studios: mergeCreatedStudio(current.studios, result.data),
@@ -140,6 +145,11 @@ export function createStudioSessionActions(context: StudioActionsContext) {
       }
       if (result.httpStatus === 401) {
         context.expireAuthenticatedSession(generation, result.errorDetail);
+      } else if (
+        payload.inviteToken !== undefined &&
+        (result.httpStatus === 403 || result.httpStatus === 404 || result.httpStatus === 409)
+      ) {
+        await context.onInviteRedemptionRejected(generation, payload.inviteToken);
       }
       return { ok: false, studio: null, errorDetail: result.errorDetail };
     } finally {
