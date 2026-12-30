@@ -1,15 +1,26 @@
 import { render } from "@solidjs/web";
-import { getByTestId, queryByTestId } from "@testing-library/dom";
-import { afterEach, describe, expect, it } from "vitest";
+import { fireEvent, getByTestId, queryByTestId } from "@testing-library/dom";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { PendingStudioInviteBannerProps } from "./PendingStudioInviteBanner.tsx";
 import { SignedOutWelcomeCard } from "./SignedOutWelcomeCard.tsx";
 
 const disposers: Array<() => void> = [];
 
-function mountCard(googleLoginEnabled: boolean, notice?: string | null): HTMLDivElement {
+function mountCard(
+  googleLoginEnabled: boolean,
+  notice?: string | null,
+  pendingInvite?: PendingStudioInviteBannerProps | null,
+): HTMLDivElement {
   const container = document.createElement("div");
   document.body.appendChild(container);
   const dispose = render(
-    () => <SignedOutWelcomeCard googleLoginEnabled={googleLoginEnabled} notice={notice ?? null} />,
+    () => (
+      <SignedOutWelcomeCard
+        googleLoginEnabled={googleLoginEnabled}
+        notice={notice ?? null}
+        pendingInvite={pendingInvite ?? null}
+      />
+    ),
     container,
   );
   disposers.push(() => {
@@ -61,5 +72,19 @@ describe("SignedOutWelcomeCard", () => {
     const notice = getByTestId(container, "signed-out-notice");
     expect(notice.getAttribute("role")).toBe("status");
     expect(notice.textContent).toBe("Service health is currently degraded.");
+    expect(queryByTestId(container, "studio-invite-banner")).toBeNull();
+  });
+
+  it("renders PendingStudioInviteBanner when pendingInvite is provided", () => {
+    const onDismiss = vi.fn();
+    const container = mountCard(true, null, {
+      status: "pending-auth",
+      onDismiss,
+    });
+
+    const banner = getByTestId(container, "studio-invite-banner");
+    expect(banner.getAttribute("data-invite-status")).toBe("pending-auth");
+    fireEvent.click(getByTestId(container, "studio-invite-dismiss-button"));
+    expect(onDismiss).toHaveBeenCalledTimes(1);
   });
 });

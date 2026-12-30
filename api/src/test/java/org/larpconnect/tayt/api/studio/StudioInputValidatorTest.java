@@ -12,6 +12,7 @@ import org.larpconnect.tayt.common.id.StudioAlias;
 final class StudioInputValidatorTest {
   private static final PublicStudioId PUBLIC_STUDIO_ID =
       PublicStudioId.parse("f47ac10b-58cc-4372-a567-0e02b2c3d479");
+  private static final String SAMPLE_INVITE_TOKEN = "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-AbCdE";
   private final StudioInputValidator validator = StudioInputValidator.create();
 
   @Test
@@ -22,7 +23,8 @@ final class StudioInputValidatorTest {
                 "  Emerald Troupe  ",
                 "emerald-troupe",
                 " Pacific Northwest parlour larps\r\nSecond line ",
-                "  Director@Example.ORG  "),
+                "  Director@Example.ORG  ",
+                null),
             Result::valid,
             Result::invalid);
 
@@ -32,11 +34,12 @@ final class StudioInputValidatorTest {
                 "Emerald Troupe",
                 StudioAlias.parse("emerald-troupe"),
                 Optional.of("Pacific Northwest parlour larps\nSecond line"),
-                Optional.of("director@example.org")));
+                Optional.of("director@example.org"),
+                Optional.empty()));
 
     var minimal =
         validator.routeCreate(
-            new CreateStudioRequest("Raven Collective", "raven-collective", "   ", null),
+            new CreateStudioRequest("Raven Collective", "raven-collective", "   ", null, null),
             Result::valid,
             Result::invalid);
 
@@ -46,15 +49,20 @@ final class StudioInputValidatorTest {
                 "Raven Collective",
                 StudioAlias.parse("raven-collective"),
                 Optional.empty(),
+                Optional.empty(),
                 Optional.empty()));
+  }
 
+  @Test
+  void routeCreate_boundaryLengths_normalizesFieldsAndProducesCommand() {
     var boundary =
         validator.routeCreate(
             new CreateStudioRequest(
                 " " + "a".repeat(118) + " ",
                 "boundary-studio",
                 "a".repeat(2000),
-                "a".repeat(242) + "@example.org"),
+                "a".repeat(242) + "@example.org",
+                null),
             Result::valid,
             Result::invalid);
 
@@ -64,67 +72,169 @@ final class StudioInputValidatorTest {
                 "a".repeat(118),
                 StudioAlias.parse("boundary-studio"),
                 Optional.of("a".repeat(2000)),
-                Optional.of("a".repeat(242) + "@example.org")));
+                Optional.of("a".repeat(242) + "@example.org"),
+                Optional.empty()));
+  }
+
+  @Test
+  void routeCreate_validAndInvalidInviteToken_routesAppropriately() {
+    var withInvite =
+        validator.routeCreate(
+            new CreateStudioRequest(
+                "Emerald Troupe", "emerald-troupe", null, null, SAMPLE_INVITE_TOKEN),
+            Result::valid,
+            Result::invalid);
+
+    assertThat(withInvite.command())
+        .contains(
+            new CreateStudioCommand(
+                "Emerald Troupe",
+                StudioAlias.parse("emerald-troupe"),
+                Optional.empty(),
+                Optional.empty(),
+                Optional.of(SAMPLE_INVITE_TOKEN)));
+
+    var combined =
+        validator.routeCreate(
+            new CreateStudioRequest(
+                "Emerald Troupe",
+                "emerald-troupe",
+                null,
+                "director@example.org",
+                SAMPLE_INVITE_TOKEN),
+            Result::valid,
+            Result::invalid);
+    assertThat(combined.command()).isEmpty();
+    assertThat(combined.error()).hasValueSatisfying(msg -> assertThat(msg).contains("both"));
+
+    assertCreateInvalid(new CreateStudioRequest("Emerald", "emerald-troupe", null, null, ""));
+    assertCreateInvalid(new CreateStudioRequest("Emerald", "emerald-troupe", null, null, "   "));
+    assertCreateInvalid(
+        new CreateStudioRequest("Emerald", "emerald-troupe", null, null, "short-token"));
+    assertCreateInvalid(
+        new CreateStudioRequest(
+            "Emerald", "emerald-troupe", null, null, SAMPLE_INVITE_TOKEN + "X"));
+    assertCreateInvalid(
+        new CreateStudioRequest(
+            "Emerald",
+            "emerald-troupe",
+            null,
+            null,
+            "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789+/AbCdE"));
+    assertCreateInvalid(
+        new CreateStudioRequest(
+            "Emerald", "emerald-troupe", null, null, " " + SAMPLE_INVITE_TOKEN.substring(1)));
+  }
+
+  @Test
+  void routeCreate_nonCanonicalTrailingBitsInviteToken_routesToInvalid() {
+    assertCreateInvalid(
+        new CreateStudioRequest(
+            "Emerald",
+            "emerald-troupe",
+            null,
+            null,
+            "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-AbCdF"));
+    assertCreateInvalid(
+        new CreateStudioRequest(
+            "Emerald",
+            "emerald-troupe",
+            null,
+            null,
+            "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB"));
+    assertCreateInvalid(
+        new CreateStudioRequest(
+            "Emerald",
+            "emerald-troupe",
+            null,
+            null,
+            "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAC"));
+    assertCreateInvalid(
+        new CreateStudioRequest(
+            "Emerald",
+            "emerald-troupe",
+            null,
+            null,
+            "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD"));
+
+    var allZeroCanonical =
+        validator.routeCreate(
+            new CreateStudioRequest(
+                "Emerald Troupe",
+                "emerald-troupe",
+                null,
+                null,
+                "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"),
+            Result::valid,
+            Result::invalid);
+    assertThat(allZeroCanonical.command()).isPresent();
   }
 
   @Test
   void routeCreate_invalidDisplayNameOrDescription_routesToInvalid() {
-    assertCreateInvalid(new CreateStudioRequest(null, "emerald-troupe", null, null));
-    assertCreateInvalid(new CreateStudioRequest("   ", "emerald-troupe", null, null));
-    assertCreateInvalid(new CreateStudioRequest("a".repeat(121), "emerald-troupe", null, null));
+    assertCreateInvalid(new CreateStudioRequest(null, "emerald-troupe", null, null, null));
+    assertCreateInvalid(new CreateStudioRequest("   ", "emerald-troupe", null, null, null));
     assertCreateInvalid(
-        new CreateStudioRequest("  " + "a".repeat(120) + "  ", "emerald-troupe", null, null));
-    assertCreateInvalid(new CreateStudioRequest("Bad\nName", "emerald-troupe", null, null));
-    assertCreateInvalid(new CreateStudioRequest("Bad\u0085Name", "emerald-troupe", null, null));
-    assertCreateInvalid(new CreateStudioRequest("Bad\u202EName", "emerald-troupe", null, null));
-    assertCreateInvalid(new CreateStudioRequest("Emerald", null, null, null));
+        new CreateStudioRequest("a".repeat(121), "emerald-troupe", null, null, null));
     assertCreateInvalid(
-        new CreateStudioRequest("Emerald", "emerald-troupe", "Bad\u0000Desc", null));
+        new CreateStudioRequest("  " + "a".repeat(120) + "  ", "emerald-troupe", null, null, null));
+    assertCreateInvalid(new CreateStudioRequest("Bad\nName", "emerald-troupe", null, null, null));
     assertCreateInvalid(
-        new CreateStudioRequest("Emerald", "emerald-troupe", "Bad\u0085Desc", null));
+        new CreateStudioRequest("Bad\u0085Name", "emerald-troupe", null, null, null));
     assertCreateInvalid(
-        new CreateStudioRequest("Emerald", "emerald-troupe", "Bad\u202EDesc", null));
+        new CreateStudioRequest("Bad\u202EName", "emerald-troupe", null, null, null));
+    assertCreateInvalid(new CreateStudioRequest("Emerald", null, null, null, null));
     assertCreateInvalid(
-        new CreateStudioRequest("Emerald", "emerald-troupe", "a".repeat(2001), null));
+        new CreateStudioRequest("Emerald", "emerald-troupe", "Bad\u0000Desc", null, null));
     assertCreateInvalid(
-        new CreateStudioRequest("Emerald", "emerald-troupe", "  " + "a".repeat(2000) + "  ", null));
+        new CreateStudioRequest("Emerald", "emerald-troupe", "Bad\u0085Desc", null, null));
     assertCreateInvalid(
-        new CreateStudioRequest("Emerald", "emerald-troupe", "\r\n".repeat(1001), null));
+        new CreateStudioRequest("Emerald", "emerald-troupe", "Bad\u202EDesc", null, null));
+    assertCreateInvalid(
+        new CreateStudioRequest("Emerald", "emerald-troupe", "a".repeat(2001), null, null));
+    assertCreateInvalid(
+        new CreateStudioRequest(
+            "Emerald", "emerald-troupe", "  " + "a".repeat(2000) + "  ", null, null));
+    assertCreateInvalid(
+        new CreateStudioRequest("Emerald", "emerald-troupe", "\r\n".repeat(1001), null, null));
   }
 
   @Test
   void routeCreate_invalidOwnerEmail_routesToInvalid() {
-    assertCreateInvalid(new CreateStudioRequest("Emerald", "emerald-troupe", null, ""));
-    assertCreateInvalid(new CreateStudioRequest("Emerald", "emerald-troupe", null, "   "));
-    assertCreateInvalid(new CreateStudioRequest("Emerald", "emerald-troupe", null, "\u00A0"));
+    assertCreateInvalid(new CreateStudioRequest("Emerald", "emerald-troupe", null, "", null));
+    assertCreateInvalid(new CreateStudioRequest("Emerald", "emerald-troupe", null, "   ", null));
+    assertCreateInvalid(new CreateStudioRequest("Emerald", "emerald-troupe", null, "\u00A0", null));
     assertCreateInvalid(
-        new CreateStudioRequest("Emerald", "emerald-troupe", null, "bad\n@example.org"));
+        new CreateStudioRequest("Emerald", "emerald-troupe", null, "bad\n@example.org", null));
     assertCreateInvalid(
-        new CreateStudioRequest("Emerald", "emerald-troupe", null, "bad\u0085@example.org"));
+        new CreateStudioRequest("Emerald", "emerald-troupe", null, "bad\u0085@example.org", null));
     assertCreateInvalid(
-        new CreateStudioRequest("Emerald", "emerald-troupe", null, "bad\u202E@example.org"));
-    assertCreateInvalid(
-        new CreateStudioRequest("Emerald", "emerald-troupe", null, "user\u00A0name@example.org"));
-    assertCreateInvalid(new CreateStudioRequest("Emerald", "emerald-troupe", null, "not-an-email"));
-    assertCreateInvalid(
-        new CreateStudioRequest("Emerald", "emerald-troupe", null, "a@b@example.org"));
-    assertCreateInvalid(new CreateStudioRequest("Emerald", "emerald-troupe", null, "@example.org"));
-    assertCreateInvalid(
-        new CreateStudioRequest("Emerald", "emerald-troupe", null, "user@localhost"));
-    assertCreateInvalid(
-        new CreateStudioRequest("Emerald", "emerald-troupe", null, "user@.example.org"));
-    assertCreateInvalid(
-        new CreateStudioRequest("Emerald", "emerald-troupe", null, "user@example.org."));
-    assertCreateInvalid(
-        new CreateStudioRequest("Emerald", "emerald-troupe", null, "user@example..org"));
-    assertCreateInvalid(
-        new CreateStudioRequest("Emerald", "emerald-troupe", null, "user name@example.org"));
+        new CreateStudioRequest("Emerald", "emerald-troupe", null, "bad\u202E@example.org", null));
     assertCreateInvalid(
         new CreateStudioRequest(
-            "Emerald", "emerald-troupe", null, "a".repeat(244) + "@example.org"));
+            "Emerald", "emerald-troupe", null, "user\u00A0name@example.org", null));
+    assertCreateInvalid(
+        new CreateStudioRequest("Emerald", "emerald-troupe", null, "not-an-email", null));
+    assertCreateInvalid(
+        new CreateStudioRequest("Emerald", "emerald-troupe", null, "a@b@example.org", null));
+    assertCreateInvalid(
+        new CreateStudioRequest("Emerald", "emerald-troupe", null, "@example.org", null));
+    assertCreateInvalid(
+        new CreateStudioRequest("Emerald", "emerald-troupe", null, "user@localhost", null));
+    assertCreateInvalid(
+        new CreateStudioRequest("Emerald", "emerald-troupe", null, "user@.example.org", null));
+    assertCreateInvalid(
+        new CreateStudioRequest("Emerald", "emerald-troupe", null, "user@example.org.", null));
+    assertCreateInvalid(
+        new CreateStudioRequest("Emerald", "emerald-troupe", null, "user@example..org", null));
+    assertCreateInvalid(
+        new CreateStudioRequest("Emerald", "emerald-troupe", null, "user name@example.org", null));
     assertCreateInvalid(
         new CreateStudioRequest(
-            "Emerald", "emerald-troupe", null, "  " + "a".repeat(242) + "@example.org  "));
+            "Emerald", "emerald-troupe", null, "a".repeat(244) + "@example.org", null));
+    assertCreateInvalid(
+        new CreateStudioRequest(
+            "Emerald", "emerald-troupe", null, "  " + "a".repeat(242) + "@example.org  ", null));
   }
 
   @ParameterizedTest
@@ -142,7 +252,7 @@ final class StudioInputValidatorTest {
         "abcdef0123456789abcdef0123456789"
       })
   void routeCreate_invalidReservedOrUuidShapedAlias_routesToInvalid(String alias) {
-    assertCreateInvalid(new CreateStudioRequest("Emerald", alias, null, null));
+    assertCreateInvalid(new CreateStudioRequest("Emerald", alias, null, null, null));
   }
 
   @Test

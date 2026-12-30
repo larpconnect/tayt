@@ -67,7 +67,18 @@ final class StudioApiHttpSupport {
       String alias,
       @Nullable String description,
       @Nullable String ownerEmail) {
-    var body = buildCreateStudioBody(displayName, alias, description, ownerEmail);
+    return createStudio(fixture, user, displayName, alias, description, ownerEmail, null);
+  }
+
+  static HttpProbeResponse createStudio(
+      ServingStackFixture fixture,
+      ProfileApiHttpSupport.AuthenticatedHttpUser user,
+      String displayName,
+      String alias,
+      @Nullable String description,
+      @Nullable String ownerEmail,
+      @Nullable String inviteToken) {
+    var body = buildCreateStudioBody(displayName, alias, description, ownerEmail, inviteToken);
     return fixture.sendJsonRequest("POST", STUDIOS_PATH, body, sameOriginCookieHeaders(user));
   }
 
@@ -76,7 +87,7 @@ final class StudioApiHttpSupport {
       ProfileApiHttpSupport.AuthenticatedHttpUser user,
       String displayName,
       String alias) {
-    var body = buildCreateStudioBody(displayName, alias, null, null);
+    var body = buildCreateStudioBody(displayName, alias, null, null, null);
     var headers =
         ImmutableMap.of(
             "Cookie",
@@ -97,7 +108,7 @@ final class StudioApiHttpSupport {
   static HttpProbeResponse createStudioUnauthenticated(
       ServingStackFixture fixture, String displayName, String alias) {
     var anonymousXsrf = AuthHttpFlowSupport.fetchXsrfToken(fixture, null);
-    var body = buildCreateStudioBody(displayName, alias, null, null);
+    var body = buildCreateStudioBody(displayName, alias, null, null, null);
     var headers =
         ImmutableMap.of(
             "Cookie",
@@ -178,7 +189,11 @@ final class StudioApiHttpSupport {
   }
 
   private static String buildCreateStudioBody(
-      String displayName, String alias, @Nullable String description, @Nullable String ownerEmail) {
+      String displayName,
+      String alias,
+      @Nullable String description,
+      @Nullable String ownerEmail,
+      @Nullable String inviteToken) {
     var payload = new LinkedHashMap<String, Object>();
     payload.put("displayName", displayName);
     payload.put("alias", alias);
@@ -187,6 +202,9 @@ final class StudioApiHttpSupport {
     }
     if (ownerEmail != null) {
       payload.put("ownerEmail", ownerEmail);
+    }
+    if (inviteToken != null) {
+      payload.put("inviteToken", inviteToken);
     }
     return serializeJson(payload);
   }

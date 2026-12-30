@@ -12,7 +12,7 @@ import org.springframework.resilience.annotation.ConcurrencyLimit;
  * AdminAuthBulkhead}.
  */
 @ConcurrencyLimit(
-    limitString = "${tayt.studios.create.max-concurrency:2}",
+    limitString = "${tayt.studios.create.max-concurrency:1}",
     policy = ConcurrencyLimit.ThrottlePolicy.REJECT)
 final class DefaultStudioCreateBulkhead implements StudioCreateBulkhead {
   private final AdminAuthBulkhead adminAuthBulkhead;

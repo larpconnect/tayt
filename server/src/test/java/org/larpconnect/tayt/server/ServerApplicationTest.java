@@ -175,7 +175,9 @@ final class ServerApplicationTest {
             Map.entry("tayt.studios.registration.mode", "ADMIN_ONLY"),
             Map.entry("tayt.studios.registration.max-owned-studios-per-user", "3"),
             Map.entry("tayt.studios.max-concurrency", "3"),
-            Map.entry("tayt.studios.create.max-concurrency", "2"));
+            Map.entry("tayt.studios.create.max-concurrency", "1"),
+            Map.entry("tayt.studios.invites.max-concurrency", "1"),
+            Map.entry("tayt.studios.invites.inspect.max-concurrency", "1"));
     expected.forEach((key, value) -> assertThat(environment.getProperty(key)).isEqualTo(value));
   }
 

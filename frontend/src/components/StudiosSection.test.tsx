@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AuthenticatedUser, StudioRegistrationPolicy } from "../api/authClient.ts";
 import type { CreateStudioRequest, Studio } from "../api/studioClient.ts";
 import type { CreateStudioActionOutcome } from "../state/studioSessionActions.ts";
+import { buildCreateStudioRequest } from "./studioFormValidation.ts";
 import { describeStudioRegistrationStatus, StudiosSection } from "./StudiosSection.tsx";
 
 const disposers: Array<() => void> = [];
@@ -46,6 +47,7 @@ const SAMPLE_STUDIO: Studio = {
 function mountStudios(options?: {
   readonly user?: AuthenticatedUser;
   readonly studioRegistration?: StudioRegistrationPolicy;
+  readonly usableInviteToken?: string | null;
   readonly studios?: readonly Studio[];
   readonly studiosLoading?: boolean;
   readonly studiosError?: string | null;
@@ -67,6 +69,7 @@ function mountStudios(options?: {
             canCreateStudio: true,
           }
         }
+        usableInviteToken={options?.usableInviteToken ?? null}
         studios={options?.studios ?? []}
         studiosLoading={options?.studiosLoading ?? false}
         studiosError={options?.studiosError ?? null}
@@ -279,5 +282,78 @@ describe("StudiosSection", () => {
     fireEvent.click(getByTestId(container, "cancel-create-studio-button"));
     flush();
     expect(queryByTestId(container, "create-studio-form")).toBeNull();
+  });
+
+  it("renders INVITE_ONLY guidance for uninvited regular users and unlocks studio creation when usableInviteToken is present", async () => {
+    const validToken = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijk012345";
+    expect(
+      buildCreateStudioRequest(
+        "Invited Guild",
+        "invited-guild",
+        "",
+        "director@example.org",
+        true,
+        `  ${validToken}  `,
+      ),
+    ).toEqual({
+      displayName: "Invited Guild",
+      alias: "invited-guild",
+      inviteToken: validToken,
+    });
+    const inviteOnlyPolicy: StudioRegistrationPolicy = {
+      mode: "INVITE_ONLY",
+      maxOwnedStudiosPerUser: 3,
+      ownedStudioCount: 0,
+      canCreateStudio: false,
+    };
+
+    const blockedContainer = mountStudios({
+      user: REGULAR_USER,
+      studioRegistration: inviteOnlyPolicy,
+    });
+    expect(
+      getByTestId(blockedContainer, "studio-registration-status").textContent?.toLowerCase(),
+    ).toContain("invitation");
+    expect(queryByTestId(blockedContainer, "create-studio-toggle")).toBeNull();
+
+    const unonboardedInvited = mountStudios({
+      user: UNONBOARDED_USER,
+      studioRegistration: inviteOnlyPolicy,
+      usableInviteToken: validToken,
+    });
+    expect(queryByTestId(unonboardedInvited, "create-studio-toggle")).toBeNull();
+
+    const onCreateStudio = vi.fn<
+      (payload: CreateStudioRequest) => Promise<CreateStudioActionOutcome>
+    >(async () => ({
+      ok: true,
+      studio: SAMPLE_STUDIO,
+      errorDetail: null,
+    }));
+    const unlockedContainer = mountStudios({
+      user: REGULAR_USER,
+      studioRegistration: inviteOnlyPolicy,
+      usableInviteToken: validToken,
+      onCreateStudio,
+    });
+    expect(
+      getByTestId(unlockedContainer, "studio-registration-status").textContent?.toLowerCase(),
+    ).toContain("invitation");
+    fireEvent.click(getByTestId(unlockedContainer, "create-studio-toggle"));
+    flush();
+    expect(queryByTestId(unlockedContainer, "studio-owner-email-input")).toBeNull();
+    fireEvent.input(getByTestId(unlockedContainer, "studio-display-name-input"), {
+      target: { value: "Emerald Troupe" },
+    });
+    flush();
+    fireEvent.submit(getByTestId(unlockedContainer, "create-studio-form"));
+
+    await waitFor(() => {
+      expect(onCreateStudio).toHaveBeenCalledWith({
+        displayName: "Emerald Troupe",
+        alias: "emerald-troupe",
+        inviteToken: validToken,
+      });
+    });
   });
 });

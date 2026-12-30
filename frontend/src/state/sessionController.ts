@@ -20,6 +20,7 @@ import { createRequestTracker } from "../api/requestTracker.ts";
 import type { Studio } from "../api/studioClient.ts";
 import type { HealthViewState } from "../components/HealthStatusCard.tsx";
 import type { ProfileActionOutcome } from "../components/ProfileFormFields.tsx";
+import { createStudioInviteSessionActions } from "./studioInviteSessionActions.ts";
 import { canCreateAfterOnboarding, createStudioSessionActions } from "./studioSessionActions.ts";
 
 const DEFAULT_REQUEST_TIMEOUT_MS = 10_000;
@@ -80,6 +81,7 @@ export function createSessionController(options: SessionControllerOptions) {
     }
     tracker.nextGeneration();
     tracker.abortAllRequests();
+    inviteActions.onSessionExpired();
     setSessionState((current) => ({
       kind: "unauthenticated",
       googleLoginEnabled: current.kind !== "checking" ? current.googleLoginEnabled : false,
@@ -87,11 +89,20 @@ export function createSessionController(options: SessionControllerOptions) {
     }));
   };
 
+  const inviteActions = createStudioInviteSessionActions({
+    tracker,
+    getFetchImpl: options.getFetchImpl,
+    getSessionState: sessionState,
+    expireAuthenticatedSession,
+  });
+
   const studioActions = createStudioSessionActions({
     tracker,
     getFetchImpl: options.getFetchImpl,
     updateAuthenticatedSession,
     expireAuthenticatedSession,
+    onInviteRedeemed: inviteActions.onInviteRedeemed,
+    onInviteRedemptionRejected: inviteActions.reinspectPendingInviteQuietly,
   });
 
   const loadPronounPresets = async (generation: number): Promise<void> => {
@@ -153,6 +164,7 @@ export function createSessionController(options: SessionControllerOptions) {
   const refreshStatus = async (): Promise<void> => {
     tracker.abortAllRequests();
     const generation = tracker.nextGeneration();
+    inviteActions.resetAdminInvites();
     setHealthState({ kind: "checking" });
     setSessionState({ kind: "checking" });
 
@@ -173,6 +185,7 @@ export function createSessionController(options: SessionControllerOptions) {
     }
 
     if (healthStatus !== "UP") {
+      inviteActions.syncForUnauthenticated();
       setSessionState({
         kind: "unauthenticated",
         googleLoginEnabled: false,
@@ -191,6 +204,7 @@ export function createSessionController(options: SessionControllerOptions) {
         return;
       }
       if (!session.authenticated) {
+        inviteActions.syncForUnauthenticated();
         setSessionState({
           kind: "unauthenticated",
           googleLoginEnabled: session.googleLoginEnabled,
@@ -220,10 +234,12 @@ export function createSessionController(options: SessionControllerOptions) {
       });
 
       if (needsOnboarding) {
+        inviteActions.syncForOnboarding();
         void loadPronounPresets(generation);
       } else {
         void loadMyProfile(generation);
         void studioActions.loadMyStudios(generation);
+        inviteActions.syncForWorkspace(generation, session.user.instanceAdmin);
       }
     } finally {
       tracker.finishRequest(sessionRequest);
@@ -245,24 +261,29 @@ export function createSessionController(options: SessionControllerOptions) {
         return { ok: false, errorDetail: null };
       }
       if (result.ok) {
-        updateAuthenticatedSession(generation, (current) => ({
-          ...current,
-          user: {
-            ...current.user,
-            displayName: result.data.profile.displayName,
-            onboardingCompleted: true,
-          },
-          studioRegistration: {
-            ...current.studioRegistration,
-            canCreateStudio: canCreateAfterOnboarding(current.user, current.studioRegistration),
-          },
-          profile: result.data.profile,
-          profileLoading: false,
-          profileError: null,
-          studiosLoading: true,
-          studiosError: null,
-        }));
+        let isInstanceAdmin = false;
+        updateAuthenticatedSession(generation, (current) => {
+          isInstanceAdmin = current.user.instanceAdmin;
+          return {
+            ...current,
+            user: {
+              ...current.user,
+              displayName: result.data.profile.displayName,
+              onboardingCompleted: true,
+            },
+            studioRegistration: {
+              ...current.studioRegistration,
+              canCreateStudio: canCreateAfterOnboarding(current.user, current.studioRegistration),
+            },
+            profile: result.data.profile,
+            profileLoading: false,
+            profileError: null,
+            studiosLoading: true,
+            studiosError: null,
+          };
+        });
         void studioActions.loadMyStudios(generation);
+        inviteActions.syncForWorkspace(generation, isInstanceAdmin);
         return { ok: true, errorDetail: null };
       }
       if (result.httpStatus === 401) {
@@ -343,15 +364,21 @@ export function createSessionController(options: SessionControllerOptions) {
     void loadPronounPresets(tracker.currentGeneration());
   };
 
-  const handleLogout = async (): Promise<void> => {
+  const performLogout = async (preservePendingInvite: boolean): Promise<void> => {
     const current = sessionState();
     if (current.kind !== "authenticated" || current.loggingOut) {
       return;
     }
 
     const wasLoadingPresets = current.presetsLoading;
+    const wasInspectingInvite = inviteActions.pendingStudioInvite()?.status === "inspecting";
+    const shouldReloadAdminInvites =
+      current.user.onboardingCompleted &&
+      current.user.instanceAdmin &&
+      !inviteActions.adminStudioInvites().loaded;
     tracker.abortAllRequests();
     const generation = tracker.nextGeneration();
+    inviteActions.onLogoutStarted();
     setSessionState({
       ...current,
       profileLoading: false,
@@ -368,6 +395,7 @@ export function createSessionController(options: SessionControllerOptions) {
         return;
       }
       if (result.ok) {
+        inviteActions.onLogoutSucceeded(preservePendingInvite);
         setSessionState({
           kind: "unauthenticated",
           googleLoginEnabled: current.googleLoginEnabled,
@@ -397,6 +425,7 @@ export function createSessionController(options: SessionControllerOptions) {
         if (shouldReloadStudios) {
           void studioActions.loadMyStudios(generation);
         }
+        inviteActions.onLogoutFailed(generation, wasInspectingInvite, shouldReloadAdminInvites);
       }
     } finally {
       tracker.finishRequest(logoutRequest);
@@ -406,6 +435,8 @@ export function createSessionController(options: SessionControllerOptions) {
   return {
     healthState,
     sessionState,
+    pendingStudioInvite: inviteActions.pendingStudioInvite,
+    adminStudioInvites: inviteActions.adminStudioInvites,
     refreshStatus,
     handleCompleteOnboarding,
     handleSaveProfile,
@@ -413,7 +444,16 @@ export function createSessionController(options: SessionControllerOptions) {
     handleRetryProfile,
     handleRetryStudios,
     handleEnsurePronounPresets,
-    handleLogout,
+    handleLogout: () => performLogout(false),
+    handleSwitchAccountForInvite: () => performLogout(true),
+    handleDismissPendingInvite: inviteActions.handleDismissPendingInvite,
+    handleRetryInspectInvite: inviteActions.handleRetryInspectInvite,
+    handleRetryStudioInvites: inviteActions.handleRetryStudioInvites,
+    handleLoadNextStudioInvitesPage: inviteActions.handleLoadNextStudioInvitesPage,
+    handleCreateStudioInvite: inviteActions.handleCreateStudioInvite,
+    handleRevokeStudioInvite: inviteActions.handleRevokeStudioInvite,
+    handleDismissMintedInvite: inviteActions.handleDismissMintedInvite,
+    handleHashChange: inviteActions.handleHashChange,
     dispose: tracker.dispose,
   };
 }

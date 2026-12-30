@@ -5,9 +5,12 @@ import static java.util.Objects.requireNonNull;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.Optional;
 import java.util.UUID;
+import org.larpconnect.tayt.common.crypto.TokenDigests;
 import org.larpconnect.tayt.common.id.StudioId;
+import org.larpconnect.tayt.common.id.StudioInviteId;
 import org.larpconnect.tayt.common.id.UserId;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -78,6 +81,54 @@ final class StudioAdminQueries {
       """
       INSERT INTO tayt_user.studio_admins (studio_id, user_id, granted_at)
       VALUES (:studioId, :userId, :grantedAt)
+      """;
+  static final String LOCK_STUDIO_INVITE_BY_TOKEN_SQL =
+      """
+      SELECT id, created_at, expires_at
+      FROM tayt_admin.studio_invites
+      WHERE token_sha256 = :tokenSha256
+      FOR NO KEY UPDATE
+      """;
+  static final String FIND_INVITE_REDEMPTION_STATE_SQL =
+      """
+      SELECT
+          EXISTS (
+              SELECT 1
+              FROM tayt_admin.studio_invite_redemptions red
+              WHERE red.invite_id = :inviteId
+          ) AS redeemed,
+          EXISTS (
+              SELECT 1
+              FROM tayt_admin.studio_invite_revocations rev
+              WHERE rev.invite_id = :inviteId
+          ) AS revoked,
+          EXISTS (
+              SELECT 1
+              FROM tayt_admin.studio_invite_email_restrictions r
+              WHERE r.invite_id = :inviteId
+          ) AS email_restricted,
+          EXISTS (
+              SELECT 1
+              FROM tayt_admin.studio_invite_email_restrictions r
+              JOIN tayt_user.user_emails e ON e.email = r.email
+              JOIN tayt_user.user_email_verifications v ON v.user_email_id = e.id
+              WHERE r.invite_id = :inviteId
+                AND e.user_id = :actorUserId
+          ) AS verified_email_matches
+      """;
+  static final String INSERT_STUDIO_INVITE_REDEMPTION_SQL =
+      """
+      INSERT INTO tayt_admin.studio_invite_redemptions (
+          invite_id,
+          studio_id,
+          redeemed_by_user_id,
+          redeemed_at
+      ) VALUES (
+          :inviteId,
+          :studioId,
+          :redeemedByUserId,
+          :redeemedAt
+      )
       """;
 
   private final JdbcClient adminJdbcClient;
@@ -163,6 +214,36 @@ final class StudioAdminQueries {
         .update();
   }
 
+  Optional<StudioDatabaseSupport.LockedInvite> lockStudioInviteByTokenHash(
+      String tokenHashBase64Url) {
+    return adminJdbcClient
+        .sql(LOCK_STUDIO_INVITE_BY_TOKEN_SQL)
+        .param("tokenSha256", TokenDigests.decodeBase64Url(tokenHashBase64Url))
+        .query(StudioAdminQueries::mapLockedInviteRow)
+        .optional();
+  }
+
+  StudioDatabaseSupport.InviteRedemptionState findInviteRedemptionState(
+      StudioInviteId inviteId, UserId actorUserId) {
+    return adminJdbcClient
+        .sql(FIND_INVITE_REDEMPTION_STATE_SQL)
+        .param("inviteId", inviteId.value())
+        .param("actorUserId", actorUserId.value())
+        .query(StudioAdminQueries::mapInviteRedemptionStateRow)
+        .single();
+  }
+
+  void insertStudioInviteRedemption(
+      StudioInviteId inviteId, StudioId studioId, UserId redeemedByUserId, Instant redeemedAt) {
+    adminJdbcClient
+        .sql(INSERT_STUDIO_INVITE_REDEMPTION_SQL)
+        .param("inviteId", inviteId.value())
+        .param("studioId", studioId.value())
+        .param("redeemedByUserId", redeemedByUserId.value())
+        .param("redeemedAt", StudioDatabaseSupport.toUtcOffsetDateTime(redeemedAt))
+        .update();
+  }
+
   private static UUID mapLockedUserId(ResultSet rs, int rowNum) throws SQLException {
     return requireNonNull(rs.getObject("id", UUID.class), "users.id must not be null");
   }
@@ -177,5 +258,32 @@ final class StudioAdminQueries {
     var userId =
         requireNonNull(rs.getObject("user_id", UUID.class), "user_emails.user_id must not be null");
     return new UserId(userId);
+  }
+
+  private static StudioDatabaseSupport.LockedInvite mapLockedInviteRow(ResultSet rs, int rowNum)
+      throws SQLException {
+    var inviteId =
+        new StudioInviteId(
+            requireNonNull(rs.getObject("id", UUID.class), "studio_invites.id must not be null"));
+    var createTime =
+        requireNonNull(
+                rs.getObject("created_at", OffsetDateTime.class),
+                "studio_invites.created_at must not be null")
+            .toInstant();
+    var expireTime =
+        requireNonNull(
+                rs.getObject("expires_at", OffsetDateTime.class),
+                "studio_invites.expires_at must not be null")
+            .toInstant();
+    return new StudioDatabaseSupport.LockedInvite(inviteId, createTime, expireTime);
+  }
+
+  private static StudioDatabaseSupport.InviteRedemptionState mapInviteRedemptionStateRow(
+      ResultSet rs, int rowNum) throws SQLException {
+    return new StudioDatabaseSupport.InviteRedemptionState(
+        rs.getBoolean("redeemed"),
+        rs.getBoolean("revoked"),
+        rs.getBoolean("email_restricted"),
+        rs.getBoolean("verified_email_matches"));
   }
 }

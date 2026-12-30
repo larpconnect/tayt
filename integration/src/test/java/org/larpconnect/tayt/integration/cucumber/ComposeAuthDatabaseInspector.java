@@ -39,7 +39,12 @@ final class ComposeAuthDatabaseInspector {
           "tayt_admin.instance_admins",
           "tayt_user.studios",
           "tayt_user.studio_descriptions",
-          "tayt_user.studio_admins");
+          "tayt_user.studio_admins",
+          "tayt_admin.studio_invites",
+          "tayt_admin.studio_invite_email_restrictions",
+          "tayt_admin.studio_invite_labels",
+          "tayt_admin.studio_invite_redemptions",
+          "tayt_admin.studio_invite_revocations");
   private static final ImmutableList<String> ADMIN_TABLES =
       ImmutableList.of(
           "tayt_admin.oauth_providers",
@@ -65,7 +70,8 @@ final class ComposeAuthDatabaseInspector {
   static void resetAuthTables(ServingStackFixture fixture) {
     queryAsAdmin(
         fixture,
-        "DELETE FROM tayt_user.studios; "
+        "DELETE FROM tayt_admin.studio_invites; "
+            + "DELETE FROM tayt_user.studios; "
             + "DELETE FROM tayt_admin.user_onboarding_completions; "
             + "DELETE FROM tayt_user.user_profile_pronouns; "
             + "DELETE FROM tayt_user.user_profile_backgrounds; "

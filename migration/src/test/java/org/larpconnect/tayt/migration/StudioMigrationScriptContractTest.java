@@ -112,7 +112,8 @@ final class StudioMigrationScriptContractTest {
           "V2__create_identity_and_oauth_tables.sql",
           "V3__add_profile_details_and_onboarding.sql",
           "V4__add_user_session_factors.sql",
-          "V5__add_instance_admins_and_studios.sql");
+          "V5__add_instance_admins_and_studios.sql",
+          "V6__add_studio_invites.sql");
   private static final ImmutableList<String> V5_TABLES =
       ImmutableList.of(
           "tayt_admin.instance_admins",
@@ -139,7 +140,7 @@ final class StudioMigrationScriptContractTest {
           "'well-known'");
 
   @Test
-  void migrationDirectory_v1ThroughV5Scripts_existInOrderWithStableChecksums()
+  void migrationDirectory_v1ThroughV6Scripts_existInOrderWithStableChecksums()
       throws IOException, URISyntaxException {
     var directory = Path.of(Resources.getResource("db/migration").toURI());
     ImmutableList<String> discoveredNames;

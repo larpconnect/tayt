@@ -86,6 +86,28 @@ describe("parseAuthSessionPayload", () => {
       httpStatus: 200,
       errorDetail: null,
     });
+
+    const inviteOnlyPolicy = {
+      mode: "INVITE_ONLY" as const,
+      maxOwnedStudiosPerUser: 3,
+      ownedStudioCount: 0,
+      canCreateStudio: false,
+    };
+    expect(
+      parseAuthSessionPayload(200, true, {
+        authenticated: true,
+        googleLoginEnabled: true,
+        user: VALID_USER,
+        studioRegistration: inviteOnlyPolicy,
+      }),
+    ).toEqual({
+      authenticated: true,
+      googleLoginEnabled: true,
+      user: VALID_USER,
+      studioRegistration: inviteOnlyPolicy,
+      httpStatus: 200,
+      errorDetail: null,
+    });
   });
 
   it("degrades safely on non-200 status or malformed session payloads", () => {
@@ -244,7 +266,7 @@ describe("parseAuthSessionPayload", () => {
           authenticated: true,
           googleLoginEnabled: true,
           user: VALID_USER,
-          studioRegistration: { ...VALID_POLICY, mode: "INVITE_ONLY" },
+          studioRegistration: { ...VALID_POLICY, mode: "ADMIN_APPROVAL" },
         },
       ],
       [

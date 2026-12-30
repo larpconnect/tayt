@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.larpconnect.tayt.api.auth.AuthSessionService;
 import org.larpconnect.tayt.api.profile.ProfileService;
 import org.larpconnect.tayt.api.profile.PronounPresetService;
+import org.larpconnect.tayt.api.studio.StudioInviteService;
 import org.larpconnect.tayt.api.studio.StudioService;
 import org.larpconnect.tayt.test.openapi.OpenApiContractValidator;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -41,8 +42,8 @@ final class HealthzWebMvcTest {
   private final RestTestClient restTestClient;
   private final DefaultHealthContributorRegistry healthContributorRegistry;
   private final ApplicationEventPublisher eventPublisher;
-  private final OpenApiContractValidator contractValidator =
-      OpenApiContractValidator.fromDefaultClasspath();
+  private static final OpenApiContractValidator contractValidator =
+      TestOpenApiValidators.defaultValidator();
 
   @Autowired
   HealthzWebMvcTest(
@@ -262,6 +263,11 @@ final class HealthzWebMvcTest {
     @Bean
     StudioService studioService() {
       return new StubStudioService();
+    }
+
+    @Bean
+    StudioInviteService studioInviteService() {
+      return new StubStudioInviteService();
     }
   }
 }

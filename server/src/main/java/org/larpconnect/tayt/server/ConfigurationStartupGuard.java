@@ -28,7 +28,12 @@ final class ConfigurationStartupGuard implements InitializingBean {
   private static final String ADMIN_BULKHEAD_CONCURRENCY_KEY = "tayt.auth.admin.max-concurrency";
   private static final String STUDIO_READ_CONCURRENCY_KEY = "tayt.studios.max-concurrency";
   private static final String STUDIO_CREATE_CONCURRENCY_KEY = "tayt.studios.create.max-concurrency";
+  private static final String STUDIO_INVITES_CONCURRENCY_KEY =
+      "tayt.studios.invites.max-concurrency";
+  private static final String STUDIO_INVITE_INSPECT_CONCURRENCY_KEY =
+      "tayt.studios.invites.inspect.max-concurrency";
   private static final int DEFAULT_ADMIN_BULKHEAD_CONCURRENCY = 4;
+  private static final int DEFAULT_STUDIO_SUB_BULKHEAD_CONCURRENCY = 1;
   private static final ImmutableList<String> FORBIDDEN_KEY_PREFIXES =
       ImmutableList.of(
           "tayt.database.migration.",
@@ -129,8 +134,39 @@ final class ConfigurationStartupGuard implements InitializingBean {
     var adminBulkheadLimit =
         environment.getProperty(
             ADMIN_BULKHEAD_CONCURRENCY_KEY, Integer.class, DEFAULT_ADMIN_BULKHEAD_CONCURRENCY);
-    validateStrictUpperBound(
-        STUDIO_CREATE_CONCURRENCY_KEY, adminBulkheadLimit, ADMIN_BULKHEAD_CONCURRENCY_KEY);
+    var createLimit =
+        resolveAdminSubBulkheadLimit(STUDIO_CREATE_CONCURRENCY_KEY, adminBulkheadLimit);
+    var invitesLimit =
+        resolveAdminSubBulkheadLimit(STUDIO_INVITES_CONCURRENCY_KEY, adminBulkheadLimit);
+    var inspectLimit =
+        resolveAdminSubBulkheadLimit(STUDIO_INVITE_INSPECT_CONCURRENCY_KEY, adminBulkheadLimit);
+    long combinedLimit = (long) createLimit + invitesLimit + inspectLimit;
+    checkState(
+        combinedLimit < adminBulkheadLimit,
+        "Combined Studio admin sub-bulkhead concurrency (%s=%s + %s=%s + %s=%s = %s) must be"
+            + " strictly less than %s (%s)",
+        STUDIO_CREATE_CONCURRENCY_KEY,
+        createLimit,
+        STUDIO_INVITES_CONCURRENCY_KEY,
+        invitesLimit,
+        STUDIO_INVITE_INSPECT_CONCURRENCY_KEY,
+        inspectLimit,
+        combinedLimit,
+        ADMIN_BULKHEAD_CONCURRENCY_KEY,
+        adminBulkheadLimit);
+  }
+
+  private int resolveAdminSubBulkheadLimit(String key, int adminBulkheadLimit) {
+    var limit =
+        environment.getProperty(key, Integer.class, DEFAULT_STUDIO_SUB_BULKHEAD_CONCURRENCY);
+    checkState(
+        limit >= 1 && limit < adminBulkheadLimit,
+        "%s (%s) must be at least 1 and strictly less than %s (%s)",
+        key,
+        limit,
+        ADMIN_BULKHEAD_CONCURRENCY_KEY,
+        adminBulkheadLimit);
+    return limit;
   }
 
   private void validateStrictUpperBound(String key, int ceiling, String ceilingKey) {

@@ -55,6 +55,8 @@ final class StudioConcurrencyLimitTest {
   private static final String SESSION_TOKEN = "studio-concurrency-limit-session";
   private static final String SESSION_COOKIE = "tayt_session=" + SESSION_TOKEN;
   private static final Instant CREATED_AT = Instant.parse("2026-12-29T01:00:00Z");
+  private static final OpenApiContractValidator contractValidator =
+      OpenApiContractValidator.fromDefaultClasspath();
 
   @MockitoBean private AdminAuthRepository adminAuthRepository;
   @MockitoBean private UserAccountRepository userAccountRepository;
@@ -62,8 +64,6 @@ final class StudioConcurrencyLimitTest {
 
   private final UuidGenerator uuidGenerator = UuidGenerator.system();
   private final RestTestClient publicClient;
-  private final OpenApiContractValidator contractValidator =
-      OpenApiContractValidator.fromDefaultClasspath();
 
   @Autowired
   StudioConcurrencyLimitTest(@LocalServerPort int serverPort) {
@@ -162,8 +162,9 @@ final class StudioConcurrencyLimitTest {
                 new UserAccountSnapshot(
                     userId, publicId, "Ada Lovelace", "ada@skein.dev", true, false, 0)));
     when(studioRepository.createStudio(any()))
-        .thenAnswer(
-            ignored -> blockAndReturn(entered, release, new CreateStudioOutcome.Created(studio)));
+        .thenAnswer(ignored ->
+            blockAndReturn(
+                entered, release, new CreateStudioOutcome.Created(studio, Optional.empty())));
     var xsrfToken = fetchXsrfToken();
     Supplier<EntityExchangeResult<byte[]>> createCall =
         () ->

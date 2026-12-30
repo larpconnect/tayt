@@ -8,6 +8,7 @@ import org.larpconnect.tayt.database.health.DatabaseProbe;
 import org.larpconnect.tayt.database.pool.DatabaseConnectionSettings;
 import org.larpconnect.tayt.database.pool.DatabasePoolFactory;
 import org.larpconnect.tayt.database.studio.InstanceAdminRepository;
+import org.larpconnect.tayt.database.studio.StudioInviteRepository;
 import org.larpconnect.tayt.database.studio.StudioRepository;
 import org.larpconnect.tayt.database.tx.AdminTransactionRunner;
 import org.larpconnect.tayt.database.tx.DatabaseTransactionFactory;
@@ -296,6 +297,22 @@ public final class DatabaseModuleConfiguration {
       UserRlsTransactionRunner userRlsTransactionRunner) {
     return StudioRepository.create(
         adminJdbcClient, adminTransactionRunner, userJdbcClient, userRlsTransactionRunner);
+  }
+
+  /**
+   * Registers the {@link StudioInviteRepository} executing schema-qualified {@code tayt_admin}
+   * Studio invite minting, newest-first cursor pagination, idempotent revocation, and non-PII
+   * inspection.
+   *
+   * @param adminJdbcClient administration {@link JdbcClient}
+   * @param adminTransactionRunner administration transaction runner
+   * @return configured {@link StudioInviteRepository}
+   */
+  @Bean
+  public StudioInviteRepository studioInviteRepository(
+      @AdminDatabase JdbcClient adminJdbcClient,
+      @AdminDatabase AdminTransactionRunner adminTransactionRunner) {
+    return StudioInviteRepository.create(adminJdbcClient, adminTransactionRunner);
   }
 
   /**

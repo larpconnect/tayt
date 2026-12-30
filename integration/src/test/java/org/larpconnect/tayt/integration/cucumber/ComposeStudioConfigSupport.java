@@ -8,21 +8,28 @@ import com.google.errorprone.annotations.concurrent.GuardedBy;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.concurrent.locks.ReentrantLock;
+import org.jspecify.annotations.Nullable;
 
 final class ComposeStudioConfigSupport {
 
   static final String DEFAULT_BOOTSTRAP_ADMIN_EMAIL = "ops@example.org";
   static final String ADMIN_ONLY_MODE = "ADMIN_ONLY";
+  static final String INVITE_ONLY_MODE = "INVITE_ONLY";
   static final String SELF_SERVE_MODE = "SELF_SERVE";
   static final int DEFAULT_MAX_OWNED_STUDIOS = 3;
 
   private static final String SERVER_YAML_PATH = "/etc/tayt/tayt.yaml";
   private static final Duration RESTART_TIMEOUT = Duration.ofSeconds(30);
+  private static final int CONCURRENT_ADMIN_MAX_POOL_SIZE = 6;
+  private static final int CONCURRENT_ADMIN_AUTH_MAX_CONCURRENCY = 5;
+  private static final int CONCURRENT_STUDIO_CREATE_MAX_CONCURRENCY = 2;
   private static final StudioServerConfig DEFAULT_CONFIG =
       new StudioServerConfig(
           ADMIN_ONLY_MODE,
           DEFAULT_MAX_OWNED_STUDIOS,
-          ImmutableList.of(DEFAULT_BOOTSTRAP_ADMIN_EMAIL));
+          ImmutableList.of(DEFAULT_BOOTSTRAP_ADMIN_EMAIL),
+          null,
+          false);
 
   private static final ReentrantLock configLock = new ReentrantLock();
 
@@ -58,13 +65,49 @@ final class ComposeStudioConfigSupport {
   }
 
   static StudioServerConfig adminOnlyConfig(String bootstrapEmail) {
+    return adminOnlyConfig(bootstrapEmail, null);
+  }
+
+  static StudioServerConfig adminOnlyConfig(String bootstrapEmail, @Nullable Duration inviteTtl) {
     return new StudioServerConfig(
-        ADMIN_ONLY_MODE, DEFAULT_MAX_OWNED_STUDIOS, ImmutableList.of(bootstrapEmail));
+        ADMIN_ONLY_MODE,
+        DEFAULT_MAX_OWNED_STUDIOS,
+        ImmutableList.of(bootstrapEmail),
+        inviteTtl,
+        false);
+  }
+
+  static StudioServerConfig inviteOnlyConfig(String bootstrapEmail) {
+    return new StudioServerConfig(
+        INVITE_ONLY_MODE, DEFAULT_MAX_OWNED_STUDIOS, ImmutableList.of(bootstrapEmail), null, true);
+  }
+
+  static StudioServerConfig inviteOnlyConfig(String bootstrapEmail, @Nullable Duration inviteTtl) {
+    return new StudioServerConfig(
+        INVITE_ONLY_MODE,
+        DEFAULT_MAX_OWNED_STUDIOS,
+        ImmutableList.of(bootstrapEmail),
+        inviteTtl,
+        false);
   }
 
   static StudioServerConfig selfServeConfig(int maxOwnedStudiosPerUser) {
     return new StudioServerConfig(
-        SELF_SERVE_MODE, maxOwnedStudiosPerUser, ImmutableList.of(DEFAULT_BOOTSTRAP_ADMIN_EMAIL));
+        SELF_SERVE_MODE,
+        maxOwnedStudiosPerUser,
+        ImmutableList.of(DEFAULT_BOOTSTRAP_ADMIN_EMAIL),
+        null,
+        true);
+  }
+
+  static StudioServerConfig selfServeConfig(
+      int maxOwnedStudiosPerUser, String bootstrapEmail, @Nullable Duration inviteTtl) {
+    return new StudioServerConfig(
+        SELF_SERVE_MODE,
+        maxOwnedStudiosPerUser,
+        ImmutableList.of(bootstrapEmail),
+        inviteTtl,
+        false);
   }
 
   private static void writeAndRestartServer(
@@ -107,7 +150,18 @@ final class ComposeStudioConfigSupport {
     yaml.append("tayt:\n");
     yaml.append("  public-base-url: \"").append(ComposeOidcStubSupport.HAPROXY_PUBLIC_BASE_URL);
     yaml.append("\"\n");
+    if (config.allowConcurrentStudioCreate()) {
+      yaml.append("  database:\n");
+      yaml.append("    admin:\n");
+      yaml.append("      max-pool-size: ").append(CONCURRENT_ADMIN_MAX_POOL_SIZE).append("\n");
+    }
     yaml.append("  auth:\n");
+    if (config.allowConcurrentStudioCreate()) {
+      yaml.append("    admin:\n");
+      yaml.append("      max-concurrency: ")
+          .append(CONCURRENT_ADMIN_AUTH_MAX_CONCURRENCY)
+          .append("\n");
+    }
     yaml.append("    google:\n");
     yaml.append("      client-id: \"").append(escapeDoubleQuotedYaml(oidcClientId)).append("\"\n");
     yaml.append("      issuer-uri: \"").append(ComposeOidcStubSupport.OIDC_STUB_ISSUER_URI);
@@ -115,11 +169,20 @@ final class ComposeStudioConfigSupport {
     yaml.append("  admin:\n");
     appendBootstrapEmails(yaml, config.bootstrapEmails());
     yaml.append("  studios:\n");
+    if (config.allowConcurrentStudioCreate()) {
+      yaml.append("    create:\n");
+      yaml.append("      max-concurrency: ")
+          .append(CONCURRENT_STUDIO_CREATE_MAX_CONCURRENCY)
+          .append("\n");
+    }
     yaml.append("    registration:\n");
     yaml.append("      mode: ").append(config.registrationMode()).append("\n");
     yaml.append("      max-owned-studios-per-user: ")
         .append(config.maxOwnedStudiosPerUser())
         .append("\n");
+    if (config.inviteTtl() != null) {
+      yaml.append("      invite-ttl: ").append(config.inviteTtl()).append("\n");
+    }
     return yaml.toString();
   }
 
@@ -145,5 +208,9 @@ final class ComposeStudioConfigSupport {
 
   @Immutable
   record StudioServerConfig(
-      String registrationMode, int maxOwnedStudiosPerUser, ImmutableList<String> bootstrapEmails) {}
+      String registrationMode,
+      int maxOwnedStudiosPerUser,
+      ImmutableList<String> bootstrapEmails,
+      @Nullable Duration inviteTtl,
+      boolean allowConcurrentStudioCreate) {}
 }

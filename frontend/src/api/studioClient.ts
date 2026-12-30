@@ -30,6 +30,8 @@ const UNEXPECTED_LIST_ERROR = "Received an unexpected response while loading you
 const UNREACHABLE_CREATE_ERROR =
   "Unable to reach Skein while creating your studio. Please try again.";
 const UNEXPECTED_CREATE_ERROR = "Unable to create studio right now. Please try again.";
+const MUTUALLY_EXCLUSIVE_STUDIO_FIELDS_ERROR =
+  "Cannot combine ownerEmail and inviteToken in the same studio creation request.";
 const UNREACHABLE_GET_ERROR = "Unable to reach the studio service right now.";
 const UNEXPECTED_GET_ERROR = "Received an unexpected response from the studio service.";
 
@@ -220,6 +222,14 @@ export function createStudio(
   fetchImpl: typeof fetch = globalThis.fetch,
   signal?: AbortSignal,
 ): Promise<StudioApiResult<CreateStudioResponse>> {
+  if (payload.ownerEmail !== undefined && payload.inviteToken !== undefined) {
+    return Promise.resolve({
+      ok: false,
+      data: null,
+      httpStatus: null,
+      errorDetail: MUTUALLY_EXCLUSIVE_STUDIO_FIELDS_ERROR,
+    });
+  }
   const init: RequestInit = {
     method: "POST",
     cache: "no-store",

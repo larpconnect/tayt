@@ -94,6 +94,7 @@ final class StudioRepositoryCreateTest {
                 ALIAS,
                 Optional.empty(),
                 Optional.empty(),
+                Optional.empty(),
                 false,
                 3,
                 NOW));
@@ -134,7 +135,8 @@ final class StudioRepositoryCreateTest {
                     Optional.of("Pacific Northwest\nlarps."),
                     true,
                     NOW,
-                    NOW)));
+                    NOW),
+                Optional.empty()));
     assertThat(adminTxManager.commitCount()).isEqualTo(1);
     assertThat(userTxManager.beginCount()).isZero();
     assertRegularCreationStatements();
@@ -177,6 +179,7 @@ final class StudioRepositoryCreateTest {
             ALIAS,
             Optional.empty(),
             Optional.empty(),
+            Optional.empty(),
             false,
             1,
             NOW);
@@ -194,7 +197,8 @@ final class StudioRepositoryCreateTest {
                     Optional.empty(),
                     true,
                     NOW,
-                    NOW)));
+                    NOW),
+                Optional.empty()));
     assertThat(adminJdbcClient.executedStatements()).hasSize(4);
     assertThat(adminJdbcClient.hasPendingOutcomes()).isFalse();
   }
@@ -230,7 +234,8 @@ final class StudioRepositoryCreateTest {
                     Optional.empty(),
                     false,
                     NOW,
-                    NOW)));
+                    NOW),
+                Optional.empty()));
     assertThat(missingOwner).isEqualTo(new CreateStudioOutcome.OwnerEmailNotFound());
     var statements = adminJdbcClient.executedStatements();
     assertThat(statements.get(2).sql())
@@ -294,6 +299,7 @@ final class StudioRepositoryCreateTest {
         ALIAS,
         description,
         ownerEmail,
+        Optional.empty(),
         true,
         3,
         NOW);

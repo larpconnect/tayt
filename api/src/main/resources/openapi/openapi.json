@@ -1981,7 +1981,7 @@
     "/api/v1/studios": {
       "post": {
         "operationId": "createStudio",
-        "summary": "Create a new multi-tenant Studio under the active registration policy and ownership quota.",
+        "summary": "Create a new multi-tenant Studio under the active registration policy, ownership quota, or a single-use Studio invite.",
         "parameters": [
           {
             "$ref": "#/components/parameters/XXsrfToken"
@@ -1989,7 +1989,7 @@
         ],
         "requestBody": {
           "required": true,
-          "description": "Display name, non-UUID kebab-case alias, optional description, and optional Instance Admin initial ownerEmail for the new Studio.",
+          "description": "Display name, non-UUID kebab-case alias, optional description, and optional Instance Admin initial ownerEmail or single-use inviteToken (mutually exclusive) for the new Studio.",
           "content": {
             "application/json": {
               "schema": {
@@ -2038,7 +2038,7 @@
             }
           },
           "400": {
-            "description": "Request payload failed validation (invalid displayName, malformed/reserved/UUID-shaped alias, invalid description, or malformed ownerEmail).",
+            "description": "Request payload failed validation (invalid displayName, malformed/reserved/UUID-shaped alias, invalid description, malformed ownerEmail, malformed inviteToken, or supplying both ownerEmail and inviteToken).",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/CacheControlNoStore"
@@ -2105,7 +2105,7 @@
             }
           },
           "403": {
-            "description": "Missing or invalid SPA CSRF token, non-same-origin request, active mode is ADMIN_ONLY for a non-Instance Admin, User onboarding is incomplete, or a non-Instance Admin supplied ownerEmail.",
+            "description": "Missing or invalid SPA CSRF token, non-same-origin request, active mode is ADMIN_ONLY or INVITE_ONLY for a non-Instance Admin without a valid inviteToken, User onboarding is incomplete (including when supplying an inviteToken), a non-Instance Admin supplied ownerEmail, or the inviteToken is restricted to a different verified email address.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/CacheControlNoStore"
@@ -2135,7 +2135,7 @@
             }
           },
           "404": {
-            "description": "Requested ownerEmail does not match any verified User account.",
+            "description": "Requested ownerEmail does not match any verified User account, or requested inviteToken does not match any Studio invite.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/CacheControlNoStore"
@@ -2165,7 +2165,7 @@
             }
           },
           "409": {
-            "description": "Studio alias is already in use or caller has reached the maximum owned Studios quota.",
+            "description": "Studio alias is already in use, caller has reached the maximum owned Studios quota, or the submitted inviteToken has already been redeemed, revoked, or expired.",
             "headers": {
               "Cache-Control": {
                 "$ref": "#/components/headers/CacheControlNoStore"
@@ -2766,6 +2766,1155 @@
           }
         }
       }
+    },
+    "/api/v1/studioInvites": {
+      "post": {
+        "operationId": "createStudioInvite",
+        "summary": "Mint a single-use Studio magic-link invite (Instance Admin only).",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XXsrfToken"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "Optional restrictedEmail and optional admin-only single-line label (< 256 characters) for the new single-use Studio invite.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateStudioInviteRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Studio invite minted; returns Location header, canonical StudioInvite metadata, and the one-time raw inviteToken.",
+            "headers": {
+              "Location": {
+                "description": "Canonical relative URI of the newly created Studio invite (/api/v1/studioInvites/<uuidv7>).",
+                "required": true,
+                "schema": {
+                  "type": "string",
+                  "pattern": "^/api/v1/studioInvites/[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                }
+              },
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
+              },
+              "X-Content-Type-Options": {
+                "$ref": "#/components/headers/XContentTypeOptionsNosniff"
+              },
+              "Referrer-Policy": {
+                "$ref": "#/components/headers/ReferrerPolicyNoReferrer"
+              },
+              "Content-Security-Policy": {
+                "$ref": "#/components/headers/ContentSecurityPolicy"
+              },
+              "Permissions-Policy": {
+                "$ref": "#/components/headers/PermissionsPolicy"
+              },
+              "X-Trace-Id": {
+                "$ref": "#/components/headers/XTraceId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreateStudioInviteResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request payload failed validation (invalid restrictedEmail, label >= 256 characters or containing control characters, or malformed JSON).",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
+              },
+              "X-Content-Type-Options": {
+                "$ref": "#/components/headers/XContentTypeOptionsNosniff"
+              },
+              "Referrer-Policy": {
+                "$ref": "#/components/headers/ReferrerPolicyNoReferrer"
+              },
+              "Content-Security-Policy": {
+                "$ref": "#/components/headers/ContentSecurityPolicy"
+              },
+              "Permissions-Policy": {
+                "$ref": "#/components/headers/PermissionsPolicy"
+              },
+              "X-Trace-Id": {
+                "$ref": "#/components/headers/XTraceId"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required; no active session cookie was presented.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
+              },
+              "X-Content-Type-Options": {
+                "$ref": "#/components/headers/XContentTypeOptionsNosniff"
+              },
+              "Referrer-Policy": {
+                "$ref": "#/components/headers/ReferrerPolicyNoReferrer"
+              },
+              "Content-Security-Policy": {
+                "$ref": "#/components/headers/ContentSecurityPolicy"
+              },
+              "Permissions-Policy": {
+                "$ref": "#/components/headers/PermissionsPolicy"
+              },
+              "X-Trace-Id": {
+                "$ref": "#/components/headers/XTraceId"
+              },
+              "Set-Cookie": {
+                "description": "Optional expired HttpOnly SameSite=Lax session cookie header (tayt_session, prefixed with __Host- and marked Secure when publicBaseUrl uses https://; Path=/; Max-Age=0) emitted when clearing a stale or revoked cookie.",
+                "required": false,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing or invalid SPA CSRF token, non-same-origin request, or caller is not an Instance Admin.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
+              },
+              "X-Content-Type-Options": {
+                "$ref": "#/components/headers/XContentTypeOptionsNosniff"
+              },
+              "Referrer-Policy": {
+                "$ref": "#/components/headers/ReferrerPolicyNoReferrer"
+              },
+              "Content-Security-Policy": {
+                "$ref": "#/components/headers/ContentSecurityPolicy"
+              },
+              "Permissions-Policy": {
+                "$ref": "#/components/headers/PermissionsPolicy"
+              },
+              "X-Trace-Id": {
+                "$ref": "#/components/headers/XTraceId"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request payload exceeds the maximum permitted size of 32768 bytes.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
+              },
+              "X-Content-Type-Options": {
+                "$ref": "#/components/headers/XContentTypeOptionsNosniff"
+              },
+              "Referrer-Policy": {
+                "$ref": "#/components/headers/ReferrerPolicyNoReferrer"
+              },
+              "Content-Security-Policy": {
+                "$ref": "#/components/headers/ContentSecurityPolicy"
+              },
+              "Permissions-Policy": {
+                "$ref": "#/components/headers/PermissionsPolicy"
+              },
+              "X-Trace-Id": {
+                "$ref": "#/components/headers/XTraceId"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Request Content-Type is missing or not application/json.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
+              },
+              "X-Content-Type-Options": {
+                "$ref": "#/components/headers/XContentTypeOptionsNosniff"
+              },
+              "Referrer-Policy": {
+                "$ref": "#/components/headers/ReferrerPolicyNoReferrer"
+              },
+              "Content-Security-Policy": {
+                "$ref": "#/components/headers/ContentSecurityPolicy"
+              },
+              "Permissions-Policy": {
+                "$ref": "#/components/headers/PermissionsPolicy"
+              },
+              "X-Trace-Id": {
+                "$ref": "#/components/headers/XTraceId"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected internal error while creating the Studio invite.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
+              },
+              "X-Content-Type-Options": {
+                "$ref": "#/components/headers/XContentTypeOptionsNosniff"
+              },
+              "Referrer-Policy": {
+                "$ref": "#/components/headers/ReferrerPolicyNoReferrer"
+              },
+              "Content-Security-Policy": {
+                "$ref": "#/components/headers/ContentSecurityPolicy"
+              },
+              "Permissions-Policy": {
+                "$ref": "#/components/headers/PermissionsPolicy"
+              },
+              "X-Trace-Id": {
+                "$ref": "#/components/headers/XTraceId"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service is temporarily busy due to concurrency limits; retry after the hinted delay.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
+              },
+              "X-Content-Type-Options": {
+                "$ref": "#/components/headers/XContentTypeOptionsNosniff"
+              },
+              "Referrer-Policy": {
+                "$ref": "#/components/headers/ReferrerPolicyNoReferrer"
+              },
+              "Content-Security-Policy": {
+                "$ref": "#/components/headers/ContentSecurityPolicy"
+              },
+              "Permissions-Policy": {
+                "$ref": "#/components/headers/PermissionsPolicy"
+              },
+              "X-Trace-Id": {
+                "$ref": "#/components/headers/XTraceId"
+              },
+              "Retry-After": {
+                "description": "Optional retry delay hint in seconds (or HTTP-date) before retrying a temporarily throttled request.",
+                "required": false,
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "operationId": "listStudioInvites",
+        "summary": "List Studio invites newest-first with AIP-158 cursor pagination (Instance Admin only).",
+        "parameters": [
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "description": "Maximum number of Studio invites to return per page (1..100, default 20).",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            }
+          },
+          {
+            "name": "pageToken",
+            "in": "query",
+            "required": false,
+            "description": "Opaque cursor pagination token returned by a previous listStudioInvites response.",
+            "schema": {
+              "type": "string",
+              "maxLength": 256
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ordered page of Studio invites (never exposing raw inviteToken or SHA-256 digest values).",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
+              },
+              "X-Content-Type-Options": {
+                "$ref": "#/components/headers/XContentTypeOptionsNosniff"
+              },
+              "Referrer-Policy": {
+                "$ref": "#/components/headers/ReferrerPolicyNoReferrer"
+              },
+              "Content-Security-Policy": {
+                "$ref": "#/components/headers/ContentSecurityPolicy"
+              },
+              "Permissions-Policy": {
+                "$ref": "#/components/headers/PermissionsPolicy"
+              },
+              "X-Trace-Id": {
+                "$ref": "#/components/headers/XTraceId"
+              },
+              "Set-Cookie": {
+                "description": "Optional non-HttpOnly SameSite=Lax SPA CSRF cookie (XSRF-TOKEN; Path=/; marked Secure when publicBaseUrl uses https://) emitted when issuing or rotating the SPA CSRF token.",
+                "required": false,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListStudioInvitesResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Query parameter pageSize or pageToken failed validation.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
+              },
+              "X-Content-Type-Options": {
+                "$ref": "#/components/headers/XContentTypeOptionsNosniff"
+              },
+              "Referrer-Policy": {
+                "$ref": "#/components/headers/ReferrerPolicyNoReferrer"
+              },
+              "Content-Security-Policy": {
+                "$ref": "#/components/headers/ContentSecurityPolicy"
+              },
+              "Permissions-Policy": {
+                "$ref": "#/components/headers/PermissionsPolicy"
+              },
+              "X-Trace-Id": {
+                "$ref": "#/components/headers/XTraceId"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required; no active session cookie was presented.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
+              },
+              "X-Content-Type-Options": {
+                "$ref": "#/components/headers/XContentTypeOptionsNosniff"
+              },
+              "Referrer-Policy": {
+                "$ref": "#/components/headers/ReferrerPolicyNoReferrer"
+              },
+              "Content-Security-Policy": {
+                "$ref": "#/components/headers/ContentSecurityPolicy"
+              },
+              "Permissions-Policy": {
+                "$ref": "#/components/headers/PermissionsPolicy"
+              },
+              "X-Trace-Id": {
+                "$ref": "#/components/headers/XTraceId"
+              },
+              "Set-Cookie": {
+                "description": "Optional non-HttpOnly SameSite=Lax SPA CSRF cookie (XSRF-TOKEN; Path=/; marked Secure when publicBaseUrl uses https://) and optional expired HttpOnly SameSite=Lax session cookie header (tayt_session, prefixed with __Host- and marked Secure when publicBaseUrl uses https://; Path=/; Max-Age=0) emitted when clearing a stale or revoked cookie.",
+                "required": false,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Caller is not an Instance Admin.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
+              },
+              "X-Content-Type-Options": {
+                "$ref": "#/components/headers/XContentTypeOptionsNosniff"
+              },
+              "Referrer-Policy": {
+                "$ref": "#/components/headers/ReferrerPolicyNoReferrer"
+              },
+              "Content-Security-Policy": {
+                "$ref": "#/components/headers/ContentSecurityPolicy"
+              },
+              "Permissions-Policy": {
+                "$ref": "#/components/headers/PermissionsPolicy"
+              },
+              "X-Trace-Id": {
+                "$ref": "#/components/headers/XTraceId"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected internal error while listing Studio invites.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
+              },
+              "X-Content-Type-Options": {
+                "$ref": "#/components/headers/XContentTypeOptionsNosniff"
+              },
+              "Referrer-Policy": {
+                "$ref": "#/components/headers/ReferrerPolicyNoReferrer"
+              },
+              "Content-Security-Policy": {
+                "$ref": "#/components/headers/ContentSecurityPolicy"
+              },
+              "Permissions-Policy": {
+                "$ref": "#/components/headers/PermissionsPolicy"
+              },
+              "X-Trace-Id": {
+                "$ref": "#/components/headers/XTraceId"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service is temporarily busy due to concurrency limits; retry after the hinted delay.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
+              },
+              "X-Content-Type-Options": {
+                "$ref": "#/components/headers/XContentTypeOptionsNosniff"
+              },
+              "Referrer-Policy": {
+                "$ref": "#/components/headers/ReferrerPolicyNoReferrer"
+              },
+              "Content-Security-Policy": {
+                "$ref": "#/components/headers/ContentSecurityPolicy"
+              },
+              "Permissions-Policy": {
+                "$ref": "#/components/headers/PermissionsPolicy"
+              },
+              "X-Trace-Id": {
+                "$ref": "#/components/headers/XTraceId"
+              },
+              "Retry-After": {
+                "description": "Optional retry delay hint in seconds (or HTTP-date) before retrying a temporarily throttled request.",
+                "required": false,
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/studioInvites:inspect": {
+      "post": {
+        "operationId": "inspectStudioInvite",
+        "summary": "Preflight-inspect a Studio magic-link invite token for the authenticated User without consuming it or returning PII.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XXsrfToken"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "Candidate Studio magic-link invite token to inspect.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InspectStudioInviteRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Non-PII preflight inspection status for the submitted invite token.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
+              },
+              "X-Content-Type-Options": {
+                "$ref": "#/components/headers/XContentTypeOptionsNosniff"
+              },
+              "Referrer-Policy": {
+                "$ref": "#/components/headers/ReferrerPolicyNoReferrer"
+              },
+              "Content-Security-Policy": {
+                "$ref": "#/components/headers/ContentSecurityPolicy"
+              },
+              "Permissions-Policy": {
+                "$ref": "#/components/headers/PermissionsPolicy"
+              },
+              "X-Trace-Id": {
+                "$ref": "#/components/headers/XTraceId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InspectStudioInviteResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Request payload failed validation (missing, blank, oversized, or control-character inviteToken, or malformed JSON).",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
+              },
+              "X-Content-Type-Options": {
+                "$ref": "#/components/headers/XContentTypeOptionsNosniff"
+              },
+              "Referrer-Policy": {
+                "$ref": "#/components/headers/ReferrerPolicyNoReferrer"
+              },
+              "Content-Security-Policy": {
+                "$ref": "#/components/headers/ContentSecurityPolicy"
+              },
+              "Permissions-Policy": {
+                "$ref": "#/components/headers/PermissionsPolicy"
+              },
+              "X-Trace-Id": {
+                "$ref": "#/components/headers/XTraceId"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required; no active session cookie was presented.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
+              },
+              "X-Content-Type-Options": {
+                "$ref": "#/components/headers/XContentTypeOptionsNosniff"
+              },
+              "Referrer-Policy": {
+                "$ref": "#/components/headers/ReferrerPolicyNoReferrer"
+              },
+              "Content-Security-Policy": {
+                "$ref": "#/components/headers/ContentSecurityPolicy"
+              },
+              "Permissions-Policy": {
+                "$ref": "#/components/headers/PermissionsPolicy"
+              },
+              "X-Trace-Id": {
+                "$ref": "#/components/headers/XTraceId"
+              },
+              "Set-Cookie": {
+                "description": "Optional expired HttpOnly SameSite=Lax session cookie header (tayt_session, prefixed with __Host- and marked Secure when publicBaseUrl uses https://; Path=/; Max-Age=0) emitted when clearing a stale or revoked cookie.",
+                "required": false,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing or invalid SPA CSRF token or non-same-origin request.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
+              },
+              "X-Content-Type-Options": {
+                "$ref": "#/components/headers/XContentTypeOptionsNosniff"
+              },
+              "Referrer-Policy": {
+                "$ref": "#/components/headers/ReferrerPolicyNoReferrer"
+              },
+              "Content-Security-Policy": {
+                "$ref": "#/components/headers/ContentSecurityPolicy"
+              },
+              "Permissions-Policy": {
+                "$ref": "#/components/headers/PermissionsPolicy"
+              },
+              "X-Trace-Id": {
+                "$ref": "#/components/headers/XTraceId"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request payload exceeds the maximum permitted size of 32768 bytes.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
+              },
+              "X-Content-Type-Options": {
+                "$ref": "#/components/headers/XContentTypeOptionsNosniff"
+              },
+              "Referrer-Policy": {
+                "$ref": "#/components/headers/ReferrerPolicyNoReferrer"
+              },
+              "Content-Security-Policy": {
+                "$ref": "#/components/headers/ContentSecurityPolicy"
+              },
+              "Permissions-Policy": {
+                "$ref": "#/components/headers/PermissionsPolicy"
+              },
+              "X-Trace-Id": {
+                "$ref": "#/components/headers/XTraceId"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Request Content-Type is missing or not application/json.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
+              },
+              "X-Content-Type-Options": {
+                "$ref": "#/components/headers/XContentTypeOptionsNosniff"
+              },
+              "Referrer-Policy": {
+                "$ref": "#/components/headers/ReferrerPolicyNoReferrer"
+              },
+              "Content-Security-Policy": {
+                "$ref": "#/components/headers/ContentSecurityPolicy"
+              },
+              "Permissions-Policy": {
+                "$ref": "#/components/headers/PermissionsPolicy"
+              },
+              "X-Trace-Id": {
+                "$ref": "#/components/headers/XTraceId"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected internal error while inspecting the Studio invite.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
+              },
+              "X-Content-Type-Options": {
+                "$ref": "#/components/headers/XContentTypeOptionsNosniff"
+              },
+              "Referrer-Policy": {
+                "$ref": "#/components/headers/ReferrerPolicyNoReferrer"
+              },
+              "Content-Security-Policy": {
+                "$ref": "#/components/headers/ContentSecurityPolicy"
+              },
+              "Permissions-Policy": {
+                "$ref": "#/components/headers/PermissionsPolicy"
+              },
+              "X-Trace-Id": {
+                "$ref": "#/components/headers/XTraceId"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service is temporarily busy due to concurrency limits; retry after the hinted delay.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
+              },
+              "X-Content-Type-Options": {
+                "$ref": "#/components/headers/XContentTypeOptionsNosniff"
+              },
+              "Referrer-Policy": {
+                "$ref": "#/components/headers/ReferrerPolicyNoReferrer"
+              },
+              "Content-Security-Policy": {
+                "$ref": "#/components/headers/ContentSecurityPolicy"
+              },
+              "Permissions-Policy": {
+                "$ref": "#/components/headers/PermissionsPolicy"
+              },
+              "X-Trace-Id": {
+                "$ref": "#/components/headers/XTraceId"
+              },
+              "Retry-After": {
+                "description": "Optional retry delay hint in seconds (or HTTP-date) before retrying a temporarily throttled request.",
+                "required": false,
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/studioInvites/{studioInvite}:revoke": {
+      "post": {
+        "operationId": "revokeStudioInvite",
+        "summary": "Idempotently revoke an unredeemed Studio invite (Instance Admin only).",
+        "parameters": [
+          {
+            "name": "studioInvite",
+            "in": "path",
+            "required": true,
+            "description": "Lowercase canonical RFC 9562 UUIDv7 identifier of the Studio invite to revoke.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/XXsrfToken"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "description": "Optional empty JSON object payload; Content-Type: application/json is required on mutating /api/v1 POST routes.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Studio invite revoked (idempotent if already revoked).",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
+              },
+              "X-Content-Type-Options": {
+                "$ref": "#/components/headers/XContentTypeOptionsNosniff"
+              },
+              "Referrer-Policy": {
+                "$ref": "#/components/headers/ReferrerPolicyNoReferrer"
+              },
+              "Content-Security-Policy": {
+                "$ref": "#/components/headers/ContentSecurityPolicy"
+              },
+              "Permissions-Policy": {
+                "$ref": "#/components/headers/PermissionsPolicy"
+              },
+              "X-Trace-Id": {
+                "$ref": "#/components/headers/XTraceId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudioInvite"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Path parameter studioInvite is not a canonical lowercase RFC 9562 UUIDv7, or the optional JSON request body is malformed or violates the closed empty-object schema.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
+              },
+              "X-Content-Type-Options": {
+                "$ref": "#/components/headers/XContentTypeOptionsNosniff"
+              },
+              "Referrer-Policy": {
+                "$ref": "#/components/headers/ReferrerPolicyNoReferrer"
+              },
+              "Content-Security-Policy": {
+                "$ref": "#/components/headers/ContentSecurityPolicy"
+              },
+              "Permissions-Policy": {
+                "$ref": "#/components/headers/PermissionsPolicy"
+              },
+              "X-Trace-Id": {
+                "$ref": "#/components/headers/XTraceId"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required; no active session cookie was presented.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
+              },
+              "X-Content-Type-Options": {
+                "$ref": "#/components/headers/XContentTypeOptionsNosniff"
+              },
+              "Referrer-Policy": {
+                "$ref": "#/components/headers/ReferrerPolicyNoReferrer"
+              },
+              "Content-Security-Policy": {
+                "$ref": "#/components/headers/ContentSecurityPolicy"
+              },
+              "Permissions-Policy": {
+                "$ref": "#/components/headers/PermissionsPolicy"
+              },
+              "X-Trace-Id": {
+                "$ref": "#/components/headers/XTraceId"
+              },
+              "Set-Cookie": {
+                "description": "Optional expired HttpOnly SameSite=Lax session cookie header (tayt_session, prefixed with __Host- and marked Secure when publicBaseUrl uses https://; Path=/; Max-Age=0) emitted when clearing a stale or revoked cookie.",
+                "required": false,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing or invalid SPA CSRF token, non-same-origin request, or caller is not an Instance Admin.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
+              },
+              "X-Content-Type-Options": {
+                "$ref": "#/components/headers/XContentTypeOptionsNosniff"
+              },
+              "Referrer-Policy": {
+                "$ref": "#/components/headers/ReferrerPolicyNoReferrer"
+              },
+              "Content-Security-Policy": {
+                "$ref": "#/components/headers/ContentSecurityPolicy"
+              },
+              "Permissions-Policy": {
+                "$ref": "#/components/headers/PermissionsPolicy"
+              },
+              "X-Trace-Id": {
+                "$ref": "#/components/headers/XTraceId"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Studio invite was not found.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
+              },
+              "X-Content-Type-Options": {
+                "$ref": "#/components/headers/XContentTypeOptionsNosniff"
+              },
+              "Referrer-Policy": {
+                "$ref": "#/components/headers/ReferrerPolicyNoReferrer"
+              },
+              "Content-Security-Policy": {
+                "$ref": "#/components/headers/ContentSecurityPolicy"
+              },
+              "Permissions-Policy": {
+                "$ref": "#/components/headers/PermissionsPolicy"
+              },
+              "X-Trace-Id": {
+                "$ref": "#/components/headers/XTraceId"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Studio invite has already been redeemed and cannot be revoked.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
+              },
+              "X-Content-Type-Options": {
+                "$ref": "#/components/headers/XContentTypeOptionsNosniff"
+              },
+              "Referrer-Policy": {
+                "$ref": "#/components/headers/ReferrerPolicyNoReferrer"
+              },
+              "Content-Security-Policy": {
+                "$ref": "#/components/headers/ContentSecurityPolicy"
+              },
+              "Permissions-Policy": {
+                "$ref": "#/components/headers/PermissionsPolicy"
+              },
+              "X-Trace-Id": {
+                "$ref": "#/components/headers/XTraceId"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Request payload exceeds the maximum permitted size of 32768 bytes.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
+              },
+              "X-Content-Type-Options": {
+                "$ref": "#/components/headers/XContentTypeOptionsNosniff"
+              },
+              "Referrer-Policy": {
+                "$ref": "#/components/headers/ReferrerPolicyNoReferrer"
+              },
+              "Content-Security-Policy": {
+                "$ref": "#/components/headers/ContentSecurityPolicy"
+              },
+              "Permissions-Policy": {
+                "$ref": "#/components/headers/PermissionsPolicy"
+              },
+              "X-Trace-Id": {
+                "$ref": "#/components/headers/XTraceId"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Request Content-Type is missing or not application/json.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
+              },
+              "X-Content-Type-Options": {
+                "$ref": "#/components/headers/XContentTypeOptionsNosniff"
+              },
+              "Referrer-Policy": {
+                "$ref": "#/components/headers/ReferrerPolicyNoReferrer"
+              },
+              "Content-Security-Policy": {
+                "$ref": "#/components/headers/ContentSecurityPolicy"
+              },
+              "Permissions-Policy": {
+                "$ref": "#/components/headers/PermissionsPolicy"
+              },
+              "X-Trace-Id": {
+                "$ref": "#/components/headers/XTraceId"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected internal error while revoking the Studio invite.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
+              },
+              "X-Content-Type-Options": {
+                "$ref": "#/components/headers/XContentTypeOptionsNosniff"
+              },
+              "Referrer-Policy": {
+                "$ref": "#/components/headers/ReferrerPolicyNoReferrer"
+              },
+              "Content-Security-Policy": {
+                "$ref": "#/components/headers/ContentSecurityPolicy"
+              },
+              "Permissions-Policy": {
+                "$ref": "#/components/headers/PermissionsPolicy"
+              },
+              "X-Trace-Id": {
+                "$ref": "#/components/headers/XTraceId"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service is temporarily busy due to concurrency limits; retry after the hinted delay.",
+            "headers": {
+              "Cache-Control": {
+                "$ref": "#/components/headers/CacheControlNoStore"
+              },
+              "X-Content-Type-Options": {
+                "$ref": "#/components/headers/XContentTypeOptionsNosniff"
+              },
+              "Referrer-Policy": {
+                "$ref": "#/components/headers/ReferrerPolicyNoReferrer"
+              },
+              "Content-Security-Policy": {
+                "$ref": "#/components/headers/ContentSecurityPolicy"
+              },
+              "Permissions-Policy": {
+                "$ref": "#/components/headers/PermissionsPolicy"
+              },
+              "X-Trace-Id": {
+                "$ref": "#/components/headers/XTraceId"
+              },
+              "Retry-After": {
+                "description": "Optional retry delay hint in seconds (or HTTP-date) before retrying a temporarily throttled request.",
+                "required": false,
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetail"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2928,6 +4077,7 @@
         "type": "string",
         "enum": [
           "ADMIN_ONLY",
+          "INVITE_ONLY",
           "SELF_SERVE"
         ]
       },
@@ -3201,6 +4351,12 @@
           "displayName",
           "alias"
         ],
+        "not": {
+          "required": [
+            "ownerEmail",
+            "inviteToken"
+          ]
+        },
         "properties": {
           "displayName": {
             "type": "string",
@@ -3220,7 +4376,14 @@
             "type": "string",
             "format": "email",
             "maxLength": 254,
-            "description": "Optional verified email address of an existing User to designate as initial Studio Admin (Instance Admin only)."
+            "description": "Optional verified email address of an existing User to designate as initial Studio Admin (Instance Admin only). Mutually exclusive with inviteToken."
+          },
+          "inviteToken": {
+            "type": "string",
+            "minLength": 43,
+            "maxLength": 43,
+            "pattern": "^[A-Za-z0-9_-]{43}$",
+            "description": "Optional single-use 256-bit Base64URL Studio magic-link invite token authorizing Studio creation across any registration mode and bypassing the per-User ownership quota. Mutually exclusive with ownerEmail."
           }
         }
       },
@@ -3247,6 +4410,215 @@
             "description": "Opaque pagination token for fetching the next page, or an empty string when no further pages exist."
           }
         }
+      },
+      "StudioInviteState": {
+        "description": "Computed lifecycle state of a single-use Studio magic-link invite (precedence: REDEEMED > REVOKED > EXPIRED > ACTIVE).",
+        "type": "string",
+        "enum": [
+          "ACTIVE",
+          "REDEEMED",
+          "REVOKED",
+          "EXPIRED"
+        ]
+      },
+      "StudioInvite": {
+        "description": "Audit projection of a single-use Studio magic-link invite visible exclusively to Instance Admins (never exposes raw inviteToken or SHA-256 digest).",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "state",
+          "createTime",
+          "expireTime"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^studioInvites/[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+            "description": "Canonical AIP-122 Studio invite resource name (studioInvites/<uuidv7>)."
+          },
+          "state": {
+            "$ref": "#/components/schemas/StudioInviteState"
+          },
+          "restrictedEmail": {
+            "type": "string",
+            "format": "email",
+            "minLength": 3,
+            "maxLength": 254,
+            "description": "Optional lowercase normalized verified email address required to redeem this invite."
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255,
+            "description": "Optional single-line admin-only audit label (1..255 characters, strictly < 256)."
+          },
+          "createTime": {
+            "type": "string",
+            "format": "date-time",
+            "description": "RFC 3339 UTC timestamp when the Studio invite was minted (AIP-142)."
+          },
+          "expireTime": {
+            "type": "string",
+            "format": "date-time",
+            "description": "RFC 3339 UTC timestamp when the Studio invite expires (AIP-142)."
+          },
+          "redeemTime": {
+            "type": "string",
+            "format": "date-time",
+            "description": "RFC 3339 UTC timestamp when the Studio invite was redeemed (present only when state is REDEEMED)."
+          },
+          "revokeTime": {
+            "type": "string",
+            "format": "date-time",
+            "description": "RFC 3339 UTC timestamp when the Studio invite was revoked (present only when state is REVOKED)."
+          },
+          "redeemedStudio": {
+            "type": "string",
+            "pattern": "^studios/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+            "description": "Canonical AIP-122 resource name of the Studio created via this invite (present only when state is REDEEMED)."
+          },
+          "redeemedStudioAlias": {
+            "$ref": "#/components/schemas/StudioAlias"
+          }
+        }
+      },
+      "CreateStudioInviteRequest": {
+        "description": "Request payload for POST /api/v1/studioInvites (AIP-133).",
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "restrictedEmail": {
+            "type": "string",
+            "maxLength": 254,
+            "description": "Optional verified email address restricting who may redeem this invite (omitted or blank creates an unrestricted invite)."
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "Optional single-line admin-only audit label (trimmed 1..255 characters, strictly < 256; omitted or blank leaves label unset)."
+          }
+        }
+      },
+      "CreateStudioInviteResponse": {
+        "description": "Response payload returned once by POST /api/v1/studioInvites containing invite metadata and the one-time raw inviteToken.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "studioInvite",
+          "inviteToken"
+        ],
+        "properties": {
+          "studioInvite": {
+            "$ref": "#/components/schemas/StudioInvite"
+          },
+          "inviteToken": {
+            "type": "string",
+            "minLength": 43,
+            "maxLength": 43,
+            "pattern": "^[A-Za-z0-9_-]{43}$",
+            "description": "One-time 256-bit Base64URL raw magic-link invite token returned only at creation time."
+          }
+        }
+      },
+      "ListStudioInvitesResponse": {
+        "description": "Paginated list response returned by GET /api/v1/studioInvites (AIP-132, AIP-158).",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "studioInvites",
+          "nextPageToken"
+        ],
+        "properties": {
+          "studioInvites": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "$ref": "#/components/schemas/StudioInvite"
+            },
+            "description": "Ordered slice of Studio invites sorted newest-first."
+          },
+          "nextPageToken": {
+            "type": "string",
+            "maxLength": 256,
+            "description": "Opaque pagination token for fetching the next page, or an empty string when no further pages exist."
+          }
+        }
+      },
+      "InspectStudioInviteRequest": {
+        "description": "Request payload for POST /api/v1/studioInvites:inspect (AIP-136).",
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "inviteToken"
+        ],
+        "properties": {
+          "inviteToken": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "Candidate Studio magic-link invite token to preflight-inspect."
+          }
+        }
+      },
+      "StudioInviteInspectionStatus": {
+        "description": "Non-PII preflight inspection outcome for a candidate Studio magic-link invite token.",
+        "type": "string",
+        "enum": [
+          "USABLE",
+          "EMAIL_MISMATCH",
+          "EXPIRED",
+          "ALREADY_REDEEMED",
+          "REVOKED",
+          "INVALID_TOKEN"
+        ]
+      },
+      "InspectStudioInviteResponse": {
+        "description": "Non-PII discriminated response payload returned by POST /api/v1/studioInvites:inspect (omits restrictedEmail, label, name, creator, and redeemer; expireTime is present if and only if status is USABLE).",
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "status",
+              "expireTime"
+            ],
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "USABLE"
+                ],
+                "description": "Invite token is active, unredeemed, unrevoked, and usable by the authenticated User."
+              },
+              "expireTime": {
+                "type": "string",
+                "format": "date-time",
+                "description": "RFC 3339 UTC timestamp when the invite expires (present if and only if status is USABLE)."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "status"
+            ],
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "EMAIL_MISMATCH",
+                  "EXPIRED",
+                  "ALREADY_REDEEMED",
+                  "REVOKED",
+                  "INVALID_TOKEN"
+                ],
+                "description": "Non-usable inspection outcome (omits expireTime and all PII)."
+              }
+            }
+          }
+        ]
       },
       "ProblemDetail": {
         "type": "object",

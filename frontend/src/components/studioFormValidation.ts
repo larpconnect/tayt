@@ -80,14 +80,21 @@ export function buildCreateStudioRequest(
   description: string,
   ownerEmail: string,
   isInstanceAdmin: boolean,
+  inviteToken?: string | null,
 ): CreateStudioRequest {
   const trimmedDisplayName = displayName.trim();
   const trimmedDescription = description.replace(/\r\n?/g, "\n").trim();
   const trimmedOwnerEmail = ownerEmail.trim().toLowerCase();
+  const trimmedInviteToken = inviteToken?.trim() ?? "";
+  const hasInviteToken = trimmedInviteToken.length > 0;
   return {
     displayName: trimmedDisplayName,
     alias,
     ...(trimmedDescription.length > 0 ? { description: trimmedDescription } : {}),
-    ...(isInstanceAdmin && trimmedOwnerEmail.length > 0 ? { ownerEmail: trimmedOwnerEmail } : {}),
+    ...(hasInviteToken
+      ? { inviteToken: trimmedInviteToken }
+      : isInstanceAdmin && trimmedOwnerEmail.length > 0
+        ? { ownerEmail: trimmedOwnerEmail }
+        : {}),
   };
 }

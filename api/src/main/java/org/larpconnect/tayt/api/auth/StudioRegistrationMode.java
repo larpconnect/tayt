@@ -7,6 +7,8 @@ package org.larpconnect.tayt.api.auth;
 public enum StudioRegistrationMode {
   /** Only Instance Admins may create Studios (fail-closed default). */
   ADMIN_ONLY,
+  /** Instance Admins or Users redeeming a single-use magic-link invite may create Studios. */
+  INVITE_ONLY,
   /** Onboarded Users may create Studios within the configured per-User ownership quota. */
   SELF_SERVE
 }

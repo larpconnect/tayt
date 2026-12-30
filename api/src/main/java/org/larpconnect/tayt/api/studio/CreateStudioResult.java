@@ -48,7 +48,8 @@ public sealed interface CreateStudioResult
   }
 
   /**
-   * Caller is not authorized to create a Studio under active policy or onboarding state (HTTP 403).
+   * Caller is not authorized to create a Studio under active policy, onboarding state, or invite
+   * email restriction (HTTP 403).
    *
    * @param detail human-readable RFC 9457 detail string
    */
@@ -61,7 +62,8 @@ public sealed interface CreateStudioResult
   }
 
   /**
-   * Requested {@code ownerEmail} does not match any verified User (HTTP 404).
+   * Requested {@code ownerEmail} does not match any verified User or submitted {@code inviteToken}
+   * does not match any Studio invite (HTTP 404).
    *
    * @param detail human-readable RFC 9457 detail string
    */
@@ -74,7 +76,8 @@ public sealed interface CreateStudioResult
   }
 
   /**
-   * Studio alias already exists or caller reached {@code maxOwnedStudiosPerUser} quota (HTTP 409).
+   * Studio alias already exists, caller reached {@code maxOwnedStudiosPerUser} quota, or submitted
+   * {@code inviteToken} has already been redeemed, revoked, or expired (HTTP 409).
    *
    * @param detail human-readable RFC 9457 detail string
    */

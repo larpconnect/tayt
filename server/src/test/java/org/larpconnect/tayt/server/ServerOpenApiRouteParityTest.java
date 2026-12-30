@@ -32,6 +32,9 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
     properties = {"management.server.port=0"})
 final class ServerOpenApiRouteParityTest {
+  private static final OpenApiContractValidator contractValidator =
+      OpenApiContractValidator.fromDefaultClasspath();
+
   private final RequestMappingHandlerMapping handlerMapping;
   private final SecurityFilterChain securityFilterChain;
   private final RestTestClient publicClient;
@@ -58,10 +61,10 @@ final class ServerOpenApiRouteParityTest {
 
     var combined = Sets.union(mvcRoutes, ceremonyRoutes);
     var openApiRoutes =
-        OpenApiContractValidator.fromDefaultClasspath().declaredRoutes().stream()
+        contractValidator.declaredRoutes().stream()
             .map(route -> route.method() + " " + route.path())
             .collect(ImmutableSet.toImmutableSet());
-    assertThat(combined).containsExactlyInAnyOrderElementsOf(openApiRoutes);
+    assertThat(combined).hasSize(17).containsExactlyInAnyOrderElementsOf(openApiRoutes);
 
     assertSecurityFilterChainMatchesCeremonyRoutes();
     assertLiveCeremonyDispatchAndFailClosedPaths();
@@ -132,5 +135,7 @@ final class ServerOpenApiRouteParityTest {
     publicClient.get().uri("/api/auth/logout").exchange().expectStatus().isEqualTo(401);
     publicClient.post().uri("/api/auth/login/google").exchange().expectStatus().isEqualTo(403);
     publicClient.get().uri("/api/auth/login/unknown").exchange().expectStatus().isEqualTo(401);
+    publicClient.get().uri("/api/v1/studioInvites").exchange().expectStatus().isEqualTo(401);
+    publicClient.post().uri("/api/v1/studioInvites").exchange().expectStatus().isEqualTo(403);
   }
 }

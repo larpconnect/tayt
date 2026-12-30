@@ -1,6 +1,7 @@
 import { Match, onSettled, Switch } from "solid-js";
 import { HealthStatusCard } from "./components/HealthStatusCard.tsx";
 import { OnboardingCard } from "./components/OnboardingCard.tsx";
+import type { PendingStudioInviteBannerProps } from "./components/PendingStudioInviteBanner.tsx";
 import { SignedInWorkspaceCard } from "./components/SignedInWorkspaceCard.tsx";
 import { SignedOutWelcomeCard } from "./components/SignedOutWelcomeCard.tsx";
 import { createSessionController } from "./state/sessionController.ts";
@@ -17,8 +18,15 @@ export function App(props: AppProps = {}) {
   });
 
   onSettled(() => {
+    const onHashChange = (): void => {
+      controller.handleHashChange();
+    };
+    window.addEventListener("hashchange", onHashChange);
     void controller.refreshStatus();
-    return () => controller.dispose();
+    return () => {
+      window.removeEventListener("hashchange", onHashChange);
+      controller.dispose();
+    };
   });
 
   const onboardingSession = () => {
@@ -42,6 +50,51 @@ export function App(props: AppProps = {}) {
       return "Status console";
     }
     return current.user.onboardingCompleted ? "Workspace" : "Onboarding";
+  };
+
+  const pendingInviteBanner = (
+    includeWorkspaceActions: boolean,
+  ): PendingStudioInviteBannerProps | null => {
+    const pending = controller.pendingStudioInvite();
+    if (pending === null) {
+      return null;
+    }
+    return {
+      status: pending.status,
+      expireTime: pending.expireTime,
+      errorDetail: pending.errorDetail,
+      persisted: pending.persisted,
+      onDismiss: controller.handleDismissPendingInvite,
+      ...(includeWorkspaceActions
+        ? {
+            onSwitchAccount: () => void controller.handleSwitchAccountForInvite(),
+            onRetryInspect: controller.handleRetryInspectInvite,
+          }
+        : {}),
+    };
+  };
+
+  const usableInviteToken = (): string | null => {
+    const pending = controller.pendingStudioInvite();
+    return pending !== null && pending.status === "USABLE" ? pending.token : null;
+  };
+
+  const adminInvitesProps = () => {
+    const state = controller.adminStudioInvites();
+    return {
+      invites: state.invites,
+      nextPageToken: state.nextPageToken,
+      invitesLoading: state.loading,
+      loadingMore: state.loadingMore,
+      invitesError: state.error,
+      mintedInvite: state.mintedInvite,
+      revokingIds: state.revokingIds,
+      onRetryInvites: controller.handleRetryStudioInvites,
+      onLoadMoreInvites: () => void controller.handleLoadNextStudioInvitesPage(),
+      onCreateInvite: controller.handleCreateStudioInvite,
+      onRevokeInvite: controller.handleRevokeStudioInvite,
+      onDismissMintedInvite: controller.handleDismissMintedInvite,
+    };
   };
 
   return (
@@ -79,6 +132,7 @@ export function App(props: AppProps = {}) {
                 presetsLoading={session().presetsLoading}
                 loggingOut={session().loggingOut}
                 logoutError={session().logoutError}
+                pendingInvite={pendingInviteBanner(false)}
                 onLogout={() => void controller.handleLogout()}
                 onCompleteOnboarding={controller.handleCompleteOnboarding}
               />
@@ -99,6 +153,9 @@ export function App(props: AppProps = {}) {
                 studiosError={session().studiosError}
                 loggingOut={session().loggingOut}
                 logoutError={session().logoutError}
+                pendingInvite={pendingInviteBanner(true)}
+                usableInviteToken={usableInviteToken()}
+                adminInvites={session().user.instanceAdmin ? adminInvitesProps() : null}
                 onLogout={() => void controller.handleLogout()}
                 onRetryProfile={controller.handleRetryProfile}
                 onEnsurePronounPresets={controller.handleEnsurePronounPresets}
@@ -113,6 +170,7 @@ export function App(props: AppProps = {}) {
               <SignedOutWelcomeCard
                 googleLoginEnabled={session().googleLoginEnabled}
                 notice={session().notice}
+                pendingInvite={pendingInviteBanner(false)}
               />
             )}
           </Match>

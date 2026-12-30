@@ -16,8 +16,10 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.larpconnect.tayt.api.ApiModuleConfiguration;
 import org.larpconnect.tayt.api.TestApiSecurityConfiguration;
+import org.larpconnect.tayt.api.TestOpenApiValidators;
 import org.larpconnect.tayt.api.auth.AuthSessionService;
 import org.larpconnect.tayt.api.auth.TaytAuthenticatedPrincipal;
+import org.larpconnect.tayt.api.studio.StudioInviteService;
 import org.larpconnect.tayt.api.studio.StudioService;
 import org.larpconnect.tayt.test.openapi.OpenApiContractValidator;
 import org.slf4j.MDC;
@@ -47,8 +49,8 @@ final class ProfileSecurityWebMvcTest {
 
   private final MockMvc mockMvc;
   private final RecordingProfileService profileService;
-  private final OpenApiContractValidator contractValidator =
-      OpenApiContractValidator.fromDefaultClasspath();
+  private static final OpenApiContractValidator contractValidator =
+      TestOpenApiValidators.defaultValidator();
 
   @Autowired
   ProfileSecurityWebMvcTest(MockMvc mockMvc, RecordingProfileService profileService) {
@@ -321,6 +323,11 @@ final class ProfileSecurityWebMvcTest {
     @Bean
     StudioService studioService() {
       return TestProfileStubs.emptyStudioService();
+    }
+
+    @Bean
+    StudioInviteService studioInviteService() {
+      return TestProfileStubs.emptyStudioInviteService();
     }
   }
 

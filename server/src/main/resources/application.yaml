@@ -135,9 +135,20 @@ tayt:
     registration:
       mode: ADMIN_ONLY
       max-owned-studios-per-user: 3
+      invite-ttl: 7d
     max-concurrency: 3
-    # Bounded strictly below tayt.auth.admin.max-concurrency so bursty POST /api/v1/studios calls
-    # fail closed with HTTP 503 without starving session lookups, OIDC logins/callbacks, or logout
-    # revocations on adminAuthBulkhead.
+    # Sub-bulkheads executing through adminAuthBulkhead (tayt.auth.admin.max-concurrency=4,
+    # tayt_admin pool=5). Each limit must be >= 1 and strictly below tayt.auth.admin.max-concurrency,
+    # and their combined sum (1 + 1 + 1 = 3 < 4) must remain strictly below
+    # tayt.auth.admin.max-concurrency so bursty Studio creation, Instance Admin invite management,
+    # and user-facing :inspect traffic fail closed with HTTP 503 while always reserving at least one
+    # adminAuthBulkhead permit for session lookups, OIDC logins/callbacks, and logout revocations.
     create:
-      max-concurrency: 2
+      max-concurrency: 1
+    invites:
+      # Instance Admin POST/GET /api/v1/studioInvites and :revoke sub-bulkhead.
+      max-concurrency: 1
+      # Dedicated user-facing POST /api/v1/studioInvites:inspect sub-bulkhead isolated from
+      # Instance Admin invite management.
+      inspect:
+        max-concurrency: 1

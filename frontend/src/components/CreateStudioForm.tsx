@@ -29,6 +29,7 @@ export {
 
 export interface CreateStudioFormProps {
   readonly isInstanceAdmin: boolean;
+  readonly inviteToken?: string | null;
   readonly disabled?: boolean;
   readonly onCancel: () => void;
   readonly onCreated: (
@@ -64,6 +65,8 @@ export function CreateStudioForm(props: CreateStudioFormProps) {
   });
 
   const isDisabled = (): boolean => Boolean(props.disabled) || submitting();
+  const isRedeemingInvite = (): boolean => (props.inviteToken?.trim().length ?? 0) > 0;
+  const showOwnerEmailField = (): boolean => props.isInstanceAdmin && !isRedeemingInvite();
 
   const handleDisplayNameInput = (value: string): void => {
     setDisplayName(value);
@@ -109,7 +112,7 @@ export function CreateStudioForm(props: CreateStudioFormProps) {
     const nextDisplayNameError = validateStudioDisplayName(displayName());
     const nextAliasError = validateStudioAlias(alias());
     const nextDescriptionError = validateStudioDescription(description());
-    const nextOwnerEmailError = props.isInstanceAdmin
+    const nextOwnerEmailError = showOwnerEmailField()
       ? validateStudioOwnerEmail(ownerEmail())
       : null;
 
@@ -139,15 +142,17 @@ export function CreateStudioForm(props: CreateStudioFormProps) {
     setSubmitError(null);
     setSubmitting(true);
 
-    const isAdmin = props.isInstanceAdmin;
+    const showOwnerEmail = showOwnerEmailField();
     const payload = buildCreateStudioRequest(
       displayName(),
       alias(),
       description(),
       ownerEmail(),
-      isAdmin,
+      showOwnerEmail,
+      props.inviteToken,
     );
-    const delegatedEmail = isAdmin && payload.ownerEmail !== undefined ? payload.ownerEmail : null;
+    const delegatedEmail =
+      showOwnerEmail && payload.ownerEmail !== undefined ? payload.ownerEmail : null;
     const outcome = await props.onCreateStudio(payload);
     submitInFlight = false;
     if (disposed) {
@@ -338,7 +343,7 @@ export function CreateStudioForm(props: CreateStudioFormProps) {
         </Show>
       </div>
 
-      <Show when={props.isInstanceAdmin}>
+      <Show when={showOwnerEmailField()}>
         <div>
           <label for="create-studio-owner-email" class="block text-sm font-semibold text-slate-100">
             Owner email <span class="font-normal text-slate-400">(optional)</span>

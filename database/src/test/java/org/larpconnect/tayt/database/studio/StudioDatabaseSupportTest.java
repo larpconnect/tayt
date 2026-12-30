@@ -8,6 +8,7 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
+import org.larpconnect.tayt.common.crypto.TokenDigests;
 import org.larpconnect.tayt.common.id.PublicStudioId;
 import org.larpconnect.tayt.common.id.StudioAlias;
 import org.larpconnect.tayt.common.id.StudioId;
@@ -37,6 +38,7 @@ final class StudioDatabaseSupportTest {
             ALIAS,
             Optional.of("  Line 1\r\nLine 2  "),
             Optional.of("  Owner@Example.ORG "),
+            Optional.empty(),
             true,
             3,
             NOW);
@@ -49,6 +51,7 @@ final class StudioDatabaseSupportTest {
             ALIAS,
             Optional.of("   \r\n  "),
             Optional.empty(),
+            Optional.empty(),
             false,
             1,
             NOW);
@@ -56,10 +59,73 @@ final class StudioDatabaseSupportTest {
     assertThat(command.displayName()).isEqualTo("Emerald Troupe");
     assertThat(command.description()).contains("Line 1\nLine 2");
     assertThat(command.ownerEmail()).contains("owner@example.org");
+    assertThat(command.inviteTokenHashBase64Url()).isEmpty();
+    assertThat(command.toString()).contains("inviteTokenHashBase64Url=Optional.empty");
     assertThat(blankDescCommand.description()).isEmpty();
 
     assertInvalidCommandDisplayNamesAndCounts();
     assertInvalidRecordTimestampsAndPageValues();
+  }
+
+  @Test
+  void createStudioCommand_inviteTokenDigest_validatesMutualExclusionAndRedactsToString() {
+    var validDigest = TokenDigests.sha256Base64Url("raw-studio-invite-secret");
+    var invitedCommand =
+        commandWith("Emerald Troupe", Optional.empty(), Optional.of(validDigest), 3);
+
+    assertThat(invitedCommand.inviteTokenHashBase64Url()).contains(validDigest);
+    assertThat(invitedCommand.toString())
+        .contains("inviteTokenHashBase64Url=Optional[[REDACTED]]")
+        .doesNotContain(validDigest);
+
+    assertThatThrownBy(() ->
+            commandWith(
+                "Emerald Troupe", Optional.of("owner@example.org"), Optional.of(validDigest), 3))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("must not both be present");
+    assertThatThrownBy(() -> commandWith("Emerald Troupe", Optional.empty(), Optional.of("   "), 3))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("inviteTokenHashBase64Url");
+    assertThatThrownBy(() ->
+            commandWith("Emerald Troupe", Optional.empty(), Optional.of(validDigest + "="), 3))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("canonical");
+    assertThatThrownBy(() ->
+            commandWith(
+                "Emerald Troupe",
+                Optional.empty(),
+                Optional.of(TokenDigests.encodeBase64Url(new byte[31])),
+                3))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("32 bytes");
+    assertThatThrownBy(() ->
+            commandWith("Emerald Troupe", Optional.empty(), Optional.of(validDigest + "\n"), 3))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("control characters");
+    assertWhitespacePaddedInviteDigestsRejected(validDigest);
+  }
+
+  private static void assertWhitespacePaddedInviteDigestsRejected(String validDigest) {
+    assertThatThrownBy(() ->
+            commandWith("Emerald Troupe", Optional.empty(), Optional.of(" " + validDigest), 3))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() ->
+            commandWith("Emerald Troupe", Optional.empty(), Optional.of(validDigest + " "), 3))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() ->
+            commandWith(
+                "Emerald Troupe",
+                Optional.empty(),
+                Optional.of("\u2003" + validDigest), // EM SPACE
+                3))
+        .isInstanceOf(IllegalArgumentException.class);
+    assertThatThrownBy(() ->
+            commandWith(
+                "Emerald Troupe",
+                Optional.empty(),
+                Optional.of(validDigest + "\u3000"), // IDEOGRAPHIC SPACE
+                3))
+        .isInstanceOf(IllegalArgumentException.class);
   }
 
   private static void assertInvalidCommandDisplayNamesAndCounts() {
@@ -90,6 +156,14 @@ final class StudioDatabaseSupportTest {
 
   private static CreateStudioCommand commandWith(
       String displayName, Optional<String> ownerEmail, int maxOwnedStudiosPerUser) {
+    return commandWith(displayName, ownerEmail, Optional.empty(), maxOwnedStudiosPerUser);
+  }
+
+  private static CreateStudioCommand commandWith(
+      String displayName,
+      Optional<String> ownerEmail,
+      Optional<String> inviteTokenHashBase64Url,
+      int maxOwnedStudiosPerUser) {
     return new CreateStudioCommand(
         ACTOR_ID,
         STUDIO_ID,
@@ -98,6 +172,7 @@ final class StudioDatabaseSupportTest {
         ALIAS,
         Optional.empty(),
         ownerEmail,
+        inviteTokenHashBase64Url,
         true,
         maxOwnedStudiosPerUser,
         NOW);
@@ -205,5 +280,100 @@ final class StudioDatabaseSupportTest {
     assertThat(StudioDatabaseSupport.isAliasDuplicateConflict(pkeyDuplicate)).isFalse();
     assertThat(StudioDatabaseSupport.isAliasDuplicateConflict(publicIdDuplicate)).isFalse();
     assertThat(StudioDatabaseSupport.isAliasDuplicateConflict(checkViolation)).isFalse();
+  }
+
+  @Test
+  void studioPageCursor_outOfRangeAndBoundaryInstants_rejectsUnsafeAndAcceptsSafeBounds() {
+    var minInstant = Instant.parse("0001-01-01T00:00:00Z");
+    var maxInstant = Instant.parse("9999-12-31T23:59:59.999999Z");
+    assertThat(StudioPageCursor.decode(StudioPageCursor.encode(minInstant, PUBLIC_ID)))
+        .contains(new StudioPageCursor(minInstant, PUBLIC_ID));
+    assertThat(StudioPageCursor.decode(StudioPageCursor.encode(maxInstant, PUBLIC_ID)))
+        .contains(new StudioPageCursor(maxInstant, PUBLIC_ID));
+
+    var outOfRangeTimestamps =
+        ImmutableList.of(
+            "+1000000000-12-31T23:59:59Z",
+            "+300000-01-01T00:00:00Z",
+            "-100000-01-01T00:00:00Z",
+            "0000-12-31T23:59:59Z",
+            "+10000-01-01T00:00:00Z");
+    for (var timestamp : outOfRangeTimestamps) {
+      var token = StudioPageCursor.encode(Instant.parse(timestamp), PUBLIC_ID);
+      assertThat(StudioPageCursor.decode(token)).as("out-of-range %s", timestamp).isEmpty();
+    }
+  }
+
+  @Test
+  void createStudioOutcome_sealedHierarchy_groupsRejectionsExhaustively() {
+    var created =
+        new CreateStudioOutcome.Created(
+            new StudioRecord(
+                STUDIO_ID, PUBLIC_ID, ALIAS, "Emerald", Optional.empty(), true, NOW, NOW),
+            Optional.empty());
+    var outcomes =
+        ImmutableList.<CreateStudioOutcome>of(
+            created,
+            new CreateStudioOutcome.ActorNotFound(),
+            new CreateStudioOutcome.AliasAlreadyExists(),
+            new CreateStudioOutcome.OwnerEmailForbidden(),
+            new CreateStudioOutcome.OnboardingRequired(),
+            new CreateStudioOutcome.RegistrationRestricted(),
+            new CreateStudioOutcome.QuotaExceeded(2, 3),
+            new CreateStudioOutcome.OwnerEmailNotFound(),
+            new CreateStudioOutcome.InviteNotFound(),
+            new CreateStudioOutcome.InviteAlreadyRedeemed(),
+            new CreateStudioOutcome.InviteRevoked(),
+            new CreateStudioOutcome.InviteExpired(),
+            new CreateStudioOutcome.InviteEmailMismatch());
+
+    assertThat(CreateStudioOutcome.class.getPermittedSubclasses()).hasSize(5);
+    assertThat(CreateStudioOutcome.PolicyRejection.class.getPermittedSubclasses()).hasSize(5);
+    assertThat(CreateStudioOutcome.InviteRejection.class.getPermittedSubclasses()).hasSize(5);
+    assertThat(outcomes.stream().map(StudioDatabaseSupportTest::classifyCreateOutcome).toList())
+        .containsExactly(
+            "created",
+            "actor_not_found",
+            "alias_already_exists",
+            "owner_email_forbidden",
+            "onboarding_required",
+            "registration_restricted",
+            "quota_exceeded",
+            "owner_email_not_found",
+            "invite_not_found",
+            "invite_already_redeemed",
+            "invite_revoked",
+            "invite_expired",
+            "invite_email_mismatch");
+  }
+
+  private static String classifyCreateOutcome(CreateStudioOutcome outcome) {
+    return switch (outcome) {
+      case CreateStudioOutcome.Created ignored -> "created";
+      case CreateStudioOutcome.ActorNotFound ignored -> "actor_not_found";
+      case CreateStudioOutcome.AliasAlreadyExists ignored -> "alias_already_exists";
+      case CreateStudioOutcome.PolicyRejection rejection -> classifyPolicyRejection(rejection);
+      case CreateStudioOutcome.InviteRejection rejection -> classifyInviteRejection(rejection);
+    };
+  }
+
+  private static String classifyPolicyRejection(CreateStudioOutcome.PolicyRejection rejection) {
+    return switch (rejection) {
+      case CreateStudioOutcome.OwnerEmailForbidden ignored -> "owner_email_forbidden";
+      case CreateStudioOutcome.OnboardingRequired ignored -> "onboarding_required";
+      case CreateStudioOutcome.RegistrationRestricted ignored -> "registration_restricted";
+      case CreateStudioOutcome.QuotaExceeded ignored -> "quota_exceeded";
+      case CreateStudioOutcome.OwnerEmailNotFound ignored -> "owner_email_not_found";
+    };
+  }
+
+  private static String classifyInviteRejection(CreateStudioOutcome.InviteRejection rejection) {
+    return switch (rejection) {
+      case CreateStudioOutcome.InviteNotFound ignored -> "invite_not_found";
+      case CreateStudioOutcome.InviteAlreadyRedeemed ignored -> "invite_already_redeemed";
+      case CreateStudioOutcome.InviteRevoked ignored -> "invite_revoked";
+      case CreateStudioOutcome.InviteExpired ignored -> "invite_expired";
+      case CreateStudioOutcome.InviteEmailMismatch ignored -> "invite_email_mismatch";
+    };
   }
 }

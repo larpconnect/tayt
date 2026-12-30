@@ -36,12 +36,14 @@ public interface StudioRepository {
 
   /**
    * Atomically creates a Studio inside a single {@code @AdminDatabase} transaction after locking
-   * the acting User row ({@code SELECT id FROM tayt_user.users WHERE id = :actorUserId FOR
-   * UPDATE}), checking Instance Admin and onboarding completion status, enforcing registration mode
-   * and {@code maxOwnedStudiosPerUser} for non-Instance Admins, resolving any Instance Admin {@code
-   * ownerEmail}, inserting {@code tayt_user.studios}, optional {@code
-   * tayt_user.studio_descriptions}, and {@code tayt_user.studio_admins}, and translating duplicate
-   * alias conflicts without leaking SQL details.
+   * the acting User row ({@code SELECT id FROM tayt_user.users WHERE id = :actorUserId FOR NO KEY
+   * UPDATE}) and checking Instance Admin and onboarding completion status. When {@code
+   * inviteTokenHashBase64Url} is present, locks {@code tayt_admin.studio_invites} ({@code FOR NO
+   * KEY UPDATE}), validates unredeemed/unrevoked/unexpired/email-restriction state, bypasses
+   * registration mode and quota limits, and inserts {@code tayt_admin.studio_invite_redemptions}
+   * atomically alongside {@code tayt_user.studios}, optional {@code tayt_user.studio_descriptions},
+   * and {@code tayt_user.studio_admins}. Rolls back the entire transaction on duplicate alias
+   * conflicts without leaking SQL details or consuming any submitted invite.
    *
    * @param command immutable validated Studio creation command
    * @return sealed {@link CreateStudioOutcome} describing success or policy/conflict rejection

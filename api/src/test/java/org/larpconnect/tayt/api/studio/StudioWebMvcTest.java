@@ -19,6 +19,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.larpconnect.tayt.api.ApiModuleConfiguration;
 import org.larpconnect.tayt.api.TestApiSecurityConfiguration;
+import org.larpconnect.tayt.api.TestOpenApiValidators;
 import org.larpconnect.tayt.api.auth.AuthSessionService;
 import org.larpconnect.tayt.api.auth.TaytAuthenticatedPrincipal;
 import org.larpconnect.tayt.api.profile.ProfileService;
@@ -55,8 +56,8 @@ final class StudioWebMvcTest {
 
   private final MockMvc mockMvc;
   private final ConfigurableStudioService studioService;
-  private final OpenApiContractValidator contractValidator =
-      OpenApiContractValidator.fromDefaultClasspath();
+  private static final OpenApiContractValidator contractValidator =
+      TestOpenApiValidators.defaultValidator();
 
   @Autowired
   StudioWebMvcTest(MockMvc mockMvc, ConfigurableStudioService studioService) {
@@ -100,7 +101,8 @@ final class StudioWebMvcTest {
                 "Emerald Troupe",
                 STUDIO_ALIAS,
                 Optional.of("Parlour larps"),
-                Optional.of("director@example.org")));
+                Optional.of("director@example.org"),
+                Optional.empty()));
   }
 
   @Test
@@ -414,6 +416,11 @@ final class StudioWebMvcTest {
     @Bean
     ConfigurableStudioService studioService() {
       return new ConfigurableStudioService();
+    }
+
+    @Bean
+    StudioInviteService studioInviteService() {
+      return TestProfileStubs.emptyStudioInviteService();
     }
   }
 

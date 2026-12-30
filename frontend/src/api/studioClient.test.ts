@@ -306,6 +306,69 @@ describe("createStudio", () => {
       },
     );
   });
+
+  it("submits inviteToken without ownerEmail and rejects combining ownerEmail with inviteToken client-side", async () => {
+    const validToken = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijk012345";
+    const cookieSpy = vi
+      .spyOn(document, "cookie", "get")
+      .mockReturnValue("XSRF-TOKEN=csrf-invite-studio");
+    try {
+      const fetchMock = vi.fn<typeof fetch>(async () => jsonResponse(201, SAMPLE_STUDIO));
+      const created = await createStudio(
+        {
+          displayName: "Emerald Troupe",
+          alias: "emerald-troupe",
+          inviteToken: validToken,
+        },
+        fetchMock,
+      );
+
+      expect(created).toEqual({
+        ok: true,
+        data: SAMPLE_STUDIO,
+        httpStatus: 201,
+        errorDetail: null,
+      });
+      expect(fetchMock).toHaveBeenCalledWith(
+        "/api/v1/studios",
+        expect.objectContaining({
+          method: "POST",
+          headers: {
+            Accept: "application/json, application/problem+json",
+            "Content-Type": "application/json",
+            "X-XSRF-TOKEN": "csrf-invite-studio",
+          },
+          body: JSON.stringify({
+            displayName: "Emerald Troupe",
+            alias: "emerald-troupe",
+            inviteToken: validToken,
+          }),
+        }),
+      );
+
+      const neverCalledFetch = vi.fn<typeof fetch>();
+      expect(
+        await createStudio(
+          {
+            displayName: "Emerald Troupe",
+            alias: "emerald-troupe",
+            ownerEmail: "director@example.org",
+            inviteToken: validToken,
+          },
+          neverCalledFetch,
+        ),
+      ).toEqual({
+        ok: false,
+        data: null,
+        httpStatus: null,
+        errorDetail:
+          "Cannot combine ownerEmail and inviteToken in the same studio creation request.",
+      });
+      expect(neverCalledFetch).not.toHaveBeenCalled();
+    } finally {
+      cookieSpy.mockRestore();
+    }
+  });
 });
 
 describe("getStudio", () => {

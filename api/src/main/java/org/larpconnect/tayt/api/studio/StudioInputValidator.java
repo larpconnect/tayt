@@ -25,6 +25,10 @@ final class StudioInputValidator {
       "description must be at most 2000 characters without disallowed control characters.";
   private static final String INVALID_OWNER_EMAIL_DETAIL =
       "ownerEmail must be a valid email address (at most 254 characters).";
+  private static final String INVALID_INVITE_TOKEN_DETAIL =
+      "inviteToken must be a 43-character unpadded Base64URL Studio invite token.";
+  private static final String COMBINED_OWNER_AND_INVITE_DETAIL =
+      "ownerEmail and inviteToken must not both be specified.";
   private static final String INVALID_PAGE_SIZE_DETAIL = "pageSize must be between 1 and 100.";
   private static final String INVALID_PAGE_TOKEN_DETAIL = "pageToken is malformed or unsupported.";
   private static final String INVALID_STUDIO_TARGET_DETAIL =
@@ -90,31 +94,52 @@ final class StudioInputValidator {
       case ValidationOutcome.Invalid<StudioAlias>(var detail) ->
           new ValidationOutcome.Invalid<>(detail);
       case ValidationOutcome.Valid<StudioAlias>(var alias) ->
-          validateDescriptionAndOwnerEmail(displayName, alias, body);
+          validateDescriptionAndDelegation(displayName, alias, body);
     };
   }
 
-  private static ValidationOutcome<CreateStudioCommand> validateDescriptionAndOwnerEmail(
+  private static ValidationOutcome<CreateStudioCommand> validateDescriptionAndDelegation(
       String displayName, StudioAlias alias, CreateStudioRequest body) {
     return switch (validateDescription(body.description())) {
       case ValidationOutcome.Invalid<Optional<String>>(var detail) ->
           new ValidationOutcome.Invalid<>(detail);
       case ValidationOutcome.Valid<Optional<String>>(var description) ->
-          validateOwnerEmailAndAssemble(displayName, alias, description, body.ownerEmail());
+          validateOwnerEmailAndInviteToken(
+              displayName, alias, description, body.ownerEmail(), body.inviteToken());
     };
   }
 
-  private static ValidationOutcome<CreateStudioCommand> validateOwnerEmailAndAssemble(
+  private static ValidationOutcome<CreateStudioCommand> validateOwnerEmailAndInviteToken(
       String displayName,
       StudioAlias alias,
       Optional<String> description,
-      @Nullable String rawOwnerEmail) {
+      @Nullable String rawOwnerEmail,
+      @Nullable String rawInviteToken) {
     return switch (validateOwnerEmail(rawOwnerEmail)) {
       case ValidationOutcome.Invalid<Optional<String>>(var detail) ->
           new ValidationOutcome.Invalid<>(detail);
       case ValidationOutcome.Valid<Optional<String>>(var ownerEmail) ->
-          new ValidationOutcome.Valid<>(
-              new CreateStudioCommand(displayName, alias, description, ownerEmail));
+          validateInviteTokenAndAssemble(
+              displayName, alias, description, ownerEmail, rawInviteToken);
+    };
+  }
+
+  private static ValidationOutcome<CreateStudioCommand> validateInviteTokenAndAssemble(
+      String displayName,
+      StudioAlias alias,
+      Optional<String> description,
+      Optional<String> ownerEmail,
+      @Nullable String rawInviteToken) {
+    return switch (validateInviteToken(rawInviteToken)) {
+      case ValidationOutcome.Invalid<Optional<String>>(var detail) ->
+          new ValidationOutcome.Invalid<>(detail);
+      case ValidationOutcome.Valid<Optional<String>>(var inviteToken) -> {
+        if (ownerEmail.isPresent() && inviteToken.isPresent()) {
+          yield new ValidationOutcome.Invalid<>(COMBINED_OWNER_AND_INVITE_DETAIL);
+        }
+        yield new ValidationOutcome.Valid<>(
+            new CreateStudioCommand(displayName, alias, description, ownerEmail, inviteToken));
+      }
     };
   }
 
@@ -173,6 +198,17 @@ final class StudioInputValidator {
       return new ValidationOutcome.Invalid<>(INVALID_OWNER_EMAIL_DETAIL);
     }
     return new ValidationOutcome.Valid<>(Optional.of(normalized));
+  }
+
+  private static ValidationOutcome<Optional<String>> validateInviteToken(
+      @Nullable String rawInviteToken) {
+    if (rawInviteToken == null) {
+      return new ValidationOutcome.Valid<>(Optional.empty());
+    }
+    if (!StudioValidationSupport.isCanonicalRawInviteToken(rawInviteToken)) {
+      return new ValidationOutcome.Invalid<>(INVALID_INVITE_TOKEN_DETAIL);
+    }
+    return new ValidationOutcome.Valid<>(Optional.of(rawInviteToken));
   }
 
   private static ValidationOutcome<StudioPageRequest> parsePageRequest(

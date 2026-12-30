@@ -7,12 +7,14 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.larpconnect.tayt.api.ApiModuleConfiguration;
 import org.larpconnect.tayt.api.TestApiSecurityConfiguration;
+import org.larpconnect.tayt.api.TestOpenApiValidators;
 import org.larpconnect.tayt.api.auth.AuthSessionService;
 import org.larpconnect.tayt.api.auth.SessionLookupResult;
 import org.larpconnect.tayt.api.auth.TaytAuthenticatedPrincipal;
 import org.larpconnect.tayt.api.profile.ProfileService;
 import org.larpconnect.tayt.api.profile.PronounPresetService;
 import org.larpconnect.tayt.api.profile.TestProfileStubs;
+import org.larpconnect.tayt.api.studio.StudioInviteService;
 import org.larpconnect.tayt.api.studio.StudioService;
 import org.larpconnect.tayt.test.openapi.OpenApiContractValidator;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -37,8 +39,8 @@ import org.springframework.web.ErrorResponseException;
 final class ApiWebMvcExceptionTest {
   private final RestTestClient restTestClient;
   private final ThrowingAuthSessionService authSessionService;
-  private final OpenApiContractValidator contractValidator =
-      OpenApiContractValidator.fromDefaultClasspath();
+  private static final OpenApiContractValidator contractValidator =
+      TestOpenApiValidators.defaultValidator();
 
   @Autowired
   ApiWebMvcExceptionTest(
@@ -162,6 +164,11 @@ final class ApiWebMvcExceptionTest {
     @Bean
     StudioService studioService() {
       return TestProfileStubs.emptyStudioService();
+    }
+
+    @Bean
+    StudioInviteService studioInviteService() {
+      return TestProfileStubs.emptyStudioInviteService();
     }
   }
 

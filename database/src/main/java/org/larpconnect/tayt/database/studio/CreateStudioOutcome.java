@@ -1,6 +1,8 @@
 package org.larpconnect.tayt.database.studio;
 
 import com.google.errorprone.annotations.Immutable;
+import java.util.Optional;
+import org.larpconnect.tayt.common.id.StudioInviteId;
 
 /**
  * Exhaustive sealed outcome of atomic {@code @AdminDatabase} Studio creation executed by {@link
@@ -10,20 +12,46 @@ import com.google.errorprone.annotations.Immutable;
 public sealed interface CreateStudioOutcome
     permits CreateStudioOutcome.Created,
         CreateStudioOutcome.ActorNotFound,
-        CreateStudioOutcome.OwnerEmailForbidden,
-        CreateStudioOutcome.OnboardingRequired,
-        CreateStudioOutcome.RegistrationRestricted,
-        CreateStudioOutcome.QuotaExceeded,
-        CreateStudioOutcome.OwnerEmailNotFound,
-        CreateStudioOutcome.AliasAlreadyExists {
+        CreateStudioOutcome.AliasAlreadyExists,
+        CreateStudioOutcome.PolicyRejection,
+        CreateStudioOutcome.InviteRejection {
+
   /**
-   * Studio, optional description, and initial Studio Admin grant were committed atomically.
+   * Non-invite policy, authorization, quota, or delegated {@code ownerEmail} rejections returned by
+   * {@link StudioRepository#createStudio(CreateStudioCommand)}.
+   */
+  @Immutable
+  sealed interface PolicyRejection extends CreateStudioOutcome
+      permits CreateStudioOutcome.OwnerEmailForbidden,
+          CreateStudioOutcome.OnboardingRequired,
+          CreateStudioOutcome.RegistrationRestricted,
+          CreateStudioOutcome.QuotaExceeded,
+          CreateStudioOutcome.OwnerEmailNotFound {}
+
+  /**
+   * Invite redemption rejections returned by {@link
+   * StudioRepository#createStudio(CreateStudioCommand)}.
+   */
+  @Immutable
+  sealed interface InviteRejection extends CreateStudioOutcome
+      permits CreateStudioOutcome.InviteNotFound,
+          CreateStudioOutcome.InviteAlreadyRedeemed,
+          CreateStudioOutcome.InviteRevoked,
+          CreateStudioOutcome.InviteExpired,
+          CreateStudioOutcome.InviteEmailMismatch {}
+
+  /**
+   * Studio, optional description, initial Studio Admin grant, and any invite redemption were
+   * committed atomically.
    *
    * @param studio newly created {@link StudioRecord} with {@code viewerIsStudioAdmin} reflecting
    *     whether the acting User was granted initial Studio Admin ownership
+   * @param redeemedInviteId UUIDv7 identifier of the Studio invite redeemed during creation, or
+   *     empty for uninvited creation
    */
   @Immutable
-  record Created(StudioRecord studio) implements CreateStudioOutcome {}
+  record Created(StudioRecord studio, Optional<StudioInviteId> redeemedInviteId)
+      implements CreateStudioOutcome {}
 
   /** The acting User row does not exist in {@code tayt_user.users}. */
   @Immutable
@@ -31,15 +59,18 @@ public sealed interface CreateStudioOutcome
 
   /** A non-Instance Admin supplied {@code ownerEmail}. */
   @Immutable
-  record OwnerEmailForbidden() implements CreateStudioOutcome {}
+  record OwnerEmailForbidden() implements PolicyRejection {}
 
-  /** A non-Instance Admin has not yet completed User onboarding. */
+  /** The acting User has not yet completed User onboarding. */
   @Immutable
-  record OnboardingRequired() implements CreateStudioOutcome {}
+  record OnboardingRequired() implements PolicyRejection {}
 
-  /** Studio registration mode forbids self-serve creation ({@code ADMIN_ONLY}). */
+  /**
+   * Studio registration mode forbids uninvited self-serve creation ({@code ADMIN_ONLY} or {@code
+   * INVITE_ONLY}).
+   */
   @Immutable
-  record RegistrationRestricted() implements CreateStudioOutcome {}
+  record RegistrationRestricted() implements PolicyRejection {}
 
   /**
    * A non-Instance Admin has already reached or exceeded {@code maxOwnedStudiosPerUser}.
@@ -49,7 +80,7 @@ public sealed interface CreateStudioOutcome
    */
   @Immutable
   record QuotaExceeded(int ownedStudioCount, int maxOwnedStudiosPerUser)
-      implements CreateStudioOutcome {
+      implements PolicyRejection {
     /** Validates non-negative owned count and positive quota limit. */
     public QuotaExceeded {
       ownedStudioCount =
@@ -62,9 +93,32 @@ public sealed interface CreateStudioOutcome
 
   /** An Instance Admin supplied an {@code ownerEmail} matching no verified User. */
   @Immutable
-  record OwnerEmailNotFound() implements CreateStudioOutcome {}
+  record OwnerEmailNotFound() implements PolicyRejection {}
 
   /** The requested {@code studios.alias} is already reserved by an existing Studio. */
   @Immutable
   record AliasAlreadyExists() implements CreateStudioOutcome {}
+
+  /** No persisted Studio invite matches the submitted invite token digest. */
+  @Immutable
+  record InviteNotFound() implements InviteRejection {}
+
+  /** The submitted Studio invite has already been redeemed. */
+  @Immutable
+  record InviteAlreadyRedeemed() implements InviteRejection {}
+
+  /** The submitted Studio invite has been administratively revoked. */
+  @Immutable
+  record InviteRevoked() implements InviteRejection {}
+
+  /** The submitted Studio invite has expired ({@code now >= expires_at}). */
+  @Immutable
+  record InviteExpired() implements InviteRejection {}
+
+  /**
+   * The submitted Studio invite is restricted to a verified email address not owned by the acting
+   * User.
+   */
+  @Immutable
+  record InviteEmailMismatch() implements InviteRejection {}
 }

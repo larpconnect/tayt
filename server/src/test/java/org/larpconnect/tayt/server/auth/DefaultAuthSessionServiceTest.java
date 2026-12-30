@@ -67,15 +67,19 @@ final class DefaultAuthSessionServiceTest {
 
   @ParameterizedTest
   @CsvSource({
-    "ADMIN_ONLY, 3, false, false, 0, false",
-    "ADMIN_ONLY, 3, true,  false, 0, false",
-    "ADMIN_ONLY, 3, false, true,  5, true",
-    "ADMIN_ONLY, 3, true,  true,  3, true",
-    "SELF_SERVE, 3, false, false, 0, false",
-    "SELF_SERVE, 3, true,  false, 0, true",
-    "SELF_SERVE, 3, true,  false, 2, true",
-    "SELF_SERVE, 3, true,  false, 3, false",
-    "SELF_SERVE, 2, true,  true,  4, true"
+    "ADMIN_ONLY,  3, false, false, 0, false",
+    "ADMIN_ONLY,  3, true,  false, 0, false",
+    "ADMIN_ONLY,  3, false, true,  5, true",
+    "ADMIN_ONLY,  3, true,  true,  3, true",
+    "INVITE_ONLY, 3, false, false, 0, false",
+    "INVITE_ONLY, 3, true,  false, 0, false",
+    "INVITE_ONLY, 3, false, true,  5, true",
+    "INVITE_ONLY, 3, true,  true,  3, true",
+    "SELF_SERVE,  3, false, false, 0, false",
+    "SELF_SERVE,  3, true,  false, 0, true",
+    "SELF_SERVE,  3, true,  false, 2, true",
+    "SELF_SERVE,  3, true,  false, 3, false",
+    "SELF_SERVE,  2, true,  true,  4, true"
   })
   void inspectSession_authenticatedPrincipal_projectsInstanceAdminAndStudioPolicyMatrix(
       StudioRegistrationMode mode,
@@ -85,7 +89,15 @@ final class DefaultAuthSessionServiceTest {
       int ownedStudioCount,
       boolean expectedCanCreateStudio) {
     var principal = samplePrincipal();
-    var studioSettings = new StudioRegistrationSettings(mode, maxOwnedStudiosPerUser, 3, 2);
+    var studioSettings =
+        new StudioRegistrationSettings(
+            mode,
+            maxOwnedStudiosPerUser,
+            StudioRegistrationSettings.DEFAULT_INVITE_TTL,
+            3,
+            1,
+            1,
+            1);
     when(userAccountRepository.findAccountById(principal.userId()))
         .thenReturn(
             Optional.of(
