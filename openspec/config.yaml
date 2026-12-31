@@ -14,8 +14,10 @@ rules:
   proposal:
     - Use the grill-me skill for all proposals that will affect code
     - Must use glossary skill
+    - Flag structural rewrites or new modules explicitly instead of hiding them in scope.
   design:
     - Use the c4-diagrams skill
+    - Prefer localized changes when they avoid debt; document "go big" options with trade-offs.
   adr:
     - Use the architectural-decision-records skill
   specs:
@@ -23,15 +25,22 @@ rules:
   tasks:
     - Group tasks into independent vertical slices by file or module boundary so that parallel workers can execute them without merge conflicts
     - Explicitly mark any tasks that touch shared dependencies between slices (e.g., the build system) as sequential prerequisites (e.g., with `[SEQ]`)
+    - Group tasks into small, reviewable vertical slices that each end with a focused commit.
 
 operations:
   apply:
     guidance:
       - Run targeted unit tests and lints after each task slice
+            - Stay within approved tasks; if a structural defect forces a broader refactor, 
+              pause and propose a spec/design update before editing out-of-scope files.
       - The system has extremely strict quality gates. You need to fix errors 
         incrementally as you go or else you will be overwhelmed. This means you need to
         run the archunit tests, checkstyle, errorprone, etc as you work
       - The implementation is not complete until `./gradlew check build` passes
+  archive:
+    guidance:
+      - Confirm that "Purpose" fields do not contain "TBD"
+      - Confirm final diff and commits match spec requirements and note any deferred follow-up specs.
 
 # Project context (optional)
 # Add only constraints that should guide OpenSpec artifacts and workflows.
