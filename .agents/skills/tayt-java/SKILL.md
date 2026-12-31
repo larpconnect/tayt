@@ -76,6 +76,7 @@ Commons utilities where available. Use context7 to get the latest documentation.
   virtual threads; prefer ReentrantLocks where necessary. Avoid the use of
   `Thread` directly and use listening thread pools from guava if non-virtual
   threads are needed.
+    - Prefer the injection of executors. Do not create threads inline. 
 - Exceptional Circumstances:
   - Unchecked exceptions are appropriate for critical application-level
     failures.
@@ -130,6 +131,7 @@ Commons utilities where available. Use context7 to get the latest documentation.
     import.
 - Do not suppress warnings. If you _must_ suppress a warning, leave documentation
     as to why it needs to be suppressed.
+- While `@Nullable` is allowed, avoid `@Nullable` when you can use `Optional`. Use or create adapters in tools like Jackson and Hibernate so that this conversion happens automatically.
 - The following should always use static imports unless there is a naming conflict:
   - `java.util.Objects.*`
   - `java.util.Arrays.*`
@@ -138,6 +140,7 @@ Commons utilities where available. Use context7 to get the latest documentation.
   - `java.util.stream.Stream.*`
   - AssertJ assertions
   - Mockito matchers
+  - Guava preconditions
   - Other extremely well known and established methods where there is little ambiguity
 
 ### Logging with SLF4J
@@ -176,12 +179,12 @@ functionality should be employed freely.
   - `com.google.common.io`
   - `com.google.common.graph`
 - The Mutiny reactive library.
-- Caffeine for caching, if caches are needed. Use this in preference to Guava
+- Caffeine for caching, if in-memory caches are needed. Use this in preference to Guava
   caches.
 - Apache Commons libraries where the functionality does not exist in Mug, Guava,
   or the JDK. In particular `io` and `lang3`. Always prefer the implementation
   in Mug or Guava when one exists in either.
-  - Also worth noting are `csv`, `RDF`, and `text` which may be used if the need
+  - Also worth noting are `csv`, `rdf`, and `text` which may be used if the need
     comes up. These should always be used in preference to rolling our own
     implementation of any of the above functionality
 - `dev.cel:cel` and `com.google.mu.cel` if needed for expressions or user-entered "code" that cannot be

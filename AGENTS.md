@@ -107,6 +107,13 @@ In addition to those enforced by linting tools and in addition to those found in
 
 Because of the strict quality control gates, continuous refinement and improvement are absolutely required. Work on fixing these issues incrementally as you go or else you will be overwhelmed. This means you need to run the archunit tests, checkstyle, errorprone, etc as you work and not just leave them to the end. 
 
+Remember:
+
+- Prioritize engineering quality over diff size, but honor OpenSpec scope and approval guardrails.
+- Never force a band-aid patch when a broader fix is clearly better—surface structural blockers
+  for approval before modifying out-of-scope code. Subagents may execute delegated tasks within
+  scope and must report out-of-scope refactors to the orchestrator.
+
 ## Build guidance
 
 - Avoid using gradle with the `--no-daemon` flag unless you have a specific identified problem. The daemon should be running by default in almost all circumstances.
