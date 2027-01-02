@@ -10,10 +10,13 @@ import com.google.common.collect.ImmutableMap;
 import com.google.errorprone.annotations.Immutable;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import org.jspecify.annotations.Nullable;
 
 final class StudioApiHttpSupport {
@@ -24,6 +27,8 @@ final class StudioApiHttpSupport {
   static final String INVALID_RESERVED_ALIAS = "studios";
   static final String INVALID_HYPHENATED_UUID_ALIAS = "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d";
   static final String INVALID_COMPACT_UUID_ALIAS = "abcdef0123456789abcdef0123456789";
+
+  private static final Duration CONCURRENT_RESULT_TIMEOUT = Duration.ofSeconds(30);
 
   private StudioApiHttpSupport() {}
 
@@ -227,7 +232,7 @@ final class StudioApiHttpSupport {
 
   private static HttpProbeResponse awaitFuture(Future<HttpProbeResponse> future, String alias) {
     try {
-      return future.get();
+      return future.get(CONCURRENT_RESULT_TIMEOUT.toSeconds(), TimeUnit.SECONDS);
     } catch (InterruptedException ex) {
       Thread.currentThread().interrupt();
       throw new IllegalStateException("Interrupted awaiting concurrent create " + alias, ex);
@@ -235,6 +240,8 @@ final class StudioApiHttpSupport {
       throw new IllegalStateException(
           "Concurrent studio creation failed for " + alias,
           ex.getCause() != null ? ex.getCause() : ex);
+    } catch (TimeoutException ex) {
+      throw new IllegalStateException("Timed out awaiting concurrent create " + alias, ex);
     }
   }
 

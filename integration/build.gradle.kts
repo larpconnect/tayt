@@ -1,4 +1,5 @@
 import java.io.File
+import java.time.Duration
 import org.gradle.api.file.FileCollection
 import org.gradle.api.tasks.IgnoreEmptyDirectories
 import org.gradle.api.tasks.InputFiles
@@ -6,6 +7,8 @@ import org.gradle.api.tasks.PathSensitive
 import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.compile.JavaCompile
 import org.gradle.api.tasks.testing.Test
+import org.gradle.api.tasks.testing.logging.TestExceptionFormat
+import org.gradle.api.tasks.testing.logging.TestLogEvent
 import org.gradle.process.CommandLineArgumentProvider
 
 plugins {
@@ -74,6 +77,20 @@ val frontendInputs =
   }
 
 tasks.named<Test>("test") {
+  timeout.set(Duration.ofMinutes(20))
+  mustRunAfter(project(":server").tasks.named("test"))
+  testLogging {
+    events(
+      TestLogEvent.STARTED,
+      TestLogEvent.PASSED,
+      TestLogEvent.SKIPPED,
+      TestLogEvent.FAILED,
+    )
+    exceptionFormat = TestExceptionFormat.SHORT
+    showCauses = true
+    showExceptions = true
+    showStackTraces = true
+  }
   jvmArgumentProviders.add(SiblingTestClassesArgumentProvider(siblingTestClasses))
   inputs
     .files(

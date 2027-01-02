@@ -234,6 +234,7 @@ final class ComposeStudioConstraintProbes {
               .execInContainer(
                   "env",
                   "PGPASSWORD=" + fixture.databaseCredentials().adminPassword(),
+                  "PGOPTIONS=" + ComposeDatabaseSupport.PSQL_TIMEOUT_OPTIONS,
                   "/bin/sh",
                   "-c",
                   "printf '%s' \"$1\" | psql -v ON_ERROR_STOP=1 -q -h 127.0.0.1 -U "

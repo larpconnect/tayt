@@ -15,12 +15,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Optional;
 import java.util.concurrent.locks.ReentrantLock;
-import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
-import org.larpconnect.tayt.test.openapi.OpenApiContractValidator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.testcontainers.containers.ComposeContainer;
@@ -42,12 +39,19 @@ final class ServingStackFixture implements AutoCloseable {
   private static final Duration STARTUP_TIMEOUT = Duration.ofMinutes(2);
   private static final Duration CONTAINER_STATE_TIMEOUT = Duration.ofSeconds(15);
   private static final Duration RECOVERY_TIMEOUT = Duration.ofSeconds(30);
-  private static final Duration POLL_INTERVAL = Duration.ofMillis(200);
   private static final Pattern HTTP_STATUS_LINE_PATTERN =
       Pattern.compile("HTTP/1\\.[01]\\s+(\\d{3})");
   private static final Pattern INTERNAL_PATH_PATTERN = Pattern.compile("^/[A-Za-z0-9._/-]*$");
 
   private static final ReentrantLock lifecycleLock = new ReentrantLock();
+  private static final FixtureFailFastGuard startupGuard =
+      FixtureFailFastGuard.create(
+          "Shared Compose serving stack previously failed to start; failing fast instead of"
+              + " retrying Docker Compose startup");
+  private static final FixtureFailFastGuard baselineGuard =
+      FixtureFailFastGuard.create(
+          "Shared Compose serving stack previously failed baseline health recovery; failing fast"
+              + " instead of polling an unhealthy stack");
 
   @GuardedBy("lifecycleLock")
   private static @Nullable ServingStackFixture activeFixture;
@@ -81,10 +85,14 @@ final class ServingStackFixture implements AutoCloseable {
   }
 
   static ServingStackFixture acquire() {
+    startupGuard.throwIfFailed();
+    baselineGuard.throwIfFailed();
     lifecycleLock.lock();
     try {
+      startupGuard.throwIfFailed();
+      baselineGuard.throwIfFailed();
       if (activeFixture == null) {
-        activeFixture = startNewFixture();
+        activeFixture = startNewFixtureOrRecordFailure();
         registerShutdownHookIfNeeded();
       }
       return activeFixture;
@@ -96,7 +104,7 @@ final class ServingStackFixture implements AutoCloseable {
   static boolean isStarted() {
     lifecycleLock.lock();
     try {
-      return activeFixture != null;
+      return activeFixture != null && !baselineGuard.isFailed();
     } finally {
       lifecycleLock.unlock();
     }
@@ -108,6 +116,8 @@ final class ServingStackFixture implements AutoCloseable {
     try {
       toClose = activeFixture;
       activeFixture = null;
+      startupGuard.reset();
+      baselineGuard.reset();
     } finally {
       lifecycleLock.unlock();
     }
@@ -291,15 +301,21 @@ final class ServingStackFixture implements AutoCloseable {
   }
 
   HttpProbeResponse awaitHealthzStatus(int expectedStatus, Duration timeout) {
-    return pollForStatus(
+    return ServingStackHealthPolling.pollForStatus(
         "GET /healthz", () -> sendRequest("GET", "/healthz"), expectedStatus, timeout);
   }
 
   void restoreHealthyBaseline() {
-    startDatabaseContainer();
-    startServerContainer();
-    removeDrainFile();
-    verifyHealthyStatus(awaitHealthzStatus(200, RECOVERY_TIMEOUT));
+    baselineGuard.throwIfFailed();
+    try {
+      startDatabaseContainer();
+      startServerContainer();
+      removeDrainFile();
+      ServingStackHealthPolling.verifyHealthyStatus(awaitHealthzStatus(200, RECOVERY_TIMEOUT));
+    } catch (RuntimeException | Error failure) {
+      baselineGuard.recordFailure(failure);
+      throw failure;
+    }
   }
 
   @Override
@@ -311,47 +327,6 @@ final class ServingStackFixture implements AutoCloseable {
       logger.info("Stopping shared Compose serving stack");
       composeContainer.stop();
     }
-  }
-
-  private static HttpProbeResponse pollForStatus(
-      String targetDescription,
-      Supplier<HttpProbeResponse> probe,
-      int expectedStatus,
-      Duration timeout) {
-    var deadline = Instant.now().plus(timeout);
-    @Nullable HttpProbeResponse lastResponse = null;
-    @Nullable RuntimeException lastError = null;
-    while (Instant.now().isBefore(deadline)) {
-      try {
-        var response = probe.get();
-        if (response.statusCode() == expectedStatus) {
-          return response;
-        }
-        lastResponse = response;
-        lastError = null;
-      } catch (IllegalStateException ex) {
-        lastError = ex;
-      }
-      sleepPollingInterval();
-    }
-    var diagnostics =
-        lastResponse != null
-            ? "last status=" + lastResponse.statusCode() + ", body=" + lastResponse.body()
-            : "last error=" + (lastError != null ? lastError.getMessage() : "none");
-    var prefix = "Timed out waiting for " + targetDescription + " status " + expectedStatus;
-    var message = prefix + " (" + diagnostics + ")";
-    if (lastResponse == null && lastError != null) {
-      throw new AssertionError(message, lastError);
-    }
-    throw new AssertionError(message);
-  }
-
-  private static void verifyHealthyStatus(HttpProbeResponse response) {
-    var status = OpenApiContractValidator.extractJsonStringField(response.body(), "status");
-    checkState(
-        Optional.of("UP").equals(status),
-        "Serving stack failed to return UP after baseline restoration: %s",
-        response.body());
   }
 
   private Container.ExecResult execInServer(String... command) {
@@ -379,7 +354,7 @@ final class ServingStackFixture implements AutoCloseable {
       if (isContainerRunning(serviceName) == expectedRunning) {
         return;
       }
-      sleepPollingInterval();
+      ServingStackHealthPolling.sleepPollingInterval();
     }
     throw new AssertionError(
         "Timed out waiting for " + serviceName + " container running state=" + expectedRunning);
@@ -410,15 +385,6 @@ final class ServingStackFixture implements AutoCloseable {
         result.getStderr());
   }
 
-  private static void sleepPollingInterval() {
-    try {
-      Thread.sleep(POLL_INTERVAL);
-    } catch (InterruptedException ex) {
-      Thread.currentThread().interrupt();
-      throw new IllegalStateException("Interrupted while polling serving stack state", ex);
-    }
-  }
-
   ContainerState haproxyContainer() {
     return requireServiceContainer(HAPROXY_SERVICE);
   }
@@ -429,6 +395,15 @@ final class ServingStackFixture implements AutoCloseable {
 
   ContainerState serverContainer() {
     return requireServiceContainer(SERVER_SERVICE);
+  }
+
+  private static ServingStackFixture startNewFixtureOrRecordFailure() {
+    try {
+      return startNewFixture();
+    } catch (RuntimeException | Error failure) {
+      startupGuard.recordFailure(failure);
+      throw failure;
+    }
   }
 
   private static ServingStackFixture startNewFixture() {
@@ -453,16 +428,16 @@ final class ServingStackFixture implements AutoCloseable {
       var stubClient =
           ComposeOidcStubSupport.OidcStubClient.forEndpoint(
               oidcHost, oidcPort, oidcCredentials.clientId());
-      pollForStatus("GET /", () -> stackClient.send("GET", "/"), 200, RECOVERY_TIMEOUT);
+      ServingStackHealthPolling.pollForStatus(
+          "GET /", () -> stackClient.send("GET", "/"), 200, RECOVERY_TIMEOUT);
       return create(container, stackClient, stubClient, databaseCredentials);
-    } catch (RuntimeException failure) {
+    } catch (RuntimeException | Error failure) {
       stopAfterStartupFailure(container, failure);
       throw failure;
     }
   }
 
-  private static void stopAfterStartupFailure(
-      ComposeContainer container, RuntimeException failure) {
+  private static void stopAfterStartupFailure(ComposeContainer container, Throwable failure) {
     try {
       container.stop();
     } catch (RuntimeException stopFailure) {

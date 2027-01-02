@@ -119,6 +119,7 @@ plugins.withType<JavaPlugin> {
   tasks.withType<Test>().configureEach {
     useJUnitPlatform()
     jvmArgs("--enable-preview")
+    timeout.convention(java.time.Duration.ofMinutes(10))
     finalizedBy(jacocoTestReport)
   }
 

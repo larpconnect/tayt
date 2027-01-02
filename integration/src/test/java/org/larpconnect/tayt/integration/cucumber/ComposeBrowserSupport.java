@@ -38,6 +38,10 @@ final class ComposeBrowserSupport implements AutoCloseable {
   private static final By MAIN_LOCATOR = By.tagName("main");
 
   private static final ReentrantLock lifecycleLock = new ReentrantLock();
+  private static final FixtureFailFastGuard browserStartupGuard =
+      FixtureFailFastGuard.create(
+          "Testcontainers Chromium browser previously failed to start; failing fast instead of"
+              + " retrying browser container startup");
 
   @GuardedBy("lifecycleLock")
   private static @Nullable ComposeBrowserSupport activeBrowser;
@@ -59,17 +63,19 @@ final class ComposeBrowserSupport implements AutoCloseable {
   }
 
   static ComposeBrowserSupport acquire(ServingStackFixture fixture) {
+    browserStartupGuard.throwIfFailed();
     var targetNetwork = resolveComposeNetworkName(fixture.haproxyContainer());
     @Nullable ComposeBrowserSupport staleBrowser = null;
     ComposeBrowserSupport currentBrowser;
     lifecycleLock.lock();
     try {
+      browserStartupGuard.throwIfFailed();
       if (activeBrowser != null && !activeBrowser.networkName.equals(targetNetwork)) {
         staleBrowser = activeBrowser;
         activeBrowser = null;
       }
       if (activeBrowser == null) {
-        activeBrowser = startBrowserContainer(targetNetwork);
+        activeBrowser = startBrowserContainerOrRecordFailure(targetNetwork);
         registerShutdownHookIfNeeded();
       }
       currentBrowser = activeBrowser;
@@ -88,6 +94,7 @@ final class ComposeBrowserSupport implements AutoCloseable {
     try {
       toClose = activeBrowser;
       activeBrowser = null;
+      browserStartupGuard.reset();
     } finally {
       lifecycleLock.unlock();
     }
@@ -165,6 +172,15 @@ final class ComposeBrowserSupport implements AutoCloseable {
       throw new IllegalStateException("Testcontainers Chromium returned a null Selenium address");
     }
     return address;
+  }
+
+  private static ComposeBrowserSupport startBrowserContainerOrRecordFailure(String networkName) {
+    try {
+      return startBrowserContainer(networkName);
+    } catch (RuntimeException | Error failure) {
+      browserStartupGuard.recordFailure(failure);
+      throw failure;
+    }
   }
 
   private static ComposeBrowserSupport startBrowserContainer(String networkName) {
