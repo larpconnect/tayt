@@ -10,6 +10,7 @@ import org.larpconnect.tayt.database.pool.DatabasePoolFactory;
 import org.larpconnect.tayt.database.studio.InstanceAdminRepository;
 import org.larpconnect.tayt.database.studio.StudioInviteRepository;
 import org.larpconnect.tayt.database.studio.StudioRepository;
+import org.larpconnect.tayt.database.studio.StudioRequestRepository;
 import org.larpconnect.tayt.database.tx.AdminTransactionRunner;
 import org.larpconnect.tayt.database.tx.DatabaseTransactionFactory;
 import org.larpconnect.tayt.database.tx.UserRlsTransactionRunner;
@@ -313,6 +314,27 @@ public final class DatabaseModuleConfiguration {
       @AdminDatabase JdbcClient adminJdbcClient,
       @AdminDatabase AdminTransactionRunner adminTransactionRunner) {
     return StudioInviteRepository.create(adminJdbcClient, adminTransactionRunner);
+  }
+
+  /**
+   * Registers the {@link StudioRequestRepository} executing RLS-scoped {@code tayt_user}
+   * own-request reads and {@code tayt_admin} Studio request submission, moderation queue listing,
+   * cancellation, approval, and rejection.
+   *
+   * @param adminJdbcClient administration {@link JdbcClient}
+   * @param adminTransactionRunner administration transaction runner
+   * @param userJdbcClient primary userland {@link JdbcClient}
+   * @param userRlsTransactionRunner userland RLS transaction runner
+   * @return configured {@link StudioRequestRepository}
+   */
+  @Bean
+  public StudioRequestRepository studioRequestRepository(
+      @AdminDatabase JdbcClient adminJdbcClient,
+      @AdminDatabase AdminTransactionRunner adminTransactionRunner,
+      JdbcClient userJdbcClient,
+      UserRlsTransactionRunner userRlsTransactionRunner) {
+    return StudioRequestRepository.create(
+        adminJdbcClient, adminTransactionRunner, userJdbcClient, userRlsTransactionRunner);
   }
 
   /**

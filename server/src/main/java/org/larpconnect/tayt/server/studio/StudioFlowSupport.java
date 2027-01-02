@@ -22,6 +22,7 @@ import org.larpconnect.tayt.common.id.StudioInviteId;
 import org.larpconnect.tayt.common.id.UserId;
 import org.larpconnect.tayt.database.studio.CreateStudioCommand;
 import org.larpconnect.tayt.database.studio.CreateStudioOutcome;
+import org.larpconnect.tayt.database.studio.StudioCreationMode;
 import org.larpconnect.tayt.database.studio.StudioPageResult;
 import org.larpconnect.tayt.database.studio.StudioRecord;
 import org.larpconnect.tayt.server.config.StudioRegistrationSettings;
@@ -40,6 +41,8 @@ final class StudioFlowSupport {
       "Studio creation is restricted to Instance Admins";
   private static final String REGISTRATION_INVITE_REQUIRED_DETAIL =
       "Studio creation currently requires an invitation.";
+  private static final String APPROVAL_REQUIRED_DETAIL =
+      "Direct Studio creation is disabled; submit a Studio approval request instead.";
   private static final String OWNER_EMAIL_NOT_FOUND_DETAIL =
       "No verified User account matches the requested ownerEmail";
   private static final String ALIAS_ALREADY_EXISTS_DETAIL =
@@ -59,6 +62,16 @@ final class StudioFlowSupport {
   /** Mapped {@link CreateStudioResult} paired with a structured, PII-free audit log message. */
   @Immutable
   record MappedCreateOutcome(CreateStudioResult result, boolean succeeded, String logMessage) {}
+
+  /** Converts an API {@link StudioRegistrationMode} to a database {@link StudioCreationMode}. */
+  static StudioCreationMode toDatabaseCreationMode(StudioRegistrationMode mode) {
+    return switch (mode) {
+      case ADMIN_ONLY -> StudioCreationMode.ADMIN_ONLY;
+      case INVITE_ONLY -> StudioCreationMode.INVITE_ONLY;
+      case ADMIN_APPROVAL -> StudioCreationMode.ADMIN_APPROVAL;
+      case SELF_SERVE -> StudioCreationMode.SELF_SERVE;
+    };
+  }
 
   /** Builds a validated {@code :database} {@link CreateStudioCommand} with policy settings. */
   static CreateStudioCommand toDatabaseCreateCommand(
@@ -81,7 +94,7 @@ final class StudioFlowSupport {
         description,
         ownerEmail,
         inviteToken.map(TokenDigests::sha256Base64Url),
-        settings.allowSelfServe(),
+        toDatabaseCreationMode(settings.mode()),
         settings.maxOwnedStudiosPerUser(),
         now);
   }
@@ -133,6 +146,11 @@ final class StudioFlowSupport {
               new CreateStudioResult.Forbidden(registrationRestrictedDetail(mode)),
               false,
               "event=studio.create.forbidden reason=registration_restricted");
+      case CreateStudioOutcome.ApprovalRequired ignored ->
+          new MappedCreateOutcome(
+              new CreateStudioResult.Forbidden(APPROVAL_REQUIRED_DETAIL),
+              false,
+              "event=studio.create.forbidden reason=approval_required");
       case CreateStudioOutcome.QuotaExceeded(var owned, var max) ->
           new MappedCreateOutcome(
               new CreateStudioResult.Conflict(

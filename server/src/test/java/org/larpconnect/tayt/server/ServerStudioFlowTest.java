@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.google.common.collect.ImmutableList;
@@ -30,6 +31,7 @@ import org.larpconnect.tayt.database.studio.StudioRecord;
 import org.larpconnect.tayt.database.studio.StudioRepository;
 import org.larpconnect.tayt.database.user.UserAccountRepository;
 import org.larpconnect.tayt.database.user.UserAccountSnapshot;
+import org.larpconnect.tayt.server.studio.StudioRequestBulkhead;
 import org.larpconnect.tayt.test.openapi.OpenApiContractValidator;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -58,6 +60,7 @@ final class ServerStudioFlowTest {
   @MockitoBean private AdminAuthRepository adminAuthRepository;
   @MockitoBean private UserAccountRepository userAccountRepository;
   @MockitoBean private StudioRepository studioRepository;
+  @MockitoBean private StudioRequestBulkhead studioRequestBulkhead;
   @MockitoBean private InstanceAdminRepository instanceAdminRepository;
 
   private final UuidGenerator uuidGenerator = UuidGenerator.system();
@@ -71,7 +74,12 @@ final class ServerStudioFlowTest {
 
   @BeforeEach
   void resetMocks() {
-    reset(adminAuthRepository, userAccountRepository, studioRepository, instanceAdminRepository);
+    reset(
+        adminAuthRepository,
+        userAccountRepository,
+        studioRepository,
+        studioRequestBulkhead,
+        instanceAdminRepository);
   }
 
   @Test
@@ -156,15 +164,15 @@ final class ServerStudioFlowTest {
         .thenReturn(
             Optional.of(
                 new UserAccountSnapshot(
-                    userId, publicId, "Rowan Vale", "rowan@example.org", true, false, 1)))
+                    userId, publicId, "Rowan Vale", "rowan@example.org", true, false, 1, 0)))
         .thenReturn(
             Optional.of(
                 new UserAccountSnapshot(
-                    userId, publicId, "Rowan Vale", "rowan@example.org", true, false, 2)))
+                    userId, publicId, "Rowan Vale", "rowan@example.org", true, false, 2, 0)))
         .thenReturn(
             Optional.of(
                 new UserAccountSnapshot(
-                    userId, publicId, "Ops Admin", "ops@example.org", false, true, 5)));
+                    userId, publicId, "Ops Admin", "ops@example.org", false, true, 5, 0)));
 
     var withinQuota =
         assertOpenApi("GET", "/api/auth/session", 200, getAuthenticated("/api/auth/session"));
@@ -173,7 +181,10 @@ final class ServerStudioFlowTest {
         .contains("\"mode\":\"SELF_SERVE\"")
         .contains("\"maxOwnedStudiosPerUser\":2")
         .contains("\"ownedStudioCount\":1")
-        .contains("\"canCreateStudio\":true");
+        .contains("\"canCreateStudio\":true")
+        .contains("\"maxOpenRequestsPerUser\":1")
+        .contains("\"openRequestCount\":0")
+        .contains("\"canRequestStudio\":false");
 
     var atQuota =
         assertOpenApi("GET", "/api/auth/session", 200, getAuthenticated("/api/auth/session"));
@@ -184,7 +195,8 @@ final class ServerStudioFlowTest {
     assertThat(adminSession)
         .contains("\"instanceAdmin\":true")
         .contains("\"ownedStudioCount\":5")
-        .contains("\"canCreateStudio\":true");
+        .contains("\"canCreateStudio\":true")
+        .contains("\"canRequestStudio\":false");
   }
 
   @Test
@@ -281,6 +293,24 @@ final class ServerStudioFlowTest {
         getAuthenticated("/api/v1/studios/missing-troupe"));
     var internalV7Path = "/api/v1/studios/" + studio.id().value();
     assertOpenApi("GET", internalV7Path, 400, getAuthenticated(internalV7Path));
+  }
+
+  @Test
+  void createStudioRequest_selfServeMode_shortCircuitsBeforeBulkheadWithOpenApi403() {
+    var userId = uuidGenerator.nextUserId();
+    stubActiveSession(userId, uuidGenerator.nextPublicUserId());
+
+    var body =
+        assertOpenApi(
+            "POST",
+            "/api/v1/studioRequests",
+            403,
+            postSameOrigin(
+                "/api/v1/studioRequests",
+                "{\"displayName\":\"Emerald Troupe\",\"alias\":\"emerald-troupe\"}"));
+    assertThat(body)
+        .contains("Studio approval requests are not enabled in the current registration mode.");
+    verifyNoInteractions(studioRequestBulkhead);
   }
 
   private StudioRecord sampleStudio(boolean viewerIsAdmin, Optional<String> description) {

@@ -37,9 +37,11 @@ import org.larpconnect.tayt.common.id.StudioAlias;
 import org.larpconnect.tayt.common.id.UuidGenerator;
 import org.larpconnect.tayt.database.auth.AdminAuthRepository;
 import org.larpconnect.tayt.database.studio.CreateStudioOutcome;
+import org.larpconnect.tayt.database.studio.StudioCreationMode;
 import org.larpconnect.tayt.database.studio.StudioPageResult;
 import org.larpconnect.tayt.database.studio.StudioRecord;
 import org.larpconnect.tayt.database.studio.StudioRepository;
+import org.larpconnect.tayt.database.studio.StudioRequestRepository;
 import org.larpconnect.tayt.server.auth.AdminAuthBulkhead;
 import org.larpconnect.tayt.server.config.StudioRegistrationSettings;
 import org.mockito.Mock;
@@ -54,6 +56,7 @@ final class StudioServiceTest {
   private final UuidGenerator uuidGenerator = UuidGenerator.system();
   @Mock private AdminAuthRepository adminAuthRepository;
   @Mock private StudioRepository studioRepository;
+  @Mock private StudioRequestRepository studioRequestRepository;
   private ListAppender<ILoggingEvent> logAppender = new ListAppender<>();
 
   @BeforeEach
@@ -101,7 +104,7 @@ final class StudioServiceTest {
             argThat(cmd ->
                 cmd.actorUserId().equals(principal.userId())
                     && cmd.inviteTokenHashBase64Url().isEmpty()
-                    && cmd.allowSelfServe()
+                    && cmd.registrationMode() == StudioCreationMode.SELF_SERVE
                     && cmd.maxOwnedStudiosPerUser() == 4
                     && cmd.now().equals(NOW)));
     assertThat(logAppender.list)
@@ -159,15 +162,7 @@ final class StudioServiceTest {
     var inviteId = uuidGenerator.nextStudioInviteId();
     var rawToken = OpaqueTokenGenerator.system().nextToken();
     var expectedHash = TokenDigests.sha256Base64Url(rawToken);
-    var settings =
-        new StudioRegistrationSettings(
-            StudioRegistrationMode.INVITE_ONLY,
-            3,
-            StudioRegistrationSettings.DEFAULT_INVITE_TTL,
-            3,
-            1,
-            1,
-            1);
+    var settings = studioSettings(StudioRegistrationMode.INVITE_ONLY, 3);
     var service = createService(settings);
     var command =
         new CreateStudioCommand(
@@ -185,7 +180,7 @@ final class StudioServiceTest {
         .createStudio(
             argThat(cmd ->
                 cmd.inviteTokenHashBase64Url().equals(Optional.of(expectedHash))
-                    && !cmd.allowSelfServe()));
+                    && cmd.registrationMode() == StudioCreationMode.INVITE_ONLY));
     assertThat(logAppender.list)
         .anySatisfy(event -> {
           assertThat(event.getLevel()).isEqualTo(Level.INFO);
@@ -252,6 +247,30 @@ final class StudioServiceTest {
   }
 
   @Test
+  void createStudio_approvalRequiredOutcome_mapsTo403AndLogsReason() {
+    var principal = samplePrincipal();
+    var approvalService = createService(studioSettings(StudioRegistrationMode.ADMIN_APPROVAL, 3));
+    var command =
+        new CreateStudioCommand(
+            "Emerald Troupe",
+            StudioAlias.parse("emerald-troupe"),
+            Optional.empty(),
+            Optional.empty(),
+            Optional.empty());
+    when(studioRepository.createStudio(any()))
+        .thenReturn(new CreateStudioOutcome.ApprovalRequired());
+
+    assertThat(approvalService.createStudio(principal, command))
+        .isEqualTo(
+            new CreateStudioResult.Forbidden(
+                "Direct Studio creation is disabled; submit a Studio approval request instead."));
+    assertThat(logAppender.list)
+        .anySatisfy(event ->
+            assertThat(event.getFormattedMessage())
+                .isEqualTo("event=studio.create.forbidden reason=approval_required"));
+  }
+
+  @Test
   void createStudio_inviteRejectionOutcomes_mapExhaustivelyAndNeverLeakSecrets() {
     var principal = samplePrincipal();
     final var rawToken = OpaqueTokenGenerator.system().nextToken();
@@ -306,7 +325,15 @@ final class StudioServiceTest {
   private static StudioRegistrationSettings studioSettings(
       StudioRegistrationMode mode, int maxOwnedStudiosPerUser) {
     return new StudioRegistrationSettings(
-        mode, maxOwnedStudiosPerUser, StudioRegistrationSettings.DEFAULT_INVITE_TTL, 3, 1, 1, 1);
+        mode,
+        maxOwnedStudiosPerUser,
+        1,
+        StudioRegistrationSettings.DEFAULT_INVITE_TTL,
+        3,
+        1,
+        1,
+        1,
+        1);
   }
 
   private static void assertEventContainsNoSecrets(ILoggingEvent event, String... secrets) {
@@ -382,7 +409,7 @@ final class StudioServiceTest {
     var createBulkhead =
         StudioCreateBulkhead.create(
             AdminAuthBulkhead.create(adminAuthRepository), studioRepository);
-    var readBulkhead = StudioReadBulkhead.create(studioRepository);
+    var readBulkhead = StudioReadBulkhead.create(studioRepository, studioRequestRepository);
     return DefaultStudioService.create(
         createBulkhead, readBulkhead, settings, uuidGenerator, FIXED_CLOCK);
   }

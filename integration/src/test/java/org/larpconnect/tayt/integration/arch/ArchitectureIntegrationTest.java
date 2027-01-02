@@ -15,6 +15,7 @@ import static org.larpconnect.tayt.integration.arch.ArchitectureChecks.hasTestab
 import static org.larpconnect.tayt.integration.arch.ArchitectureClasspath.ROOT_PKG;
 import static org.larpconnect.tayt.integration.arch.ArchitectureClasspath.SIBLING_TEST_PROP;
 import static org.larpconnect.tayt.integration.arch.ArchitectureClasspath.discoveredModules;
+import static org.larpconnect.tayt.integration.arch.ArchitectureClasspath.filterClasses;
 import static org.larpconnect.tayt.integration.arch.ArchitectureClasspath.importLocs;
 import static org.larpconnect.tayt.integration.arch.ArchitectureClasspath.inPackage;
 import static org.larpconnect.tayt.integration.arch.ArchitectureClasspath.modulePkgs;
@@ -41,28 +42,24 @@ final class ArchitectureIntegrationTest {
   private static final ImmutableList<Location> INTEGRATION_MAIN_LOCS =
       ArchitectureClasspath.selectLocs(
           CLASSPATH_LOCS, loc -> "integration".equals(loc.name()) && !loc.test());
-  private static final ImmutableList<Location> MAIN_LOCS =
-      ArchitectureClasspath.selectLocs(CLASSPATH_LOCS, loc -> !loc.test());
 
-  private static final JavaClasses ALL_MAIN_RAW = importLocs(false, MAIN_LOCS);
-  private static final JavaClasses PRODUCTION = importLocs(true, MAIN_LOCS);
-  private static final JavaClasses INTEGRATION_MAIN_RAW = importLocs(false, INTEGRATION_MAIN_LOCS);
-  private static final JavaClasses INTEGRATION_MAIN = importLocs(true, INTEGRATION_MAIN_LOCS);
-  private static final JavaClasses INTEGRATION_TEST =
-      importLocs(
-          true,
-          ArchitectureClasspath.selectLocs(
-              CLASSPATH_LOCS, loc -> "integration".equals(loc.name()) && loc.test()));
-  private static final JavaClasses SIBLING_TESTS = importLocs(true, SIBLING_TEST_LOCS);
-  private static final JavaClasses NON_INTEGRATION_ALL =
-      importLocs(
-          true,
-          ArchitectureClasspath.selectLocs(
-              CLASSPATH_LOCS, loc -> !"integration".equals(loc.name())),
-          SIBLING_TEST_LOCS);
   private static final JavaClasses ALL_PROJECT =
       importLocs(
           false, ArchitectureClasspath.selectLocs(CLASSPATH_LOCS, loc -> true), SIBLING_TEST_LOCS);
+  private static final JavaClasses ALL_MAIN_RAW =
+      filterClasses(ALL_PROJECT, false, loc -> !loc.test());
+  private static final JavaClasses PRODUCTION =
+      filterClasses(ALL_PROJECT, true, loc -> !loc.test());
+  private static final JavaClasses INTEGRATION_MAIN_RAW =
+      filterClasses(ALL_PROJECT, false, loc -> "integration".equals(loc.name()) && !loc.test());
+  private static final JavaClasses INTEGRATION_MAIN =
+      filterClasses(ALL_PROJECT, true, loc -> "integration".equals(loc.name()) && !loc.test());
+  private static final JavaClasses INTEGRATION_TEST =
+      filterClasses(ALL_PROJECT, true, loc -> "integration".equals(loc.name()) && loc.test());
+  private static final JavaClasses SIBLING_TESTS =
+      filterClasses(ALL_PROJECT, true, loc -> !"integration".equals(loc.name()) && loc.test());
+  private static final JavaClasses NON_INTEGRATION_ALL =
+      filterClasses(ALL_PROJECT, true, loc -> !"integration".equals(loc.name()));
   private static final ImmutableSet<String> LIBRARY_MODULES =
       discoveredModules(ALL_MAIN_RAW).stream()
           .filter(mod -> !NON_LIBRARY_MODULES.contains(mod))

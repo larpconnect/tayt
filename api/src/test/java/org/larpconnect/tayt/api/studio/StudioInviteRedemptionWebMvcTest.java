@@ -335,6 +335,11 @@ final class StudioInviteRedemptionWebMvcTest {
     RecordingStudioInviteService studioInviteService() {
       return new RecordingStudioInviteService();
     }
+
+    @Bean
+    StudioRequestService studioRequestService() {
+      return TestProfileStubs.emptyStudioRequestService();
+    }
   }
 
   static final class RecordingStudioService implements StudioService {

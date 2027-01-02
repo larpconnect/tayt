@@ -9,6 +9,7 @@ import java.time.OffsetDateTime;
 import java.util.Optional;
 import java.util.UUID;
 import org.larpconnect.tayt.common.crypto.TokenDigests;
+import org.larpconnect.tayt.common.id.StudioAlias;
 import org.larpconnect.tayt.common.id.StudioId;
 import org.larpconnect.tayt.common.id.StudioInviteId;
 import org.larpconnect.tayt.common.id.UserId;
@@ -17,7 +18,8 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 
 /**
  * Thin JDBC I/O operations executing schema-qualified {@code @AdminDatabase} ({@code tayt_admin})
- * row locks, eligibility checks, verified email lookups, and Studio inserts.
+ * row locks, eligibility checks, verified email lookups, cross-table alias reservations, and Studio
+ * inserts.
  */
 final class StudioAdminQueries {
   static final String LOCK_ACTOR_USER_SQL =
@@ -53,6 +55,11 @@ final class StudioAdminQueries {
       FROM tayt_user.user_emails e
       JOIN tayt_user.user_email_verifications v ON v.user_email_id = e.id
       WHERE e.email = :email
+      """;
+  static final String INSERT_RESERVED_STUDIO_ALIAS_SQL =
+      """
+      INSERT INTO tayt_admin.reserved_studio_aliases (alias)
+      VALUES (:alias)
       """;
   static final String INSERT_STUDIO_SQL =
       """
@@ -174,6 +181,17 @@ final class StudioAdminQueries {
         .param("email", normalizedEmail)
         .query(StudioAdminQueries::mapVerifiedUserId)
         .optional();
+  }
+
+  void insertReservedStudioAlias(StudioAlias alias) {
+    try {
+      adminJdbcClient.sql(INSERT_RESERVED_STUDIO_ALIAS_SQL).param("alias", alias.value()).update();
+    } catch (DataIntegrityViolationException ex) {
+      if (StudioDatabaseSupport.isReservedAliasDuplicateConflict(ex)) {
+        throw AliasConflictException.create(ex);
+      }
+      throw ex;
+    }
   }
 
   void insertStudio(CreateStudioCommand command) {

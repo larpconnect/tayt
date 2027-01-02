@@ -8,8 +8,8 @@ import org.larpconnect.tayt.common.id.UserId;
 /**
  * Immutable userland snapshot combining internal UUIDv7 {@code id}, external UUIDv4 {@code
  * publicId}, portable profile {@code displayName}, normalized {@code primaryEmail}, {@code
- * onboardingCompleted} status, own-row {@code instanceAdmin} privilege, and {@code
- * ownedStudioCount}.
+ * onboardingCompleted} status, own-row {@code instanceAdmin} privilege, {@code ownedStudioCount},
+ * and {@code openRequestCount}.
  *
  * @param id internal UUIDv7 User primary key ({@code tayt_user.users.id})
  * @param publicId external UUIDv4 public identifier ({@code tayt_user.users.public_id})
@@ -19,6 +19,8 @@ import org.larpconnect.tayt.common.id.UserId;
  * @param instanceAdmin whether an own-row grant exists in {@code tayt_admin.instance_admins}
  * @param ownedStudioCount count of own-row Studio ownership grants in {@code
  *     tayt_user.studio_admins}
+ * @param openRequestCount count of own-row open Studio requests in {@code
+ *     tayt_admin.studio_request_open_aliases}
  */
 @Immutable
 public record UserAccountSnapshot(
@@ -28,8 +30,12 @@ public record UserAccountSnapshot(
     String primaryEmail,
     boolean onboardingCompleted,
     boolean instanceAdmin,
-    int ownedStudioCount) {
-  /** Validates and normalizes non-blank profile/email attributes and non-negative studio count. */
+    int ownedStudioCount,
+    int openRequestCount) {
+  /**
+   * Validates and normalizes non-blank profile/email attributes and non-negative studio and open
+   * request counts.
+   */
   public UserAccountSnapshot {
     displayName = UserDatabaseSupport.requireNonBlankStripped("displayName", displayName);
     primaryEmail =
@@ -37,5 +43,7 @@ public record UserAccountSnapshot(
             .toLowerCase(Locale.ROOT);
     ownedStudioCount =
         UserDatabaseSupport.requireNonNegativeCount("ownedStudioCount", ownedStudioCount);
+    openRequestCount =
+        UserDatabaseSupport.requireNonNegativeCount("openRequestCount", openRequestCount);
   }
 }

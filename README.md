@@ -38,9 +38,9 @@ docker compose up --build
 
 When `server` starts, it runs database migrations from `:migration` first, clears the migration credentials from its environment, and then starts `:server`. Once the containers are healthy, open the Skein web App in a browser at `http://localhost:8080` (or the URL configured in `tayt.public-base-url`).
 
-You will see the welcome view while signed out. To enable Google OIDC sign-in, bootstrap Instance Admins (`tayt.admin.bootstrap-emails`), configure Studio registration (`tayt.studios.registration.*`), or customize `tayt.public-base-url`, mount an external `/etc/tayt/tayt.yaml` file and `/run/secrets/tayt/` directory as described under [Configuration](#configuration). When Google OIDC credentials are configured, signing in takes a new User through first-time onboarding (display name, pronouns, and optional background) and then opens the workspace where they can view and edit their Profile, create or view Studios, or sign out.
+You will see the welcome view while signed out. To enable Google OIDC sign-in, bootstrap Instance Admins (`tayt.admin.bootstrap-emails`), configure Studio registration (`tayt.studios.registration.*`), or customize `tayt.public-base-url`, mount an external `/etc/tayt/tayt.yaml` file and `/run/secrets/tayt/` directory as described under [Configuration](#configuration). When Google OIDC credentials are configured, signing in takes a new User through first-time onboarding (display name, pronouns, and optional background) and then opens the workspace where they can view and edit their Profile, create or request Studios, view Studios, or sign out.
 
-Instance Admins can also mint single-use Studio magic-link invites in the workspace and share `<origin>/#invite=<token>` out of band (Tayt does not send outbound email or integrate with SMTP). When a recipient opens a magic link (such as `http://localhost:8080/#invite=<token>`), the Skein web App stores the token in tab-scoped browser `sessionStorage` and immediately scrubs the URL fragment with `history.replaceState` before any HTTP or Google OIDC redirect traffic. After sign-in and first-time onboarding, the workspace inspects the pending invite and unlocks Studio creation when the token is usable.
+Instance Admins can also mint single-use Studio magic-link invites in the workspace and share `<origin>/#invite=<token>` out of band (Tayt does not send outbound email or integrate with SMTP). When a recipient opens a magic link (such as `http://localhost:8080/#invite=<token>`), the Skein web App stores the token in tab-scoped browser `sessionStorage` and immediately scrubs the URL fragment with `history.replaceState` before any HTTP or Google OIDC redirect traffic. After sign-in and first-time onboarding, the workspace inspects the pending invite and unlocks direct Studio creation across all four registration modes when the token is usable. When `tayt.studios.registration.mode` is `ADMIN_APPROVAL`, onboarded Users without an active invite can submit a Studio request (with an optional note to Instance Admins), track request status, or cancel a pending request, while Instance Admins review the queue to approve Studios or reject requests with separate shared and private moderation reasons.
 
 Stop and remove the local stack when you are done:
 
@@ -79,9 +79,11 @@ Tayt uses a multi-module Gradle build with shared Convention Plugins in `build-l
 
 ### Verifying endpoints and logs
 
-While the local stack is running, you can inspect health, authentication, Profile, Studio, and Studio invite endpoints through the Front Door Proxy. `GET /api/v1/studios` lists Studios (with optional `mine=true`, `pageSize`, and `pageToken` query parameters), and `GET /api/v1/studios/{studio}` accepts either a Studio's UUIDv4 `public_id` or its `[a-z]` non-UUID kebab-case Alias. For invite-based onboarding, Instance Admins can mint a single-use invite with `POST /api/v1/studioInvites` (returning HTTP `201` with `Location` and a one-time `inviteToken`, while storing only its `SHA-256` digest), list paginated invite audit records with `GET /api/v1/studioInvites` (supporting `pageSize` from `1` to `100` with a default of `20` and `pageToken`, ordered newest first, and never returning raw tokens or hashes), and idempotently revoke an unredeemed invite with `POST /api/v1/studioInvites/{studioInvite}:revoke` (returning HTTP `200`, or HTTP `409` if already redeemed). Any authenticated User can preflight-check a token without exposing restricted emails or admin labels via `POST /api/v1/studioInvites:inspect`, which returns a non-PII `status` (`USABLE`, `EMAIL_MISMATCH`, `EXPIRED`, `ALREADY_REDEEMED`, `REVOKED`, or `INVALID_TOKEN`). An onboarded User can supply an optional `inviteToken` on `POST /api/v1/studios` to atomically redeem an invite across `ADMIN_ONLY`, `INVITE_ONLY`, and `SELF_SERVE` modes and bypass the self-serve Studio ownership quota while counting toward future uninvited `SELF_SERVE` ownership (`inviteToken` is mutually exclusive with `ownerEmail`, and a duplicate `alias` rolls back atomically with HTTP `409` without consuming the invite).
+While the local stack is running, you can inspect health, authentication, Profile, Studio, Studio invite, and Studio request endpoints through the Front Door Proxy. `GET /api/v1/studios` lists Studios (with optional `mine=true`, `pageSize`, and `pageToken` query parameters), and `GET /api/v1/studios/{studio}` accepts either a Studio's UUIDv4 `public_id` or its `[a-z]` non-UUID kebab-case Alias. For invite-based onboarding, Instance Admins can mint a single-use invite with `POST /api/v1/studioInvites` (returning HTTP `201` with `Location` and a one-time `inviteToken`, while storing only its `SHA-256` digest), list paginated invite audit records with `GET /api/v1/studioInvites` (supporting `pageSize` from `1` to `100` with a default of `20` and `pageToken`, ordered newest first, and never returning raw tokens or hashes), and idempotently revoke an unredeemed invite with `POST /api/v1/studioInvites/{studioInvite}:revoke` (returning HTTP `200`, or HTTP `409` if already redeemed). Any authenticated User can preflight-check a token without exposing restricted emails or admin labels via `POST /api/v1/studioInvites:inspect`, which returns a non-PII `status` (`USABLE`, `EMAIL_MISMATCH`, `EXPIRED`, `ALREADY_REDEEMED`, `REVOKED`, or `INVALID_TOKEN`). An onboarded User can supply an optional `inviteToken` on `POST /api/v1/studios` to atomically redeem an invite across all four registration modes (`ADMIN_ONLY`, `INVITE_ONLY`, `ADMIN_APPROVAL`, and `SELF_SERVE`) and bypass the self-serve Studio ownership quota while counting toward future uninvited `SELF_SERVE` and `ADMIN_APPROVAL` limits (`inviteToken` is mutually exclusive with `ownerEmail`, and a duplicate or pending-reserved `alias` rolls back atomically with HTTP `409` without consuming the invite).
 
-Mutating requests (`POST /api/auth/logout`, `PATCH /api/v1/users/{user}/profile`, `POST /api/v1/users/{user}:completeOnboarding`, `POST /api/v1/studios`, `POST /api/v1/studioInvites`, `POST /api/v1/studioInvites:inspect`, and `POST /api/v1/studioInvites/{studioInvite}:revoke`) require the `XSRF-TOKEN` cookie from `GET /api/auth/session` echoed in the `X-XSRF-TOKEN` header alongside a same-origin `Origin` header. Mutating `/api/v1/*` requests also require `Content-Type: application/json` (send `{}` for `:revoke`).
+For approval-gated onboarding (`ADMIN_APPROVAL`), an onboarded non-Instance Admin User within `tayt.studios.registration.max-open-requests-per-user` and combined `ownedStudioCount + openRequestCount < tayt.studios.registration.max-owned-studios-per-user` limits can submit `POST /api/v1/studioRequests` with `displayName`, `alias`, optional `description`, and optional `requestNote`. Submitting a request returns HTTP `201` with `Location` (`state: "PENDING"`) and atomically reserves the `alias` cross-table so concurrent `POST /api/v1/studios` or `POST /api/v1/studioRequests` calls for that Alias fail closed with HTTP `409`. `GET /api/v1/studioRequests` supports cursor pagination (`pageSize` from `1` to `100` with a default of `20` and `pageToken`, ordered newest first) and an optional `state` filter (`PENDING`, `APPROVED`, `REJECTED`, or `CANCELLED`). Passing `mine=true` lets any authenticated User list their own requests under `tayt_user` Row-Level Security (returning `sharedRejectionReason` and approved Studio references while omitting `privateRejectionReason` and deciding-admin attribution), whereas omitting `mine` (or passing `mine=false`) returns the Instance Admin moderation queue on `tayt_admin` (including requester identity, `requestNote`, `sharedRejectionReason`, `privateRejectionReason`, and deciding-admin attribution). The requesting User can cancel their own `PENDING` request via `POST /api/v1/studioRequests/{studioRequest}:cancel` (returning HTTP `200` and releasing the reserved Alias and open-request slot). Instance Admins can approve a `PENDING` request unconditionally via `POST /api/v1/studioRequests/{studioRequest}:approve` (returning HTTP `200`, materializing the Studio, and transferring the reserved Alias) or reject it via `POST /api/v1/studioRequests/{studioRequest}:reject` with optional requester-visible `sharedReason` and admin-only `privateReason` (returning HTTP `200` and releasing the reserved Alias).
+
+Mutating requests (`POST /api/auth/logout`, `PATCH /api/v1/users/{user}/profile`, `POST /api/v1/users/{user}:completeOnboarding`, `POST /api/v1/studios`, `POST /api/v1/studioInvites`, `POST /api/v1/studioInvites:inspect`, `POST /api/v1/studioInvites/{studioInvite}:revoke`, `POST /api/v1/studioRequests`, `POST /api/v1/studioRequests/{studioRequest}:cancel`, `POST /api/v1/studioRequests/{studioRequest}:approve`, and `POST /api/v1/studioRequests/{studioRequest}:reject`) require the `XSRF-TOKEN` cookie from `GET /api/auth/session` echoed in the `X-XSRF-TOKEN` header alongside a same-origin `Origin` header. Mutating `/api/v1/*` requests also require `Content-Type: application/json` (send `{}` for `:revoke`, `:cancel`, `:approve`, or `:reject` without reasons).
 
 ```shell
 # Public endpoints
@@ -130,6 +132,44 @@ curl -i -X POST \
   -b "tayt_session=<session-token>; XSRF-TOKEN=<xsrf-token>" \
   -d '{"inviteToken":"<invite-token>"}' \
   http://localhost:8080/api/v1/studioInvites:inspect
+
+# Studio approval requests in ADMIN_APPROVAL mode (submit, list own, and cancel)
+curl -i -X POST \
+  -H "Content-Type: application/json" \
+  -H "Origin: http://localhost:8080" \
+  -H "X-XSRF-TOKEN: <xsrf-token>" \
+  -b "tayt_session=<session-token>; XSRF-TOKEN=<xsrf-token>" \
+  -d '{"displayName":"Lantern Guild","alias":"lantern-guild","requestNote":"Monthly runs in Seattle"}' \
+  http://localhost:8080/api/v1/studioRequests
+
+curl -i -b "tayt_session=<session-token>" "http://localhost:8080/api/v1/studioRequests?mine=true"
+
+curl -i -X POST \
+  -H "Content-Type: application/json" \
+  -H "Origin: http://localhost:8080" \
+  -H "X-XSRF-TOKEN: <xsrf-token>" \
+  -b "tayt_session=<session-token>; XSRF-TOKEN=<xsrf-token>" \
+  -d '{}' \
+  http://localhost:8080/api/v1/studioRequests/<request-uuidv7>:cancel
+
+# Instance Admin Studio request moderation queue (list pending, approve, and reject)
+curl -i -b "tayt_session=<session-token>" "http://localhost:8080/api/v1/studioRequests?state=PENDING&pageSize=20"
+
+curl -i -X POST \
+  -H "Content-Type: application/json" \
+  -H "Origin: http://localhost:8080" \
+  -H "X-XSRF-TOKEN: <xsrf-token>" \
+  -b "tayt_session=<session-token>; XSRF-TOKEN=<xsrf-token>" \
+  -d '{}' \
+  http://localhost:8080/api/v1/studioRequests/<request-uuidv7>:approve
+
+curl -i -X POST \
+  -H "Content-Type: application/json" \
+  -H "Origin: http://localhost:8080" \
+  -H "X-XSRF-TOKEN: <xsrf-token>" \
+  -b "tayt_session=<session-token>; XSRF-TOKEN=<xsrf-token>" \
+  -d '{"sharedReason":"Please submit under your full troupe name","privateReason":"Follow-up check completed"}' \
+  http://localhost:8080/api/v1/studioRequests/<request-uuidv7>:reject
 
 # Authenticated logout with SPA CSRF and Origin headers
 curl -i -X POST \
@@ -190,7 +230,7 @@ In its current pre-alpha state, Tayt includes:
 - A Docker Compose local serving stack (`haproxy`, `frontend`, `server`, and `database`) with split routing and automatic database migrations.
 - Optional Google OIDC sign-in with database-backed sessions and SPA CSRF protection.
 - First-time User onboarding, curated pronoun presets, and Profile editing through the Skein web App and `/api/v1/*`.
-- YAML-bootstrapped Instance Admins, configurable Studio onboarding (`ADMIN_ONLY`, `INVITE_ONLY`, or `SELF_SERVE`), and single-use magic-link Studio invites (`<origin>/#invite=<token>`) through the Skein web App, `/api/v1/studios`, and `/api/v1/studioInvites*`.
+- YAML-bootstrapped Instance Admins, four-mode Studio onboarding (`ADMIN_ONLY`, `INVITE_ONLY`, `ADMIN_APPROVAL`, and `SELF_SERVE`), single-use magic-link Studio invites (`<origin>/#invite=<token>`), and Studio approval request workflows (cross-table `PENDING` Alias reservation, requester cancellation, and Instance Admin approval or dual-reason rejection) through the Skein web App, `/api/v1/studios`, `/api/v1/studioInvites*`, and `/api/v1/studioRequests*`.
 - Structured ECS JSON server logging paired with `X-Trace-Id` Correlation ID response headers.
 
 Planned capabilities for 1.0 include public Event discovery, structured Intake Forms, Registration and waitlist management, volunteer Shift coordination, Packet delivery, and an offline-capable web App for Schedules and Venue maps. See [DESIGN.md](DESIGN.md) for the full vision and roadmap.
@@ -220,20 +260,24 @@ When `TAYT_CONFIG_FILE` or `TAYT_SECRETS_DIR` is explicitly set, `:server` fails
 | `TAYT_CONFIG_FILE` | No | `/etc/tayt/tayt.yaml` | External YAML configuration file path imported by `:server` (fails closed when explicitly set to a missing path). |
 | `TAYT_SECRETS_DIR` | No | `/run/secrets/tayt` | Spring Boot `configtree` secret directory imported by `:server` (fails closed when explicitly set to a missing path). |
 
-Instance Admin bootstrapping and Studio registration are configured through YAML (or relaxed-binding `TAYT_*` environment variables):
+Instance Admin bootstrapping, Studio registration, and `tayt_admin` concurrency limits are configured through YAML (or relaxed-binding `TAYT_*` environment variables):
 
 | Property | Default | Purpose |
 | --- | --- | --- |
+| `tayt.database.admin.max-pool-size` | `6` | Maximum connections in the `tayt_admin` HikariCP pool. Must remain strictly greater than `tayt.auth.admin.max-concurrency` (`5 < 6`). |
+| `tayt.auth.admin.max-concurrency` | `5` | Maximum concurrent requests across the `tayt_admin` authentication and admin bulkhead (`< tayt.database.admin.max-pool-size`), failing closed with HTTP `503` on saturation. The combined sum of `tayt.studios.create.max-concurrency`, `tayt.studios.invites.max-concurrency`, `tayt.studios.invites.inspect.max-concurrency`, and `tayt.studios.requests.max-concurrency` (`create + invites + invites.inspect + requests`) must stay strictly below this limit (`1 + 1 + 1 + 1 = 4 < 5`) to reserve `tayt_admin` headroom for session lookups, logins, and logouts. |
 | `tayt.admin.bootstrap-emails` | `[]` | Verified User email addresses granted Instance Admin privileges at startup and Google OIDC sign-in. |
-| `tayt.studios.registration.mode` | `ADMIN_ONLY` | Studio creation policy: `ADMIN_ONLY` (Instance Admins only, plus valid invite redemptions), `INVITE_ONLY` (Instance Admins or onboarded Users redeeming a single-use invite), or `SELF_SERVE` (onboarded Users within quota, plus valid invite redemptions). |
-| `tayt.studios.registration.max-owned-studios-per-user` | `3` | Maximum Studios a non-Instance Admin User may own during uninvited `SELF_SERVE` creation (bypassed when redeeming an invite, though redeemed Studios still count toward future uninvited ownership). |
+| `tayt.studios.registration.mode` | `ADMIN_ONLY` | Studio creation policy: `ADMIN_ONLY` (Instance Admins only, plus valid invite redemptions), `INVITE_ONLY` (Instance Admins or onboarded Users redeeming a single-use invite), `ADMIN_APPROVAL` (Instance Admins and valid invite redemptions create Studios directly, while onboarded Users within request and ownership limits submit requests for Instance Admin review), or `SELF_SERVE` (onboarded Users within quota create Studios directly, plus valid invite redemptions). |
+| `tayt.studios.registration.max-owned-studios-per-user` | `3` | Maximum Studios a non-Instance Admin User may own during uninvited `SELF_SERVE` creation or combined `ownedStudioCount + openRequestCount` `ADMIN_APPROVAL` request submission (bypassed when redeeming an invite or when an Instance Admin approves a pending request, though resulting Studios still count toward future uninvited limits). |
+| `tayt.studios.registration.max-open-requests-per-user` | `1` | Maximum `PENDING` Studio requests a non-Instance Admin User may hold concurrently in `ADMIN_APPROVAL` mode (must be at least `1`, and `ownedStudioCount + openRequestCount` must stay below `tayt.studios.registration.max-owned-studios-per-user`). |
 | `tayt.studios.registration.invite-ttl` | `7d` | Lifetime for newly minted Studio magic-link invites, bounded between `1m` and `90d`. |
-| `tayt.studios.max-concurrency` | `3` | Maximum concurrent Studio read requests (`GET /api/v1/studios*`), shared across the `tayt_user` pool. |
-| `tayt.studios.create.max-concurrency` | `1` | Maximum concurrent Studio creation requests (`POST /api/v1/studios`), failing closed with HTTP `503` on saturation. Must be at least `1`, and the combined sum of `tayt.studios.create.max-concurrency`, `tayt.studios.invites.max-concurrency`, and `tayt.studios.invites.inspect.max-concurrency` must stay strictly below `tayt.auth.admin.max-concurrency` (default `4`, so `1 + 1 + 1 = 3 < 4`) to reserve `tayt_admin` headroom for session lookups, logins, and logouts. |
-| `tayt.studios.invites.max-concurrency` | `1` | Maximum concurrent Instance Admin Studio invite management requests (`POST /api/v1/studioInvites`, `GET /api/v1/studioInvites`, and `POST /api/v1/studioInvites/{studioInvite}:revoke`), failing closed with HTTP `503` on saturation. Counted toward the combined sum strictly below `tayt.auth.admin.max-concurrency`. |
-| `tayt.studios.invites.inspect.max-concurrency` | `1` | Maximum concurrent user-facing invite preflight requests (`POST /api/v1/studioInvites:inspect`), isolated from Instance Admin invite management and failing closed with HTTP `503` on saturation. Counted toward the combined sum strictly below `tayt.auth.admin.max-concurrency`. |
+| `tayt.studios.max-concurrency` | `3` | Maximum concurrent Studio and own-request read requests (`GET /api/v1/studios*` and `GET /api/v1/studioRequests?mine=true`), shared across the `tayt_user` pool. |
+| `tayt.studios.create.max-concurrency` | `1` | Maximum concurrent Studio creation requests (`POST /api/v1/studios`), failing closed with HTTP `503` on saturation. Must be at least `1`, and counted toward `create + invites + invites.inspect + requests < tayt.auth.admin.max-concurrency` (`1 + 1 + 1 + 1 = 4 < 5`). |
+| `tayt.studios.invites.max-concurrency` | `1` | Maximum concurrent Instance Admin Studio invite management requests (`POST /api/v1/studioInvites`, `GET /api/v1/studioInvites`, and `POST /api/v1/studioInvites/{studioInvite}:revoke`), failing closed with HTTP `503` on saturation. Must be at least `1`, and counted toward `create + invites + invites.inspect + requests < tayt.auth.admin.max-concurrency`. |
+| `tayt.studios.invites.inspect.max-concurrency` | `1` | Maximum concurrent user-facing invite preflight requests (`POST /api/v1/studioInvites:inspect`), isolated from Instance Admin invite management and failing closed with HTTP `503` on saturation. Must be at least `1`, and counted toward `create + invites + invites.inspect + requests < tayt.auth.admin.max-concurrency`. |
+| `tayt.studios.requests.max-concurrency` | `1` | Maximum concurrent `tayt_admin` Studio request operations (`POST /api/v1/studioRequests`, Instance Admin `GET /api/v1/studioRequests`, and `POST /api/v1/studioRequests/{studioRequest}:cancel`, `:approve`, and `:reject`), failing closed with HTTP `503` on saturation. Must be at least `1`, and counted toward `create + invites + invites.inspect + requests < tayt.auth.admin.max-concurrency`. |
 
-`tayt.admin.bootstrap-emails` is additive-only (`ON CONFLICT DO NOTHING`), so removing an email from configuration does not revoke an existing grant. To revoke an Instance Admin grant, remove the address from configuration and delete the user's row from `tayt_admin.instance_admins`. Studio invite audit rows reference Users and Studios with `ON DELETE RESTRICT`, preserving invite redemption and revocation history rather than cascading deletes.
+`tayt.admin.bootstrap-emails` is additive-only (`ON CONFLICT DO NOTHING`), so removing an email from configuration does not revoke an existing grant. To revoke an Instance Admin grant, remove the address from configuration and delete the user's row from `tayt_admin.instance_admins`. Studio invite and Studio request audit rows reference Users and Studios with `ON DELETE RESTRICT`, preserving invite redemption, revocation, and moderation history rather than cascading deletes.
 
 To enable live Google sign-in or customize instance settings in Docker Compose, create a local `tayt.yaml` file and secret files (written without trailing newlines for database passwords using `printf '%s' "$SECRET" > secrets/tayt.database.user.password`, and owned with restrictive `0400` permissions for the `server` image's pinned `10001:10001` non-root UID/GID) and mount them via a `compose.override.yaml`:
 
@@ -241,17 +285,23 @@ To enable live Google sign-in or customize instance settings in Docker Compose, 
 # Example /etc/tayt/tayt.yaml
 tayt:
   public-base-url: "http://localhost:8080"
+  database:
+    admin:
+      max-pool-size: 6
   auth:
     google:
       client-id: "<your-google-client-id>"
       issuer-uri: "https://accounts.google.com"
+    admin:
+      max-concurrency: 5
   admin:
     bootstrap-emails:
       - "ops@example.org"
   studios:
     registration:
-      mode: "ADMIN_ONLY" # or "INVITE_ONLY" or "SELF_SERVE"
+      mode: "ADMIN_ONLY" # or "INVITE_ONLY", "ADMIN_APPROVAL", or "SELF_SERVE"
       max-owned-studios-per-user: 3
+      max-open-requests-per-user: 1
       invite-ttl: "7d"
     max-concurrency: 3
     create:
@@ -260,6 +310,8 @@ tayt:
       max-concurrency: 1
       inspect:
         max-concurrency: 1
+    requests:
+      max-concurrency: 1
 ```
 
 ```yaml

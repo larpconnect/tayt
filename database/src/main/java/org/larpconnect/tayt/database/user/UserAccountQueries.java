@@ -28,7 +28,13 @@ final class UserAccountQueries {
               SELECT COUNT(*)
               FROM tayt_user.studio_admins sa
               WHERE sa.user_id = u.id
-          ) AS owned_studio_count
+          ) AS owned_studio_count,
+          (
+              SELECT COUNT(*)
+              FROM tayt_admin.studio_request_open_aliases oa
+              JOIN tayt_admin.studio_requests sr ON sr.id = oa.request_id
+              WHERE sr.requested_by_user_id = u.id
+          ) AS open_request_count
       FROM tayt_user.users u
       JOIN tayt_user.user_profiles p ON p.user_id = u.id
       JOIN tayt_user.user_primary_emails pe ON pe.user_id = u.id
@@ -68,6 +74,7 @@ final class UserAccountQueries {
     var onboardingCompleted = rs.getBoolean("onboarding_completed");
     var instanceAdmin = rs.getBoolean("instance_admin");
     var ownedStudioCount = rs.getInt("owned_studio_count");
+    var openRequestCount = rs.getInt("open_request_count");
     return new UserAccountSnapshot(
         new UserId(id),
         new PublicUserId(publicId),
@@ -75,6 +82,7 @@ final class UserAccountQueries {
         email,
         onboardingCompleted,
         instanceAdmin,
-        ownedStudioCount);
+        ownedStudioCount,
+        openRequestCount);
   }
 }

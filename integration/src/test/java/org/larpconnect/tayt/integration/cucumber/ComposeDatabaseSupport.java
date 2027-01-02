@@ -26,6 +26,7 @@ final class ComposeDatabaseSupport {
   static final ImmutableList<String> REQUIRED_PASSWORD_VARS =
       ImmutableList.of(
           SUPERUSER_PASSWORD_ENV, MIGRATION_PASSWORD_ENV, ADMIN_PASSWORD_ENV, USER_PASSWORD_ENV);
+  static final String PSQL_TIMEOUT_OPTIONS = "-c statement_timeout=30000 -c lock_timeout=10000";
 
   private static final int PASSWORD_BYTES = 32;
   private static final long COMPOSE_CONFIG_TIMEOUT_SECONDS = 30;
@@ -200,6 +201,7 @@ final class ComposeDatabaseSupport {
           databaseContainer.execInContainer(
               "env",
               "PGPASSWORD=" + password,
+              "PGOPTIONS=" + PSQL_TIMEOUT_OPTIONS,
               "psql",
               "-v",
               "ON_ERROR_STOP=1",

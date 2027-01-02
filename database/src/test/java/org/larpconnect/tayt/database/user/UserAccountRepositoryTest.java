@@ -44,29 +44,35 @@ final class UserAccountRepositoryTest {
   void userAccountSnapshot_validAndBlankInputs_normalizesOrThrows() {
     var snapshot =
         new UserAccountSnapshot(
-            USER_ID, PUBLIC_USER_ID, "  Grace Hopper ", "  Grace@Example.COM ", true, true, 2);
+            USER_ID, PUBLIC_USER_ID, "  Grace Hopper ", "  Grace@Example.COM ", true, true, 2, 1);
 
     assertThat(snapshot.displayName()).isEqualTo("Grace Hopper");
     assertThat(snapshot.primaryEmail()).isEqualTo("grace@example.com");
     assertThat(snapshot.onboardingCompleted()).isTrue();
     assertThat(snapshot.instanceAdmin()).isTrue();
     assertThat(snapshot.ownedStudioCount()).isEqualTo(2);
+    assertThat(snapshot.openRequestCount()).isEqualTo(1);
 
     assertThatThrownBy(() ->
             new UserAccountSnapshot(
-                USER_ID, PUBLIC_USER_ID, "   ", "grace@example.com", false, false, 0))
+                USER_ID, PUBLIC_USER_ID, "   ", "grace@example.com", false, false, 0, 0))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("displayName");
     assertThatThrownBy(() ->
             new UserAccountSnapshot(
-                USER_ID, PUBLIC_USER_ID, "Grace Hopper", " \t ", false, false, 0))
+                USER_ID, PUBLIC_USER_ID, "Grace Hopper", " \t ", false, false, 0, 0))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("primaryEmail");
     assertThatThrownBy(() ->
             new UserAccountSnapshot(
-                USER_ID, PUBLIC_USER_ID, "Grace Hopper", "grace@example.com", true, false, -1))
+                USER_ID, PUBLIC_USER_ID, "Grace Hopper", "grace@example.com", true, false, -1, 0))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("ownedStudioCount");
+    assertThatThrownBy(() ->
+            new UserAccountSnapshot(
+                USER_ID, PUBLIC_USER_ID, "Grace Hopper", "grace@example.com", true, false, 0, -1))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("openRequestCount");
   }
 
   @Test
@@ -79,6 +85,7 @@ final class UserAccountRepositoryTest {
             "\u3000Grace@Example.COM\u2003", // IDEOGRAPHIC SPACE and EM SPACE
             true,
             false,
+            0,
             0);
 
     assertThat(snapshot.displayName()).isEqualTo("Grace Hopper");
@@ -91,6 +98,7 @@ final class UserAccountRepositoryTest {
                 "grace@example.com",
                 false,
                 false,
+                0,
                 0))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("displayName");
@@ -102,13 +110,14 @@ final class UserAccountRepositoryTest {
                 "\u2003\u3000", // EM SPACE and IDEOGRAPHIC SPACE
                 false,
                 false,
+                0,
                 0))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("primaryEmail");
   }
 
   @Test
-  void findAccountById_authenticatedUser_setsLocalUserIdAndProjectsAdminAndOwnedStudioCount() {
+  void findAccountById_authenticatedUser_setsLocalUserIdAndProjectsStudioAndOpenRequestCounts() {
     jdbcClient
         .enqueueScalar(USER_ID.value().toString())
         .enqueueQueryRow(
@@ -119,7 +128,8 @@ final class UserAccountRepositoryTest {
                 "grace@example.com",
                 true,
                 true,
-                2))
+                2,
+                0))
         .enqueueScalar(USER_ID.value().toString())
         .enqueueQueryRow(
             accountRow(
@@ -127,25 +137,26 @@ final class UserAccountRepositoryTest {
                 PUBLIC_USER_ID.value(),
                 "Grace Hopper",
                 "grace@example.com",
+                true,
                 false,
-                false,
-                0))
+                1,
+                1))
         .enqueueScalar(USER_ID.value().toString())
         .enqueueEmptyQuery();
     var repository = createRepository();
 
     var onboardedAdmin = repository.findAccountById(USER_ID);
-    var notOnboarded = repository.findAccountById(USER_ID);
+    var regularWithOpenRequest = repository.findAccountById(USER_ID);
     var missing = repository.findAccountById(USER_ID);
 
     assertThat(onboardedAdmin)
         .contains(
             new UserAccountSnapshot(
-                USER_ID, PUBLIC_USER_ID, "Grace Hopper", "grace@example.com", true, true, 2));
-    assertThat(notOnboarded)
+                USER_ID, PUBLIC_USER_ID, "Grace Hopper", "grace@example.com", true, true, 2, 0));
+    assertThat(regularWithOpenRequest)
         .contains(
             new UserAccountSnapshot(
-                USER_ID, PUBLIC_USER_ID, "Grace Hopper", "grace@example.com", false, false, 0));
+                USER_ID, PUBLIC_USER_ID, "Grace Hopper", "grace@example.com", true, false, 1, 1));
     assertThat(missing).isEmpty();
     assertThat(txManager.beginCount()).isEqualTo(3);
     assertThat(txManager.commitCount()).isEqualTo(3);
@@ -176,6 +187,10 @@ final class UserAccountRepositoryTest {
         .contains("(ia.user_id IS NOT NULL) AS instance_admin")
         .contains("FROM tayt_user.studio_admins sa")
         .contains("AS owned_studio_count")
+        .contains("FROM tayt_admin.studio_request_open_aliases oa")
+        .contains("JOIN tayt_admin.studio_requests sr ON sr.id = oa.request_id")
+        .contains("WHERE sr.requested_by_user_id = u.id")
+        .contains("AS open_request_count")
         .contains("WHERE u.id = :userId");
     assertThat(selectStmt.namedParams()).containsEntry("userId", USER_ID.value());
   }
@@ -424,7 +439,8 @@ final class UserAccountRepositoryTest {
       String email,
       boolean onboardingCompleted,
       boolean instanceAdmin,
-      int ownedStudioCount) {
+      int ownedStudioCount,
+      int openRequestCount) {
     return StubResultSets.fromMap(
         ImmutableMap.of(
             "id", id,
@@ -433,7 +449,8 @@ final class UserAccountRepositoryTest {
             "email", email,
             "onboarding_completed", onboardingCompleted,
             "instance_admin", instanceAdmin,
-            "owned_studio_count", ownedStudioCount));
+            "owned_studio_count", ownedStudioCount,
+            "open_request_count", openRequestCount));
   }
 
   private static ResultSet profileRow(

@@ -13,6 +13,7 @@ import org.larpconnect.tayt.api.auth.AuthSessionService;
 import org.larpconnect.tayt.api.profile.ProfileService;
 import org.larpconnect.tayt.api.profile.PronounPresetService;
 import org.larpconnect.tayt.api.studio.StudioInviteService;
+import org.larpconnect.tayt.api.studio.StudioRequestService;
 import org.larpconnect.tayt.api.studio.StudioService;
 import org.larpconnect.tayt.test.openapi.OpenApiContractValidator;
 import org.larpconnect.tayt.test.openapi.OpenApiRoute;
@@ -66,7 +67,12 @@ final class OpenApiRouteParityTest {
             new OpenApiRoute("POST", "/api/v1/studioInvites"),
             new OpenApiRoute("GET", "/api/v1/studioInvites"),
             new OpenApiRoute("POST", "/api/v1/studioInvites:inspect"),
-            new OpenApiRoute("POST", "/api/v1/studioInvites/{studioInvite}:revoke"));
+            new OpenApiRoute("POST", "/api/v1/studioInvites/{studioInvite}:revoke"),
+            new OpenApiRoute("POST", "/api/v1/studioRequests"),
+            new OpenApiRoute("GET", "/api/v1/studioRequests"),
+            new OpenApiRoute("POST", "/api/v1/studioRequests/{studioRequest}:cancel"),
+            new OpenApiRoute("POST", "/api/v1/studioRequests/{studioRequest}:approve"),
+            new OpenApiRoute("POST", "/api/v1/studioRequests/{studioRequest}:reject"));
     assertThat(Sets.difference(ceremonyRoutes, openApiRoutes)).isEmpty();
     assertThat(Sets.intersection(springMvcRoutes, ceremonyRoutes)).isEmpty();
     var expectedMvcRoutes = Sets.difference(openApiRoutes, ceremonyRoutes).immutableCopy();
@@ -196,6 +202,11 @@ final class OpenApiRouteParityTest {
     @Bean
     StudioInviteService studioInviteService() {
       return new StubStudioInviteService();
+    }
+
+    @Bean
+    StudioRequestService studioRequestService() {
+      return new StubStudioRequestService();
     }
   }
 

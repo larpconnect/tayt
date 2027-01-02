@@ -67,12 +67,16 @@ final class StudioRepositoryCreateTest {
   }
 
   @Test
-  void createStudio_regularUserPolicyRejections_enforceOrderWithoutWrites() {
+  void createStudio_regularUserPolicyRejections_enforceOrderAndAdminApprovalGateWithoutWrites() {
     adminJdbcClient
         .enqueueQueryRow(lockedUserRow(ACTOR_ID))
         .enqueueQueryRow(eligibilityRow(false, true))
         .enqueueQueryRow(lockedUserRow(ACTOR_ID))
         .enqueueQueryRow(eligibilityRow(false, false))
+        .enqueueQueryRow(lockedUserRow(ACTOR_ID))
+        .enqueueQueryRow(eligibilityRow(false, true))
+        .enqueueQueryRow(lockedUserRow(ACTOR_ID))
+        .enqueueQueryRow(eligibilityRow(false, true))
         .enqueueQueryRow(lockedUserRow(ACTOR_ID))
         .enqueueQueryRow(eligibilityRow(false, true))
         .enqueueQueryRow(lockedUserRow(ACTOR_ID))
@@ -84,37 +88,29 @@ final class StudioRepositoryCreateTest {
         repository.createStudio(selfServeCommand(Optional.empty(), Optional.of("other@x.org")));
     var onboardingRequired =
         repository.createStudio(selfServeCommand(Optional.empty(), Optional.empty()));
-    var adminOnly =
-        repository.createStudio(
-            new CreateStudioCommand(
-                ACTOR_ID,
-                STUDIO_ID,
-                PUBLIC_ID,
-                "Emerald Troupe",
-                ALIAS,
-                Optional.empty(),
-                Optional.empty(),
-                Optional.empty(),
-                false,
-                3,
-                NOW));
+    var adminOnly = repository.createStudio(modeCommand(StudioCreationMode.ADMIN_ONLY));
+    var inviteOnly = repository.createStudio(modeCommand(StudioCreationMode.INVITE_ONLY));
+    var adminApproval = repository.createStudio(modeCommand(StudioCreationMode.ADMIN_APPROVAL));
     var quotaExceeded =
         repository.createStudio(selfServeCommand(Optional.empty(), Optional.empty()));
 
     assertThat(ownerEmailForbidden).isEqualTo(new CreateStudioOutcome.OwnerEmailForbidden());
     assertThat(onboardingRequired).isEqualTo(new CreateStudioOutcome.OnboardingRequired());
     assertThat(adminOnly).isEqualTo(new CreateStudioOutcome.RegistrationRestricted());
+    assertThat(inviteOnly).isEqualTo(new CreateStudioOutcome.RegistrationRestricted());
+    assertThat(adminApproval).isEqualTo(new CreateStudioOutcome.ApprovalRequired());
     assertThat(quotaExceeded).isEqualTo(new CreateStudioOutcome.QuotaExceeded(3, 3));
-    assertThat(adminTxManager.commitCount()).isEqualTo(4);
+    assertThat(adminTxManager.commitCount()).isEqualTo(6);
     assertThat(adminJdbcClient.hasPendingOutcomes()).isFalse();
   }
 
   @Test
-  void createStudio_regularUserWithinQuotaWithDescription_insertsAllTablesAtomically() {
+  void createStudio_regularUserWithinQuotaWithDescription_reservesAliasAndInsertsAtomically() {
     adminJdbcClient
         .enqueueQueryRow(lockedUserRow(ACTOR_ID))
         .enqueueQueryRow(eligibilityRow(false, true))
         .enqueueScalar(2L)
+        .enqueueUpdate(1)
         .enqueueUpdate(1)
         .enqueueUpdate(1)
         .enqueueUpdate(1);
@@ -145,46 +141,36 @@ final class StudioRepositoryCreateTest {
 
   private void assertRegularCreationStatements() {
     var statements = adminJdbcClient.executedStatements();
-    assertThat(statements).hasSize(6);
+    assertThat(statements).hasSize(7);
     assertThat(statements).allSatisfy(stmt -> assertThat(stmt.transactionActive()).isTrue());
     assertThat(statements.get(2).sql()).contains("COUNT(*)").contains("tayt_user.studio_admins");
-    assertThat(statements.get(3).sql()).contains("INSERT INTO tayt_user.studios");
-    assertThat(statements.get(3).namedParams())
+    assertThat(statements.get(3).sql()).contains("INSERT INTO tayt_admin.reserved_studio_aliases");
+    assertThat(statements.get(3).namedParams()).containsEntry("alias", "emerald-troupe");
+    assertThat(statements.get(4).sql()).contains("INSERT INTO tayt_user.studios");
+    assertThat(statements.get(4).namedParams())
         .containsEntry("id", STUDIO_ID.value())
         .containsEntry("publicId", PUBLIC_ID.value())
         .containsEntry("alias", "emerald-troupe")
         .containsEntry("createdAt", NOW_UTC)
         .containsEntry("updatedAt", NOW_UTC);
-    assertThat(statements.get(4).sql()).contains("INSERT INTO tayt_user.studio_descriptions");
-    assertThat(statements.get(4).namedParams())
+    assertThat(statements.get(5).sql()).contains("INSERT INTO tayt_user.studio_descriptions");
+    assertThat(statements.get(5).namedParams())
         .containsEntry("description", "Pacific Northwest\nlarps.");
-    assertThat(statements.get(5).sql()).contains("INSERT INTO tayt_user.studio_admins");
-    assertThat(statements.get(5).namedParams()).containsEntry("userId", ACTOR_ID.value());
+    assertThat(statements.get(6).sql()).contains("INSERT INTO tayt_user.studio_admins");
+    assertThat(statements.get(6).namedParams()).containsEntry("userId", ACTOR_ID.value());
   }
 
   @Test
-  void createStudio_instanceAdminInAdminOnlyWithoutDescription_skipsQuotaAndDescriptionInsert() {
+  void createStudio_instanceAdminInAdminApprovalWithoutDescription_skipsQuotaAndDescription() {
     adminJdbcClient
         .enqueueQueryRow(lockedUserRow(ACTOR_ID))
         .enqueueQueryRow(eligibilityRow(true, false))
         .enqueueUpdate(1)
+        .enqueueUpdate(1)
         .enqueueUpdate(1);
     var repository = createRepository();
-    var command =
-        new CreateStudioCommand(
-            ACTOR_ID,
-            STUDIO_ID,
-            PUBLIC_ID,
-            "Emerald Troupe",
-            ALIAS,
-            Optional.empty(),
-            Optional.empty(),
-            Optional.empty(),
-            false,
-            1,
-            NOW);
 
-    var outcome = repository.createStudio(command);
+    var outcome = repository.createStudio(modeCommand(StudioCreationMode.ADMIN_APPROVAL));
 
     assertThat(outcome)
         .isEqualTo(
@@ -199,7 +185,7 @@ final class StudioRepositoryCreateTest {
                     NOW,
                     NOW),
                 Optional.empty()));
-    assertThat(adminJdbcClient.executedStatements()).hasSize(4);
+    assertThat(adminJdbcClient.executedStatements()).hasSize(5);
     assertThat(adminJdbcClient.hasPendingOutcomes()).isFalse();
   }
 
@@ -209,6 +195,7 @@ final class StudioRepositoryCreateTest {
         .enqueueQueryRow(lockedUserRow(ACTOR_ID))
         .enqueueQueryRow(eligibilityRow(true, true))
         .enqueueQueryRow(verifiedEmailOwnerRow(DELEGATE_OWNER_ID))
+        .enqueueUpdate(1)
         .enqueueUpdate(1)
         .enqueueUpdate(1)
         .enqueueQueryRow(lockedUserRow(ACTOR_ID))
@@ -242,26 +229,37 @@ final class StudioRepositoryCreateTest {
         .contains("FROM tayt_user.user_emails e")
         .contains("JOIN tayt_user.user_email_verifications v ON v.user_email_id = e.id");
     assertThat(statements.get(2).namedParams()).containsEntry("email", "director@example.org");
-    assertThat(statements.get(4).namedParams()).containsEntry("userId", DELEGATE_OWNER_ID.value());
+    assertThat(statements.get(5).namedParams()).containsEntry("userId", DELEGATE_OWNER_ID.value());
     assertThat(adminJdbcClient.hasPendingOutcomes()).isFalse();
   }
 
   @Test
-  void createStudio_duplicateAliasConflict_rollsBackAndReturnsAliasAlreadyExists() {
+  void createStudio_duplicateAliasOnReservedOrStudios_rollsBackAndReturnsAliasAlreadyExists() {
     adminJdbcClient
         .enqueueQueryRow(lockedUserRow(ACTOR_ID))
         .enqueueQueryRow(eligibilityRow(true, true))
         .enqueueFailure(
             new DuplicateKeyException(
+                "ERROR: duplicate key value violates unique constraint"
+                    + " \"reserved_studio_aliases_pkey\""))
+        .enqueueQueryRow(lockedUserRow(ACTOR_ID))
+        .enqueueQueryRow(eligibilityRow(true, true))
+        .enqueueUpdate(1)
+        .enqueueFailure(
+            new DuplicateKeyException(
                 "ERROR: duplicate key value violates unique constraint \"studios_alias_key\""));
     var repository = createRepository();
 
-    var outcome = repository.createStudio(selfServeCommand(Optional.empty(), Optional.empty()));
+    var reservedConflict =
+        repository.createStudio(selfServeCommand(Optional.empty(), Optional.empty()));
+    var studiosConflict =
+        repository.createStudio(selfServeCommand(Optional.empty(), Optional.empty()));
 
-    assertThat(outcome).isEqualTo(new CreateStudioOutcome.AliasAlreadyExists());
-    assertThat(adminTxManager.beginCount()).isEqualTo(1);
+    assertThat(reservedConflict).isEqualTo(new CreateStudioOutcome.AliasAlreadyExists());
+    assertThat(studiosConflict).isEqualTo(new CreateStudioOutcome.AliasAlreadyExists());
+    assertThat(adminTxManager.beginCount()).isEqualTo(2);
     assertThat(adminTxManager.commitCount()).isZero();
-    assertThat(adminTxManager.rollbackCount()).isEqualTo(1);
+    assertThat(adminTxManager.rollbackCount()).isEqualTo(2);
     assertThat(adminJdbcClient.hasPendingOutcomes()).isFalse();
   }
 
@@ -272,13 +270,22 @@ final class StudioRepositoryCreateTest {
         .enqueueQueryRow(eligibilityRow(true, true))
         .enqueueFailure(
             new DataIntegrityViolationException(
+                "check failed", new SQLException("reserved_studio_aliases_alias_check", "23514")))
+        .enqueueQueryRow(lockedUserRow(ACTOR_ID))
+        .enqueueQueryRow(eligibilityRow(true, true))
+        .enqueueUpdate(1)
+        .enqueueFailure(
+            new DataIntegrityViolationException(
                 "check failed", new SQLException("studios_display_name_check", "23514")));
     var repository = createRepository();
 
     assertThatThrownBy(
             () -> repository.createStudio(selfServeCommand(Optional.empty(), Optional.empty())))
         .isInstanceOf(DataIntegrityViolationException.class);
-    assertThat(adminTxManager.rollbackCount()).isEqualTo(1);
+    assertThatThrownBy(
+            () -> repository.createStudio(selfServeCommand(Optional.empty(), Optional.empty())))
+        .isInstanceOf(DataIntegrityViolationException.class);
+    assertThat(adminTxManager.rollbackCount()).isEqualTo(2);
     assertThat(adminTxManager.commitCount()).isZero();
   }
 
@@ -300,8 +307,23 @@ final class StudioRepositoryCreateTest {
         description,
         ownerEmail,
         Optional.empty(),
-        true,
+        StudioCreationMode.SELF_SERVE,
         3,
+        NOW);
+  }
+
+  private static CreateStudioCommand modeCommand(StudioCreationMode mode) {
+    return new CreateStudioCommand(
+        ACTOR_ID,
+        STUDIO_ID,
+        PUBLIC_ID,
+        "Emerald Troupe",
+        ALIAS,
+        Optional.empty(),
+        Optional.empty(),
+        Optional.empty(),
+        mode,
+        1,
         NOW);
   }
 

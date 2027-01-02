@@ -25,6 +25,7 @@ public sealed interface CreateStudioOutcome
       permits CreateStudioOutcome.OwnerEmailForbidden,
           CreateStudioOutcome.OnboardingRequired,
           CreateStudioOutcome.RegistrationRestricted,
+          CreateStudioOutcome.ApprovalRequired,
           CreateStudioOutcome.QuotaExceeded,
           CreateStudioOutcome.OwnerEmailNotFound {}
 
@@ -73,6 +74,13 @@ public sealed interface CreateStudioOutcome
   record RegistrationRestricted() implements PolicyRejection {}
 
   /**
+   * Studio registration mode is {@code ADMIN_APPROVAL}, requiring uninvited non-Instance Admins to
+   * submit a Studio approval request instead of creating a Studio directly.
+   */
+  @Immutable
+  record ApprovalRequired() implements PolicyRejection {}
+
+  /**
    * A non-Instance Admin has already reached or exceeded {@code maxOwnedStudiosPerUser}.
    *
    * @param ownedStudioCount current number of Studios owned by the acting User
@@ -95,7 +103,10 @@ public sealed interface CreateStudioOutcome
   @Immutable
   record OwnerEmailNotFound() implements PolicyRejection {}
 
-  /** The requested {@code studios.alias} is already reserved by an existing Studio. */
+  /**
+   * The requested Studio alias is already reserved in {@code tayt_admin.reserved_studio_aliases} by
+   * an active Studio or a {@code PENDING} Studio approval request.
+   */
   @Immutable
   record AliasAlreadyExists() implements CreateStudioOutcome {}
 

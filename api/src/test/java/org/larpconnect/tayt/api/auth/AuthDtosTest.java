@@ -111,13 +111,25 @@ final class AuthDtosTest {
   @Test
   void studioRegistrationPolicyResponse_invalidBounds_throwsIllegalArgumentException() {
     assertThatThrownBy(() ->
-            new StudioRegistrationPolicyResponse(StudioRegistrationMode.ADMIN_ONLY, 0, 0, false))
+            new StudioRegistrationPolicyResponse(
+                StudioRegistrationMode.ADMIN_ONLY, 0, 0, false, 1, 0, false))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("maxOwnedStudiosPerUser");
     assertThatThrownBy(() ->
-            new StudioRegistrationPolicyResponse(StudioRegistrationMode.SELF_SERVE, 3, -1, false))
+            new StudioRegistrationPolicyResponse(
+                StudioRegistrationMode.SELF_SERVE, 3, -1, false, 1, 0, false))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("ownedStudioCount");
+    assertThatThrownBy(() ->
+            new StudioRegistrationPolicyResponse(
+                StudioRegistrationMode.ADMIN_APPROVAL, 3, 0, false, 0, 0, false))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("maxOpenRequestsPerUser");
+    assertThatThrownBy(() ->
+            new StudioRegistrationPolicyResponse(
+                StudioRegistrationMode.ADMIN_APPROVAL, 3, 0, false, 1, -1, false))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("openRequestCount");
   }
 
   @Test
@@ -139,7 +151,8 @@ final class AuthDtosTest {
         new AuthenticatedUserResponse(
             SAMPLE_PUBLIC_ID, "Morgan", "morgan@example.com", false, true);
     var policy =
-        new StudioRegistrationPolicyResponse(StudioRegistrationMode.SELF_SERVE, 3, 1, true);
+        new StudioRegistrationPolicyResponse(
+            StudioRegistrationMode.SELF_SERVE, 3, 1, true, 1, 0, false);
     AuthSessionResponse response = new AuthSessionResponse.Authenticated(true, user, policy);
 
     var json = jsonMapper.writeValueAsString(response);
@@ -154,25 +167,41 @@ final class AuthDtosTest {
                 + "\"onboardingCompleted\":false,\"instanceAdmin\":true},"
                 + "\"studioRegistration\":{\"mode\":\"SELF_SERVE\","
                 + "\"maxOwnedStudiosPerUser\":3,\"ownedStudioCount\":1,"
-                + "\"canCreateStudio\":true}}");
+                + "\"canCreateStudio\":true,\"maxOpenRequestsPerUser\":1,"
+                + "\"openRequestCount\":0,\"canRequestStudio\":false}}");
     contractValidator.assertValidResponse(
         "GET", "/api/auth/session", 200, "application/json", json);
   }
 
   @Test
-  void authSessionResponse_inviteOnlyMode_serializesClosedJsonAndMatchesOpenApi() {
+  void authSessionResponse_inviteOnlyAndAdminApprovalModes_serializeClosedJsonAndMatchOpenApi() {
     var user =
         new AuthenticatedUserResponse(
             SAMPLE_PUBLIC_ID, "Morgan", "morgan@example.com", true, false);
-    var policy =
-        new StudioRegistrationPolicyResponse(StudioRegistrationMode.INVITE_ONLY, 3, 0, false);
-    AuthSessionResponse response = new AuthSessionResponse.Authenticated(true, user, policy);
-
-    var json = jsonMapper.writeValueAsString(response);
-
-    assertThat(json).contains("\"mode\":\"INVITE_ONLY\"").contains("\"canCreateStudio\":false");
+    var invitePolicy =
+        new StudioRegistrationPolicyResponse(
+            StudioRegistrationMode.INVITE_ONLY, 3, 0, false, 1, 0, false);
+    var inviteJson =
+        jsonMapper.writeValueAsString(
+            new AuthSessionResponse.Authenticated(true, user, invitePolicy));
+    assertThat(inviteJson)
+        .contains("\"mode\":\"INVITE_ONLY\"")
+        .contains("\"canCreateStudio\":false");
     contractValidator.assertValidResponse(
-        "GET", "/api/auth/session", 200, "application/json", json);
+        "GET", "/api/auth/session", 200, "application/json", inviteJson);
+
+    var approvalPolicy =
+        new StudioRegistrationPolicyResponse(
+            StudioRegistrationMode.ADMIN_APPROVAL, 3, 0, false, 1, 0, true);
+    var approvalJson =
+        jsonMapper.writeValueAsString(
+            new AuthSessionResponse.Authenticated(true, user, approvalPolicy));
+    assertThat(approvalJson)
+        .contains("\"mode\":\"ADMIN_APPROVAL\"")
+        .contains("\"canCreateStudio\":false")
+        .contains("\"canRequestStudio\":true");
+    contractValidator.assertValidResponse(
+        "GET", "/api/auth/session", 200, "application/json", approvalJson);
   }
 
   @Test

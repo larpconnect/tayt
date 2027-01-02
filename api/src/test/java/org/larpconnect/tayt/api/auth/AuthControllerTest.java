@@ -66,7 +66,8 @@ final class AuthControllerTest {
     var user =
         new AuthenticatedUserResponse(PUBLIC_USER_ID, "Morgan", "morgan@example.com", false, true);
     var policy =
-        new StudioRegistrationPolicyResponse(StudioRegistrationMode.ADMIN_ONLY, 3, 0, true);
+        new StudioRegistrationPolicyResponse(
+            StudioRegistrationMode.ADMIN_ONLY, 3, 0, true, 1, 0, false);
     var service = new RecordingAuthSessionService();
     service.sessionResult = new SessionLookupResult.Authenticated(true, user, policy);
     var controller = AuthController.create(service, HTTP_SETTINGS);

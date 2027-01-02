@@ -15,6 +15,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.larpconnect.tayt.api.auth.AuthHttpSettings;
 import org.larpconnect.tayt.api.auth.StudioRegistrationMode;
 import org.larpconnect.tayt.api.studio.StudioInviteService;
+import org.larpconnect.tayt.api.studio.StudioRequestService;
 import org.larpconnect.tayt.database.DatabaseProperties;
 import org.larpconnect.tayt.database.pool.DatabaseConnectionSettings;
 import org.larpconnect.tayt.server.auth.GoogleOidcSettings;
@@ -22,6 +23,7 @@ import org.larpconnect.tayt.server.config.AdminBootstrapSettings;
 import org.larpconnect.tayt.server.config.StudioRegistrationSettings;
 import org.larpconnect.tayt.server.studio.StudioInviteBulkhead;
 import org.larpconnect.tayt.server.studio.StudioInviteInspectBulkhead;
+import org.larpconnect.tayt.server.studio.StudioRequestBulkhead;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
@@ -78,17 +80,22 @@ final class ServerConfigurationBindingTest {
       assertThat(database.connectionTimeoutMs()).isEqualTo(2000L);
       assertThat(database.validationTimeoutMs()).isEqualTo(1000L);
       assertThat(database.queryTimeoutSeconds()).isEqualTo(2);
+      assertThat(database.adminMaxPoolSize()).isEqualTo(6);
       assertThat(adminBootstrap.bootstrapEmails()).isEmpty();
       assertThat(studioRegistration.mode()).isEqualTo(StudioRegistrationMode.ADMIN_ONLY);
       assertThat(studioRegistration.maxOwnedStudiosPerUser()).isEqualTo(3);
+      assertThat(studioRegistration.maxOpenRequestsPerUser()).isEqualTo(1);
       assertThat(studioRegistration.inviteTtl()).isEqualTo(Duration.ofDays(7));
       assertThat(studioRegistration.maxConcurrency()).isEqualTo(3);
       assertThat(studioRegistration.createMaxConcurrency()).isEqualTo(1);
       assertThat(studioRegistration.invitesMaxConcurrency()).isEqualTo(1);
       assertThat(studioRegistration.inviteInspectMaxConcurrency()).isEqualTo(1);
+      assertThat(studioRegistration.requestsMaxConcurrency()).isEqualTo(1);
       assertThat(context.getBean(StudioInviteBulkhead.class)).isNotNull();
       assertThat(context.getBean(StudioInviteInspectBulkhead.class)).isNotNull();
       assertThat(context.getBean(StudioInviteService.class)).isNotNull();
+      assertThat(context.getBean(StudioRequestBulkhead.class)).isNotNull();
+      assertThat(context.getBean(StudioRequestService.class)).isNotNull();
     }
   }
 

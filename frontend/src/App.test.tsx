@@ -34,6 +34,9 @@ const DEFAULT_STUDIO_POLICY = {
   maxOwnedStudiosPerUser: 3,
   ownedStudioCount: 0,
   canCreateStudio: false,
+  maxOpenRequestsPerUser: 1,
+  openRequestCount: 0,
+  canRequestStudio: false,
 };
 
 const SEEDED_PRESETS = [

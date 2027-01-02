@@ -197,6 +197,7 @@ final class ComposeStudioInviteDatabaseInspector {
               .execInContainer(
                   "env",
                   "PGPASSWORD=" + fixture.databaseCredentials().adminPassword(),
+                  "PGOPTIONS=" + ComposeDatabaseSupport.PSQL_TIMEOUT_OPTIONS,
                   "/bin/sh",
                   "-c",
                   "printf '%s' \"$1\" | psql -v ON_ERROR_STOP=1 -q -h 127.0.0.1 -U "
@@ -270,6 +271,7 @@ final class ComposeStudioInviteDatabaseInspector {
         + "'::uuid, '"
         + FIXTURE_USER_B_PUB
         + "'::uuid, now()); "
+        + "INSERT INTO tayt_admin.reserved_studio_aliases (alias) VALUES ('lantern-court'); "
         + "INSERT INTO tayt_user.studios "
         + "(id, public_id, display_name, alias, created_at, updated_at) VALUES "
         + "('"

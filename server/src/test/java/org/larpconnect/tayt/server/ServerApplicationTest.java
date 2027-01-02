@@ -13,6 +13,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.SQLTransientConnectionException;
 import java.time.Clock;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
@@ -158,7 +159,7 @@ final class ServerApplicationTest {
             Map.entry("tayt.database.hikari.validation-timeout", "1s"),
             Map.entry("tayt.database.query-timeout", "2s"),
             Map.entry("tayt.database.user.max-pool-size", "10"),
-            Map.entry("tayt.database.admin.max-pool-size", "5"),
+            Map.entry("tayt.database.admin.max-pool-size", "6"),
             Map.entry("management.health.db.enabled", "false"),
             Map.entry("tayt.public-base-url", "http://localhost:8080"),
             Map.entry("tayt.auth.google.client-id", ""),
@@ -169,15 +170,17 @@ final class ServerApplicationTest {
             Map.entry("server.error.include-exception", "false"),
             Map.entry("server.error.whitelabel.enabled", "false"),
             Map.entry("tayt.auth.login.max-concurrency", "3"),
-            Map.entry("tayt.auth.admin.max-concurrency", "4"),
+            Map.entry("tayt.auth.admin.max-concurrency", "5"),
             Map.entry("tayt.auth.cleanup.interval", "PT5M"),
             Map.entry("tayt.auth.cleanup.initial-delay", "PT1M"),
             Map.entry("tayt.studios.registration.mode", "ADMIN_ONLY"),
             Map.entry("tayt.studios.registration.max-owned-studios-per-user", "3"),
+            Map.entry("tayt.studios.registration.max-open-requests-per-user", "1"),
             Map.entry("tayt.studios.max-concurrency", "3"),
             Map.entry("tayt.studios.create.max-concurrency", "1"),
             Map.entry("tayt.studios.invites.max-concurrency", "1"),
-            Map.entry("tayt.studios.invites.inspect.max-concurrency", "1"));
+            Map.entry("tayt.studios.invites.inspect.max-concurrency", "1"),
+            Map.entry("tayt.studios.requests.max-concurrency", "1"));
     expected.forEach((key, value) -> assertThat(environment.getProperty(key)).isEqualTo(value));
   }
 
@@ -191,12 +194,8 @@ final class ServerApplicationTest {
   @Test
   void healthz_drainFileCreated_returnsHttp500DownAndFailsReadiness() throws IOException {
     Files.createFile(drainFile());
-
     var body = assertHealthzDown();
-    assertThat(body)
-        .doesNotContain("drain")
-        .doesNotContain("drainFile")
-        .doesNotContain(drainFile().toString());
+    assertThat(body).doesNotContain("drain", "drainFile", drainFile().toString());
     assertThat(managementStatus("/actuator/health/liveness")).isEqualTo(200);
     assertThat(managementStatus("/actuator/health/readiness")).isEqualTo(503);
   }
@@ -205,7 +204,6 @@ final class ServerApplicationTest {
   void healthz_drainFileDeleted_recoversToHttp200UpAndRestoresReadiness() throws IOException {
     Files.createFile(drainFile());
     Files.delete(drainFile());
-
     assertHealthzUp();
     assertThat(managementStatus("/actuator/health/readiness")).isEqualTo(200);
   }
@@ -213,7 +211,6 @@ final class ServerApplicationTest {
   @Test
   void healthz_readinessRefusingTraffic_returnsHttp500DownWhileLivenessStaysUp() {
     AvailabilityChangeEvent.publish(eventPublisher, this, ReadinessState.REFUSING_TRAFFIC);
-
     assertHealthzDown();
     assertThat(managementStatus("/actuator/health/readiness")).isEqualTo(503);
     assertThat(managementStatus("/actuator/health/liveness")).isEqualTo(200);
@@ -223,7 +220,6 @@ final class ServerApplicationTest {
   void healthz_readinessAcceptingTrafficAfterRefusal_recoversToHttp200Up() {
     AvailabilityChangeEvent.publish(eventPublisher, this, ReadinessState.REFUSING_TRAFFIC);
     AvailabilityChangeEvent.publish(eventPublisher, this, ReadinessState.ACCEPTING_TRAFFIC);
-
     assertHealthzUp();
     assertThat(managementStatus("/actuator/health/readiness")).isEqualTo(200);
   }
@@ -231,7 +227,6 @@ final class ServerApplicationTest {
   @Test
   void healthz_livenessBroken_returnsHttp500DownAndFailsLiveness() {
     AvailabilityChangeEvent.publish(eventPublisher, this, LivenessState.BROKEN);
-
     assertHealthzDown();
     assertThat(managementStatus("/actuator/health/liveness")).isEqualTo(503);
   }
@@ -240,7 +235,6 @@ final class ServerApplicationTest {
   void healthz_livenessRestored_recoversToHttp200Up() {
     AvailabilityChangeEvent.publish(eventPublisher, this, LivenessState.BROKEN);
     AvailabilityChangeEvent.publish(eventPublisher, this, LivenessState.CORRECT);
-
     assertHealthzUp();
     assertThat(managementStatus("/actuator/health/liveness")).isEqualTo(200);
   }
@@ -365,26 +359,25 @@ final class ServerApplicationTest {
   private static void assertRequiredNonWebBeans(ConfigurableApplicationContext context) {
     assertThat(context.isActive()).isTrue();
     for (var beanType :
-        new Class<?>[] {
-          HealthzController.class,
-          AuthController.class,
-          AuthSessionService.class,
-          ProfileController.class,
-          ProfileService.class,
-          PronounPresetController.class,
-          PronounPresetService.class,
-          PronounPresetRepository.class,
-          Clock.class,
-          OpaqueTokenGenerator.class,
-          GoogleOidcSettings.class,
-          OidcDiscoveryClient.class,
-          GoogleOidcClient.class,
-          OidcIdTokenVerifier.class,
-          AuthExpiredRecordCleanupJob.class,
-          DrainFileHealthIndicator.class,
-          DatabaseProbe.class,
-          DatabaseHealthIndicator.class
-        }) {
+        List.of(
+            HealthzController.class,
+            AuthController.class,
+            AuthSessionService.class,
+            ProfileController.class,
+            ProfileService.class,
+            PronounPresetController.class,
+            PronounPresetService.class,
+            PronounPresetRepository.class,
+            Clock.class,
+            OpaqueTokenGenerator.class,
+            GoogleOidcSettings.class,
+            OidcDiscoveryClient.class,
+            GoogleOidcClient.class,
+            OidcIdTokenVerifier.class,
+            AuthExpiredRecordCleanupJob.class,
+            DrainFileHealthIndicator.class,
+            DatabaseProbe.class,
+            DatabaseHealthIndicator.class)) {
       assertThat(context.getBean(beanType)).isNotNull();
     }
     assertThat(context.getBeansOfType(HikariDataSource.class)).isEmpty();

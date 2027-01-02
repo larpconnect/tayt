@@ -4,8 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Duration;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.larpconnect.tayt.database.pool.DatabaseConnectionSettings;
+import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
 
 final class DatabasePropertiesTest {
   @Test
@@ -221,6 +224,16 @@ final class DatabasePropertiesTest {
         .isEqualTo("plain-without-scheme");
   }
 
+  @Test
+  void bind_emptyConfiguration_appliesDefaultAdminMaxPoolSizeOfSix() {
+    var binder = new Binder(new MapConfigurationPropertySource(Map.of()));
+
+    var properties = binder.bindOrCreate("tayt.database", DatabaseProperties.class);
+
+    assertThat(properties.admin().maxPoolSize()).isEqualTo(6);
+    assertThat(properties.user().maxPoolSize()).isEqualTo(10);
+  }
+
   private static DatabaseProperties.Hikari defaultHikari() {
     return new DatabaseProperties.Hikari(-1L, Duration.ofSeconds(2), Duration.ofSeconds(1));
   }
@@ -230,7 +243,7 @@ final class DatabasePropertiesTest {
     return new DatabaseProperties(
         "jdbc:postgresql://localhost:5432/tayt",
         new DatabaseProperties.UserPool("tayt_user", "u-secret", 10),
-        new DatabaseProperties.AdminPool("tayt_admin", "a-secret", 5),
+        new DatabaseProperties.AdminPool("tayt_admin", "a-secret", 6),
         hikari,
         queryTimeout,
         new DatabaseProperties.HealthProbe(cacheTtl));
@@ -241,7 +254,7 @@ final class DatabasePropertiesTest {
     return new DatabaseProperties(
         url,
         new DatabaseProperties.UserPool(userUsername, "u-secret", 10),
-        new DatabaseProperties.AdminPool(adminUsername, "a-secret", 5),
+        new DatabaseProperties.AdminPool(adminUsername, "a-secret", 6),
         defaultHikari(),
         Duration.ofSeconds(2),
         new DatabaseProperties.HealthProbe(Duration.ofSeconds(1)));

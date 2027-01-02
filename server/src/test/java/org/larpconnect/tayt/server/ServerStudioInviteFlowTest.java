@@ -122,19 +122,22 @@ final class ServerStudioInviteFlowTest {
         .thenReturn(
             Optional.of(
                 new UserAccountSnapshot(
-                    userId, publicId, "Rowan Vale", "rowan@example.org", true, false, 0)))
+                    userId, publicId, "Rowan Vale", "rowan@example.org", true, false, 0, 0)))
         .thenReturn(
             Optional.of(
                 new UserAccountSnapshot(
-                    userId, publicId, "Rowan Vale", "rowan@example.org", true, false, 1)))
+                    userId, publicId, "Rowan Vale", "rowan@example.org", true, false, 1, 0)))
         .thenReturn(
             Optional.of(
                 new UserAccountSnapshot(
-                    userId, publicId, "Ops Admin", "ops@example.org", false, true, 5)));
+                    userId, publicId, "Ops Admin", "ops@example.org", false, true, 5, 0)));
 
     assertThat(assertGet("/api/auth/session", "/api/auth/session", 200))
         .contains(
-            "\"mode\":\"INVITE_ONLY\"", "\"ownedStudioCount\":0", "\"canCreateStudio\":false");
+            "\"mode\":\"INVITE_ONLY\"",
+            "\"ownedStudioCount\":0",
+            "\"canCreateStudio\":false",
+            "\"canRequestStudio\":false");
     assertThat(assertGet("/api/auth/session", "/api/auth/session", 200))
         .contains(
             "\"mode\":\"INVITE_ONLY\"", "\"ownedStudioCount\":1", "\"canCreateStudio\":false");

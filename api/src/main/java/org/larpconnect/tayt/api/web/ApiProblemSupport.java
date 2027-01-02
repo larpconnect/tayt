@@ -26,11 +26,13 @@ import org.larpconnect.tayt.api.auth.AuthProblemResponse;
 import org.larpconnect.tayt.api.profile.PronounPresetController;
 import org.larpconnect.tayt.api.studio.StudioController;
 import org.larpconnect.tayt.api.studio.StudioInviteController;
+import org.larpconnect.tayt.api.studio.StudioRequestController;
 import org.larpconnect.tayt.common.id.EntityId;
 import org.larpconnect.tayt.common.id.PublicStudioId;
 import org.larpconnect.tayt.common.id.PublicUserId;
 import org.larpconnect.tayt.common.id.StudioAlias;
 import org.larpconnect.tayt.common.id.StudioInviteId;
+import org.larpconnect.tayt.common.id.StudioRequestId;
 import org.larpconnect.tayt.common.text.ControlCharacters;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
@@ -68,6 +70,10 @@ public final class ApiProblemSupport {
   private static final String STUDIOS_PREFIX = "/api/v1/studios/";
   private static final String STUDIO_INVITES_PREFIX = "/api/v1/studioInvites/";
   private static final String REVOKE_SUFFIX = ":revoke";
+  private static final String STUDIO_REQUESTS_PREFIX = "/api/v1/studioRequests/";
+  private static final String CANCEL_SUFFIX = ":cancel";
+  private static final String APPROVE_SUFFIX = ":approve";
+  private static final String REJECT_SUFFIX = ":reject";
   private static final String INVALID_PATH_DETAIL = "Invalid request path.";
   private static final Splitter SLASH_SPLITTER = Splitter.on('/');
   private static final JsonMapper jsonMapper = JsonMapper.builder().build();
@@ -92,6 +98,9 @@ public final class ApiProblemSupport {
           .put(
               StudioInviteController.INSPECT_STUDIO_INVITE_PATH,
               URI.create(StudioInviteController.INSPECT_STUDIO_INVITE_PATH))
+          .put(
+              StudioRequestController.STUDIO_REQUESTS_PATH,
+              URI.create(StudioRequestController.STUDIO_REQUESTS_PATH))
           .put("/api/v1/users/me/profile", URI.create("/api/v1/users/me/profile"))
           .put(
               "/api/v1/users/me:completeOnboarding",
@@ -352,6 +361,9 @@ public final class ApiProblemSupport {
     if (path.startsWith(STUDIO_INVITES_PREFIX)) {
       return tryResolveCanonicalStudioInviteInstance(path);
     }
+    if (path.startsWith(STUDIO_REQUESTS_PREFIX)) {
+      return tryResolveCanonicalStudioRequestInstance(path);
+    }
     return null;
   }
 
@@ -364,6 +376,33 @@ public final class ApiProblemSupport {
     if (UUID_V7_PATTERN.matcher(rawInviteId).matches()) {
       var inviteId = StudioInviteId.parse(rawInviteId);
       return URI.create(STUDIO_INVITES_PREFIX + inviteId.value() + REVOKE_SUFFIX);
+    }
+    return null;
+  }
+
+  private static @Nullable URI tryResolveCanonicalStudioRequestInstance(String path) {
+    var suffix = matchingStudioRequestActionSuffix(path);
+    if (suffix == null) {
+      return null;
+    }
+    var rawRequestId =
+        path.substring(STUDIO_REQUESTS_PREFIX.length(), path.length() - suffix.length());
+    if (UUID_V7_PATTERN.matcher(rawRequestId).matches()) {
+      var requestId = StudioRequestId.parse(rawRequestId);
+      return URI.create(STUDIO_REQUESTS_PREFIX + requestId.value() + suffix);
+    }
+    return null;
+  }
+
+  private static @Nullable String matchingStudioRequestActionSuffix(String path) {
+    if (path.endsWith(CANCEL_SUFFIX)) {
+      return CANCEL_SUFFIX;
+    }
+    if (path.endsWith(APPROVE_SUFFIX)) {
+      return APPROVE_SUFFIX;
+    }
+    if (path.endsWith(REJECT_SUFFIX)) {
+      return REJECT_SUFFIX;
     }
     return null;
   }

@@ -117,13 +117,13 @@ final class FlywayMigrationExecutorTest {
   }
 
   @Test
-  void execute_orderedV1ThroughV6ThenIdempotentRerun_reportsSixExecutedThenZero() {
+  void execute_orderedV1ThroughV7ThenIdempotentRerun_reportsSevenExecutedThenZero() {
     var initialResult = new MigrateResult("12.11.0", "tayt", "tayt", "PostgreSQL");
-    initialResult.migrationsExecuted = 6;
-    initialResult.targetSchemaVersion = "6";
+    initialResult.migrationsExecuted = 7;
+    initialResult.targetSchemaVersion = "7";
     var rerunResult = new MigrateResult("12.11.0", "tayt", "tayt", "PostgreSQL");
     rerunResult.migrationsExecuted = 0;
-    rerunResult.targetSchemaVersion = "6";
+    rerunResult.targetSchemaVersion = "7";
     when(flyway.migrate()).thenReturn(initialResult, rerunResult);
     var configuration = stubRealConfiguration();
     var executor = FlywayMigrationExecutor.create(() -> configuration);
@@ -131,8 +131,8 @@ final class FlywayMigrationExecutorTest {
     var firstOutcome = executor.execute(SAMPLE_CONFIG);
     var secondOutcome = executor.execute(SAMPLE_CONFIG);
 
-    assertThat(firstOutcome).isEqualTo(new MigrationOutcome.Succeeded(6, "6"));
-    assertThat(secondOutcome).isEqualTo(new MigrationOutcome.Succeeded(0, "6"));
+    assertThat(firstOutcome).isEqualTo(new MigrationOutcome.Succeeded(7, "7"));
+    assertThat(secondOutcome).isEqualTo(new MigrationOutcome.Succeeded(0, "7"));
   }
 
   @Test
@@ -155,6 +155,8 @@ final class FlywayMigrationExecutorTest {
             "/db/migration/V5__add_instance_admins_and_studios.sql");
     var v6Resource =
         FlywayMigrationExecutorTest.class.getResource("/db/migration/V6__add_studio_invites.sql");
+    var v7Resource =
+        FlywayMigrationExecutorTest.class.getResource("/db/migration/V7__add_studio_requests.sql");
     var logbackResource = FlywayMigrationExecutorTest.class.getResource("/logback.xml");
 
     assertThat(executor).isInstanceOf(DefaultFlywayMigrationExecutor.class);
@@ -164,6 +166,7 @@ final class FlywayMigrationExecutorTest {
     assertThat(v4Resource).isNotNull();
     assertThat(v5Resource).isNotNull();
     assertThat(v6Resource).isNotNull();
+    assertThat(v7Resource).isNotNull();
     assertThat(logbackResource).isNotNull();
   }
 

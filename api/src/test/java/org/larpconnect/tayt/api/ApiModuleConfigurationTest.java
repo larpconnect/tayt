@@ -14,6 +14,7 @@ import org.larpconnect.tayt.api.health.HealthStatus;
 import org.larpconnect.tayt.api.profile.ProfileService;
 import org.larpconnect.tayt.api.profile.PronounPresetService;
 import org.larpconnect.tayt.api.studio.StudioInviteService;
+import org.larpconnect.tayt.api.studio.StudioRequestService;
 import org.larpconnect.tayt.api.studio.StudioService;
 import org.springframework.beans.factory.BeanCreationException;
 import org.springframework.boot.availability.ApplicationAvailability;
@@ -171,6 +172,8 @@ final class ApiModuleConfigurationTest {
     var studioController = configuration.studioController(new StubStudioService(), settings);
     var studioInviteController =
         configuration.studioInviteController(new StubStudioInviteService(), settings);
+    var studioRequestController =
+        configuration.studioRequestController(new StubStudioRequestService(), settings);
 
     var response = controller.session(null, new HttpHeaders());
 
@@ -179,6 +182,7 @@ final class ApiModuleConfigurationTest {
     assertThat(presetController).isNotNull();
     assertThat(studioController).isNotNull();
     assertThat(studioInviteController).isNotNull();
+    assertThat(studioRequestController).isNotNull();
     var securityFilter = configuration.apiSecurityHeadersFilter();
     var traceFilter = configuration.apiTraceIdFilter();
     var mutationFilter = configuration.apiMutationGuardFilter();
@@ -200,6 +204,7 @@ final class ApiModuleConfigurationTest {
     context.registerBean(PronounPresetService.class, StubPronounPresetService::new);
     context.registerBean(StudioService.class, StubStudioService::new);
     context.registerBean(StudioInviteService.class, StubStudioInviteService::new);
+    context.registerBean(StudioRequestService.class, StubStudioRequestService::new);
     context.register(ApiModuleConfiguration.class);
     context.refresh();
     return context;

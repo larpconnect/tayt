@@ -15,12 +15,15 @@ import java.util.Locale;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import org.jspecify.annotations.Nullable;
 
 final class ServingStackClient implements AutoCloseable {
 
   private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(5);
   private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(10);
+  private static final Duration CONCURRENT_RESULT_TIMEOUT = Duration.ofSeconds(30);
 
   private final HttpClient httpClient;
   private final String baseUrl;
@@ -163,13 +166,15 @@ final class ServingStackClient implements AutoCloseable {
 
   private static HttpProbeResponse awaitFuture(Future<HttpProbeResponse> future, String path) {
     try {
-      return future.get();
+      return future.get(CONCURRENT_RESULT_TIMEOUT.toSeconds(), TimeUnit.SECONDS);
     } catch (InterruptedException ex) {
       Thread.currentThread().interrupt();
       throw new IllegalStateException("Interrupted awaiting concurrent GET " + path, ex);
     } catch (ExecutionException ex) {
       throw new IllegalStateException(
           "Concurrent GET " + path + " failed", ex.getCause() != null ? ex.getCause() : ex);
+    } catch (TimeoutException ex) {
+      throw new IllegalStateException("Timed out awaiting concurrent GET " + path, ex);
     }
   }
 

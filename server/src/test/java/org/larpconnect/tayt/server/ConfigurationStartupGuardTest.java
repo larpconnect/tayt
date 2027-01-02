@@ -18,11 +18,23 @@ import org.springframework.core.env.StandardEnvironment;
 
 final class ConfigurationStartupGuardTest {
   @Test
-  void afterPropertiesSet_defaultOmittedSubBulkheadsWithAdminLimit4_passes() {
-    var env = environmentWith(Map.of("tayt.auth.admin.max-concurrency", "4"));
-    var guard = ConfigurationStartupGuard.create(env, databaseSettings(10, 5));
+  void afterPropertiesSet_defaultOmittedSubBulkheadsWithAdminLimit5AndPool6_passes() {
+    var env = environmentWith(Map.of("tayt.auth.admin.max-concurrency", "5"));
+    var guard = ConfigurationStartupGuard.create(env, databaseSettings(10, 6));
 
     assertThatCode(guard::afterPropertiesSet).doesNotThrowAnyException();
+  }
+
+  @Test
+  void afterPropertiesSet_defaultAdminConcurrencyAtOrAboveAdminPool_failsClosed() {
+    var env = environmentWith(Map.of());
+    var guard = ConfigurationStartupGuard.create(env, databaseSettings(10, 5));
+
+    assertThatThrownBy(guard::afterPropertiesSet)
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessage(
+            "tayt.auth.admin.max-concurrency (5) must be at least 1 and strictly less than"
+                + " tayt.database.admin.max-pool-size (5)");
   }
 
   @Test
@@ -30,34 +42,42 @@ final class ConfigurationStartupGuardTest {
     var env =
         environmentWith(
             Map.of(
-                "tayt.auth.admin.max-concurrency", "7",
+                "tayt.auth.admin.max-concurrency", "9",
                 "tayt.studios.create.max-concurrency", "2",
                 "tayt.studios.invites.max-concurrency", "2",
-                "tayt.studios.invites.inspect.max-concurrency", "2"));
-    var guard = ConfigurationStartupGuard.create(env, databaseSettings(10, 8));
+                "tayt.studios.invites.inspect.max-concurrency", "2",
+                "tayt.studios.requests.max-concurrency", "2"));
+    var guard = ConfigurationStartupGuard.create(env, databaseSettings(10, 10));
 
     assertThatCode(guard::afterPropertiesSet).doesNotThrowAnyException();
   }
 
   @ParameterizedTest
   @CsvSource({
-    "4, 2, 1, 1, 4",
-    "4, 1, 2, 1, 4",
-    "4, 1, 1, 2, 4",
-    "4, 2, 2, 1, 5",
-    "4, 3, 2, 2, 7",
-    "3, 1, 1, 1, 3"
+    "5, 2, 1, 1, 1, 5",
+    "5, 1, 2, 1, 1, 5",
+    "5, 1, 1, 2, 1, 5",
+    "5, 1, 1, 1, 2, 5",
+    "5, 2, 2, 1, 1, 6",
+    "5, 3, 2, 2, 2, 9",
+    "4, 1, 1, 1, 1, 4"
   })
   void afterPropertiesSet_combinedStudioAdminSubBulkheadsAtOrAboveAdminLimit_failsClosed(
-      int adminLimit, int createLimit, int invitesLimit, int inspectLimit, int expectedSum) {
+      int adminLimit,
+      int createLimit,
+      int invitesLimit,
+      int inspectLimit,
+      int requestsLimit,
+      int expectedSum) {
     var env =
         environmentWith(
             Map.of(
                 "tayt.auth.admin.max-concurrency", String.valueOf(adminLimit),
                 "tayt.studios.create.max-concurrency", String.valueOf(createLimit),
                 "tayt.studios.invites.max-concurrency", String.valueOf(invitesLimit),
-                "tayt.studios.invites.inspect.max-concurrency", String.valueOf(inspectLimit)));
-    var guard = ConfigurationStartupGuard.create(env, databaseSettings(10, 5));
+                "tayt.studios.invites.inspect.max-concurrency", String.valueOf(inspectLimit),
+                "tayt.studios.requests.max-concurrency", String.valueOf(requestsLimit)));
+    var guard = ConfigurationStartupGuard.create(env, databaseSettings(10, 6));
 
     assertThatThrownBy(guard::afterPropertiesSet)
         .isInstanceOf(IllegalStateException.class)
@@ -69,6 +89,8 @@ final class ConfigurationStartupGuardTest {
                 + invitesLimit
                 + " + tayt.studios.invites.inspect.max-concurrency="
                 + inspectLimit
+                + " + tayt.studios.requests.max-concurrency="
+                + requestsLimit
                 + " = "
                 + expectedSum
                 + ") must be strictly less than tayt.auth.admin.max-concurrency ("
@@ -77,30 +99,32 @@ final class ConfigurationStartupGuardTest {
   }
 
   @Test
-  void afterPropertiesSet_omittedSubBulkheadsWithAdminLimit3_failsCombinedSumCheck() {
-    var env = environmentWith(Map.of("tayt.auth.admin.max-concurrency", "3"));
-    var guard = ConfigurationStartupGuard.create(env, databaseSettings(10, 5));
+  void afterPropertiesSet_omittedSubBulkheadsWithAdminLimit4_failsCombinedSumCheck() {
+    var env = environmentWith(Map.of("tayt.auth.admin.max-concurrency", "4"));
+    var guard = ConfigurationStartupGuard.create(env, databaseSettings(10, 6));
 
     assertThatThrownBy(guard::afterPropertiesSet)
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining(
-            "= 3) must be strictly less than tayt.auth.admin.max-concurrency (3)");
+            "= 4) must be strictly less than tayt.auth.admin.max-concurrency (4)");
   }
 
   @ParameterizedTest
   @CsvSource({
     "tayt.studios.create.max-concurrency, 0",
-    "tayt.studios.create.max-concurrency, 4",
+    "tayt.studios.create.max-concurrency, 5",
     "tayt.studios.invites.max-concurrency, 0",
-    "tayt.studios.invites.max-concurrency, 4",
+    "tayt.studios.invites.max-concurrency, 5",
     "tayt.studios.invites.inspect.max-concurrency, 0",
-    "tayt.studios.invites.inspect.max-concurrency, 4"
+    "tayt.studios.invites.inspect.max-concurrency, 5",
+    "tayt.studios.requests.max-concurrency, 0",
+    "tayt.studios.requests.max-concurrency, 5"
   })
   void afterPropertiesSet_individualStudioAdminSubBulkheadOutOfBounds_failsClosed(
       String key, int value) {
     var env =
-        environmentWith(Map.of("tayt.auth.admin.max-concurrency", "4", key, String.valueOf(value)));
-    var guard = ConfigurationStartupGuard.create(env, databaseSettings(10, 5));
+        environmentWith(Map.of("tayt.auth.admin.max-concurrency", "5", key, String.valueOf(value)));
+    var guard = ConfigurationStartupGuard.create(env, databaseSettings(10, 6));
 
     assertThatThrownBy(guard::afterPropertiesSet)
         .isInstanceOf(IllegalStateException.class)
@@ -109,7 +133,7 @@ final class ConfigurationStartupGuardTest {
                 + " ("
                 + value
                 + ") must be at least 1 and strictly less than"
-                + " tayt.auth.admin.max-concurrency (4)");
+                + " tayt.auth.admin.max-concurrency (5)");
   }
 
   @Test
@@ -123,7 +147,7 @@ final class ConfigurationStartupGuardTest {
             Map.of(
                 ConfigurationStartupGuard.CONFIG_FILE_ENV, yamlFile.toString(),
                 ConfigurationStartupGuard.SECRETS_DIR_ENV, secretsDir.toString()));
-    var guard = ConfigurationStartupGuard.create(env, databaseSettings(10, 5));
+    var guard = ConfigurationStartupGuard.create(env, databaseSettings(10, 6));
 
     assertThatCode(guard::afterPropertiesSet).doesNotThrowAnyException();
   }

@@ -7,7 +7,10 @@ import static java.util.Arrays.stream;
 import com.google.common.base.Splitter;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
+import com.tngtech.archunit.base.DescribedPredicate;
+import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
+import com.tngtech.archunit.core.domain.Source;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
 import com.tngtech.archunit.core.importer.Location;
@@ -68,6 +71,26 @@ final class ArchitectureClasspath {
       importer = importer.withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_PACKAGE_INFOS);
     }
     return importer.importLocations(locs);
+  }
+
+  static JavaClasses filterClasses(
+      JavaClasses source, boolean excludePackageInfos, Predicate<ModuleLoc> filter) {
+    return source.that(
+        DescribedPredicate.describe(
+            "classes matching module filter",
+            cls -> matchesFilter(cls, excludePackageInfos, filter)));
+  }
+
+  private static boolean matchesFilter(
+      JavaClass cls, boolean excludePackageInfos, Predicate<ModuleLoc> filter) {
+    if (excludePackageInfos && "package-info".equals(cls.getSimpleName())) {
+      return false;
+    }
+    return cls.getSource()
+        .map(Source::getUri)
+        .flatMap(uri -> parseModuleLoc(Location.of(uri), uri.toString()))
+        .filter(filter)
+        .isPresent();
   }
 
   static Optional<ModuleLoc> parseModuleLoc(Location loc, String uriText) {

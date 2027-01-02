@@ -32,6 +32,9 @@ const SAMPLE_POLICY: StudioRegistrationPolicy = {
   maxOwnedStudiosPerUser: 3,
   ownedStudioCount: 0,
   canCreateStudio: true,
+  maxOpenRequestsPerUser: 1,
+  openRequestCount: 0,
+  canRequestStudio: false,
 };
 
 const SAMPLE_PROFILE: Profile = {
@@ -173,6 +176,9 @@ describe("SignedInWorkspaceCard", () => {
         maxOwnedStudiosPerUser: 3,
         ownedStudioCount: 0,
         canCreateStudio: true,
+        maxOpenRequestsPerUser: 1,
+        openRequestCount: 0,
+        canRequestStudio: false,
       },
       profile: SAMPLE_PROFILE,
     });
@@ -419,6 +425,9 @@ describe("SignedInWorkspaceCard", () => {
         maxOwnedStudiosPerUser: 3,
         ownedStudioCount: 0,
         canCreateStudio: false,
+        maxOpenRequestsPerUser: 1,
+        openRequestCount: 0,
+        canRequestStudio: false,
       },
       profile: SAMPLE_PROFILE,
       pendingInvite: {

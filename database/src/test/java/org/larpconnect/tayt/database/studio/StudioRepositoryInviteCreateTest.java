@@ -56,7 +56,7 @@ final class StudioRepositoryInviteCreateTest {
   }
 
   @Test
-  void createStudio_withValidInviteInRestrictedMode_locksUsersThenInviteAndSkipsQuota() {
+  void createStudio_withValidInviteInAdminApprovalMode_locksUsersThenInviteAndReservesAlias() {
     adminJdbcClient
         .enqueueQueryRow(lockedUserRow(ACTOR_ID))
         .enqueueQueryRow(eligibilityRow(false, true))
@@ -65,12 +65,14 @@ final class StudioRepositoryInviteCreateTest {
         .enqueueUpdate(1)
         .enqueueUpdate(1)
         .enqueueUpdate(1)
+        .enqueueUpdate(1)
         .enqueueUpdate(1);
     var repository = createRepository();
 
     var outcome =
         repository.createStudio(
-            inviteCommand(Optional.of("Invited studio description."), false, 1));
+            inviteCommand(
+                Optional.of("Invited studio description."), StudioCreationMode.ADMIN_APPROVAL, 1));
 
     assertThat(outcome)
         .isEqualTo(
@@ -94,7 +96,7 @@ final class StudioRepositoryInviteCreateTest {
 
   private void assertInviteCreationStatements() {
     var statements = adminJdbcClient.executedStatements();
-    assertThat(statements).hasSize(8);
+    assertThat(statements).hasSize(9);
     assertThat(statements).allSatisfy(stmt -> assertThat(stmt.transactionActive()).isTrue());
     assertThat(statements.get(0).sql())
         .contains("FROM tayt_user.users")
@@ -111,12 +113,14 @@ final class StudioRepositoryInviteCreateTest {
         .contains("tayt_user.user_emails")
         .contains("tayt_user.user_email_verifications");
     assertThat(statements).noneMatch(stmt -> stmt.sql().contains("COUNT(*)"));
-    assertThat(statements.get(4).sql()).contains("INSERT INTO tayt_user.studios");
-    assertThat(statements.get(5).sql()).contains("INSERT INTO tayt_user.studio_descriptions");
-    assertThat(statements.get(6).sql()).contains("INSERT INTO tayt_user.studio_admins");
-    assertThat(statements.get(7).sql())
+    assertThat(statements.get(4).sql()).contains("INSERT INTO tayt_admin.reserved_studio_aliases");
+    assertThat(statements.get(4).namedParams()).containsEntry("alias", "emerald-troupe");
+    assertThat(statements.get(5).sql()).contains("INSERT INTO tayt_user.studios");
+    assertThat(statements.get(6).sql()).contains("INSERT INTO tayt_user.studio_descriptions");
+    assertThat(statements.get(7).sql()).contains("INSERT INTO tayt_user.studio_admins");
+    assertThat(statements.get(8).sql())
         .contains("INSERT INTO tayt_admin.studio_invite_redemptions");
-    assertThat(statements.get(7).namedParams())
+    assertThat(statements.get(8).namedParams())
         .containsEntry("inviteId", INVITE_ID.value())
         .containsEntry("studioId", STUDIO_ID.value())
         .containsEntry("redeemedByUserId", ACTOR_ID.value())
@@ -132,10 +136,12 @@ final class StudioRepositoryInviteCreateTest {
         .enqueueQueryRow(redemptionStateRow(false, false, false, false))
         .enqueueUpdate(1)
         .enqueueUpdate(1)
+        .enqueueUpdate(1)
         .enqueueUpdate(1);
     var repository = createRepository();
 
-    var outcome = repository.createStudio(inviteCommand(Optional.empty(), true, 1));
+    var outcome =
+        repository.createStudio(inviteCommand(Optional.empty(), StudioCreationMode.SELF_SERVE, 1));
 
     assertThat(outcome)
         .isEqualTo(
@@ -150,7 +156,7 @@ final class StudioRepositoryInviteCreateTest {
                     NOW,
                     NOW),
                 Optional.of(INVITE_ID)));
-    assertThat(adminJdbcClient.executedStatements()).hasSize(7);
+    assertThat(adminJdbcClient.executedStatements()).hasSize(8);
     assertThat(adminJdbcClient.hasPendingOutcomes()).isFalse();
   }
 
@@ -164,9 +170,12 @@ final class StudioRepositoryInviteCreateTest {
         .enqueueQueryRow(eligibilityRow(true, false));
     var repository = createRepository();
 
-    var missingActor = repository.createStudio(inviteCommand(Optional.empty(), false, 1));
-    var regularNotOnboarded = repository.createStudio(inviteCommand(Optional.empty(), false, 1));
-    var adminNotOnboarded = repository.createStudio(inviteCommand(Optional.empty(), false, 1));
+    var missingActor =
+        repository.createStudio(inviteCommand(Optional.empty(), StudioCreationMode.INVITE_ONLY, 1));
+    var regularNotOnboarded =
+        repository.createStudio(inviteCommand(Optional.empty(), StudioCreationMode.INVITE_ONLY, 1));
+    var adminNotOnboarded =
+        repository.createStudio(inviteCommand(Optional.empty(), StudioCreationMode.INVITE_ONLY, 1));
 
     assertThat(missingActor).isEqualTo(new CreateStudioOutcome.ActorNotFound());
     assertThat(regularNotOnboarded).isEqualTo(new CreateStudioOutcome.OnboardingRequired());
@@ -201,15 +210,25 @@ final class StudioRepositoryInviteCreateTest {
         .enqueueQueryRow(redemptionStateRow(false, false, true, false));
     var repository = createRepository();
 
-    assertThat(repository.createStudio(inviteCommand(Optional.empty(), false, 1)))
+    assertThat(
+            repository.createStudio(
+                inviteCommand(Optional.empty(), StudioCreationMode.INVITE_ONLY, 1)))
         .isEqualTo(new CreateStudioOutcome.InviteNotFound());
-    assertThat(repository.createStudio(inviteCommand(Optional.empty(), false, 1)))
+    assertThat(
+            repository.createStudio(
+                inviteCommand(Optional.empty(), StudioCreationMode.INVITE_ONLY, 1)))
         .isEqualTo(new CreateStudioOutcome.InviteAlreadyRedeemed());
-    assertThat(repository.createStudio(inviteCommand(Optional.empty(), false, 1)))
+    assertThat(
+            repository.createStudio(
+                inviteCommand(Optional.empty(), StudioCreationMode.INVITE_ONLY, 1)))
         .isEqualTo(new CreateStudioOutcome.InviteRevoked());
-    assertThat(repository.createStudio(inviteCommand(Optional.empty(), false, 1)))
+    assertThat(
+            repository.createStudio(
+                inviteCommand(Optional.empty(), StudioCreationMode.INVITE_ONLY, 1)))
         .isEqualTo(new CreateStudioOutcome.InviteExpired());
-    assertThat(repository.createStudio(inviteCommand(Optional.empty(), false, 1)))
+    assertThat(
+            repository.createStudio(
+                inviteCommand(Optional.empty(), StudioCreationMode.INVITE_ONLY, 1)))
         .isEqualTo(new CreateStudioOutcome.InviteEmailMismatch());
 
     assertThat(adminTxManager.commitCount()).isEqualTo(5);
@@ -219,7 +238,7 @@ final class StudioRepositoryInviteCreateTest {
   }
 
   @Test
-  void createStudio_duplicateAliasOrRedemptionFailure_rollsBackWithoutConsumingInvite() {
+  void createStudio_reservedAliasConflictOrRedemptionFailure_rollsBackWithoutConsumingInvite() {
     adminJdbcClient
         .enqueueQueryRow(lockedUserRow(ACTOR_ID))
         .enqueueQueryRow(eligibilityRow(false, true))
@@ -227,11 +246,13 @@ final class StudioRepositoryInviteCreateTest {
         .enqueueQueryRow(redemptionStateRow(false, false, false, false))
         .enqueueFailure(
             new DuplicateKeyException(
-                "ERROR: duplicate key value violates unique constraint \"studios_alias_key\""))
+                "ERROR: duplicate key value violates unique constraint"
+                    + " \"reserved_studio_aliases_pkey\""))
         .enqueueQueryRow(lockedUserRow(ACTOR_ID))
         .enqueueQueryRow(eligibilityRow(false, true))
         .enqueueQueryRow(lockedInviteRow(INVITE_ID, FUTURE_EXPIRE))
         .enqueueQueryRow(redemptionStateRow(false, false, false, false))
+        .enqueueUpdate(1)
         .enqueueUpdate(1)
         .enqueueUpdate(1)
         .enqueueFailure(
@@ -239,14 +260,19 @@ final class StudioRepositoryInviteCreateTest {
                 "redemption failed", new SQLException("studio_invite_redemptions_pkey", "23505")));
     var repository = createRepository();
 
-    var aliasConflict = repository.createStudio(inviteCommand(Optional.empty(), false, 1));
+    var aliasConflict =
+        repository.createStudio(
+            inviteCommand(Optional.empty(), StudioCreationMode.ADMIN_APPROVAL, 1));
     assertThat(aliasConflict).isEqualTo(new CreateStudioOutcome.AliasAlreadyExists());
     assertThat(adminTxManager.rollbackCount()).isEqualTo(1);
     assertThat(adminTxManager.commitCount()).isZero();
     assertThat(adminJdbcClient.executedStatements())
+        .noneMatch(stmt -> stmt.sql().contains("INSERT INTO tayt_user.studios"))
         .noneMatch(stmt -> stmt.sql().contains("INSERT INTO tayt_admin.studio_invite_redemptions"));
 
-    assertThatThrownBy(() -> repository.createStudio(inviteCommand(Optional.empty(), false, 1)))
+    assertThatThrownBy(() ->
+            repository.createStudio(
+                inviteCommand(Optional.empty(), StudioCreationMode.ADMIN_APPROVAL, 1)))
         .isInstanceOf(DataIntegrityViolationException.class);
     assertThat(adminTxManager.rollbackCount()).isEqualTo(2);
     assertThat(adminTxManager.commitCount()).isZero();
@@ -263,16 +289,18 @@ final class StudioRepositoryInviteCreateTest {
         .enqueueQueryRow(redemptionStateRow(false, false, false, false))
         .enqueueUpdate(1)
         .enqueueUpdate(1)
+        .enqueueUpdate(1)
         .enqueueUpdate(1);
     var repository = createRepository();
 
-    var outcome = repository.createStudio(inviteCommand(Optional.empty(), false, 1));
+    var outcome =
+        repository.createStudio(inviteCommand(Optional.empty(), StudioCreationMode.ADMIN_ONLY, 1));
 
     assertThat(outcome).isInstanceOf(CreateStudioOutcome.Created.class);
     var clampedRedeemTime =
         (OffsetDateTime)
             requireNonNull(
-                adminJdbcClient.executedStatements().get(6).namedParams().get("redeemedAt"),
+                adminJdbcClient.executedStatements().get(7).namedParams().get("redeemedAt"),
                 "redeemedAt parameter must be bound");
     assertThat(clampedRedeemTime)
         .isEqualTo(OffsetDateTime.ofInstant(futureCreatedAt, ZoneOffset.UTC));
@@ -300,7 +328,7 @@ final class StudioRepositoryInviteCreateTest {
   }
 
   private static CreateStudioCommand inviteCommand(
-      Optional<String> description, boolean allowSelfServe, int maxOwnedStudiosPerUser) {
+      Optional<String> description, StudioCreationMode mode, int maxOwnedStudiosPerUser) {
     return new CreateStudioCommand(
         ACTOR_ID,
         STUDIO_ID,
@@ -310,7 +338,7 @@ final class StudioRepositoryInviteCreateTest {
         description,
         Optional.empty(),
         Optional.of(TOKEN_HASH),
-        allowSelfServe,
+        mode,
         maxOwnedStudiosPerUser,
         NOW);
   }

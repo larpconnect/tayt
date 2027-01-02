@@ -14,6 +14,9 @@ const VALID_POLICY = {
   maxOwnedStudiosPerUser: 3,
   ownedStudioCount: 1,
   canCreateStudio: true,
+  maxOpenRequestsPerUser: 1,
+  openRequestCount: 0,
+  canRequestStudio: false,
 };
 
 describe("fetchAuthSession", () => {

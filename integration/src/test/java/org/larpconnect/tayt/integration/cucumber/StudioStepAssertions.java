@@ -60,6 +60,37 @@ final class StudioStepAssertions {
         .isEqualTo(expectedCanCreate);
   }
 
+  static void assertSessionPolicyWithRequests(
+      OpenApiContractValidator validator,
+      HttpProbeResponse response,
+      boolean expectedInstanceAdmin,
+      String expectedMode,
+      int expectedMaxOwned,
+      int expectedOwnedCount,
+      boolean expectedCanCreate,
+      int expectedMaxOpenRequests,
+      int expectedOpenRequestCount,
+      boolean expectedCanRequest) {
+    assertSessionPolicy(
+        validator,
+        response,
+        expectedInstanceAdmin,
+        expectedMode,
+        expectedMaxOwned,
+        expectedOwnedCount,
+        expectedCanCreate);
+    var policy = jsonMapper.readTree(response.body()).path("studioRegistration");
+    assertThat(policy.path("maxOpenRequestsPerUser").asInt(-1))
+        .as("studioRegistration.maxOpenRequestsPerUser")
+        .isEqualTo(expectedMaxOpenRequests);
+    assertThat(policy.path("openRequestCount").asInt(-1))
+        .as("studioRegistration.openRequestCount")
+        .isEqualTo(expectedOpenRequestCount);
+    assertThat(policy.path("canRequestStudio").asBoolean(!expectedCanRequest))
+        .as("studioRegistration.canRequestStudio")
+        .isEqualTo(expectedCanRequest);
+  }
+
   static StudioWireSnapshot assertValidCreatedStudio(
       OpenApiContractValidator validator,
       HttpProbeResponse response,

@@ -8,6 +8,7 @@ import org.larpconnect.tayt.api.auth.AuthSessionService;
 import org.larpconnect.tayt.api.profile.ProfileService;
 import org.larpconnect.tayt.api.profile.PronounPresetService;
 import org.larpconnect.tayt.api.studio.StudioInviteService;
+import org.larpconnect.tayt.api.studio.StudioRequestService;
 import org.larpconnect.tayt.api.studio.StudioService;
 import org.larpconnect.tayt.common.crypto.OpaqueTokenGenerator;
 import org.larpconnect.tayt.common.id.UuidGenerator;
@@ -17,6 +18,7 @@ import org.larpconnect.tayt.database.pool.DatabaseConnectionSettings;
 import org.larpconnect.tayt.database.studio.InstanceAdminRepository;
 import org.larpconnect.tayt.database.studio.StudioInviteRepository;
 import org.larpconnect.tayt.database.studio.StudioRepository;
+import org.larpconnect.tayt.database.studio.StudioRequestRepository;
 import org.larpconnect.tayt.database.user.PronounPresetRepository;
 import org.larpconnect.tayt.database.user.UserAccountRepository;
 import org.larpconnect.tayt.server.auth.AdminAuthBulkhead;
@@ -33,12 +35,14 @@ import org.larpconnect.tayt.server.profile.DefaultProfileService;
 import org.larpconnect.tayt.server.profile.DefaultPronounPresetService;
 import org.larpconnect.tayt.server.security.TaytSecurityConfiguration;
 import org.larpconnect.tayt.server.studio.DefaultStudioInviteService;
+import org.larpconnect.tayt.server.studio.DefaultStudioRequestService;
 import org.larpconnect.tayt.server.studio.DefaultStudioService;
 import org.larpconnect.tayt.server.studio.InstanceAdminBootstrapService;
 import org.larpconnect.tayt.server.studio.StudioCreateBulkhead;
 import org.larpconnect.tayt.server.studio.StudioInviteBulkhead;
 import org.larpconnect.tayt.server.studio.StudioInviteInspectBulkhead;
 import org.larpconnect.tayt.server.studio.StudioReadBulkhead;
+import org.larpconnect.tayt.server.studio.StudioRequestBulkhead;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationRunner;
@@ -69,11 +73,7 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 public final class ServerApplication {
   private final Logger logger = LoggerFactory.getLogger(ServerApplication.class);
 
-  /**
-   * Launches the Tayt server application.
-   *
-   * @param args command-line arguments forwarded to Spring Boot
-   */
+  /** Launches the Tayt server application. */
   public static void main(String[] args) {
     SpringApplication.run(ServerApplication.class, args);
   }
@@ -81,10 +81,6 @@ public final class ServerApplication {
   /**
    * Registers the fail-closed {@link ConfigurationStartupGuard} validating explicit external
    * config/secret paths, forbidden migration/superuser keys, and bulkhead concurrency ceilings.
-   *
-   * @param environment Spring configurable environment
-   * @param databaseSettings validated dual-pool database settings
-   * @return configured {@link ConfigurationStartupGuard}
    */
   @Bean
   ConfigurationStartupGuard configurationStartupGuard(
@@ -92,22 +88,13 @@ public final class ServerApplication {
     return ConfigurationStartupGuard.create(environment, databaseSettings);
   }
 
-  /**
-   * Registers the {@link DrainFileHealthIndicator} watching the configured drain sentinel file.
-   *
-   * @param properties bound {@code tayt.health.*} properties
-   * @return configured {@link DrainFileHealthIndicator} bean
-   */
+  /** Registers the {@link DrainFileHealthIndicator} watching the configured drain sentinel file. */
   @Bean
   public DrainFileHealthIndicator drainFileHealthIndicator(HealthProperties properties) {
     return DrainFileHealthIndicator.create(properties.drainFilePath());
   }
 
-  /**
-   * Registers the system UTC {@link Clock} governing OIDC token validation and session expiry.
-   *
-   * @return UTC system clock
-   */
+  /** Registers the system UTC {@link Clock} governing OIDC token validation and session expiry. */
   @Bean
   public Clock clock() {
     return Clock.systemUTC();
@@ -115,9 +102,7 @@ public final class ServerApplication {
 
   /**
    * Registers the system {@link OpaqueTokenGenerator} for cryptographic state, nonce, PKCE
-   * verifier, and browser session tokens.
-   *
-   * @return configured {@link OpaqueTokenGenerator}
+   * verifier, invite, and browser session tokens.
    */
   @Bean
   public OpaqueTokenGenerator opaqueTokenGenerator() {
@@ -126,9 +111,6 @@ public final class ServerApplication {
 
   /**
    * Projects bound {@code tayt.admin.*} properties into immutable {@link AdminBootstrapSettings}.
-   *
-   * @param properties bound {@code tayt.admin.*} properties
-   * @return immutable validated {@link AdminBootstrapSettings}
    */
   @Bean
   public AdminBootstrapSettings adminBootstrapSettings(AdminProperties properties) {
@@ -138,9 +120,6 @@ public final class ServerApplication {
   /**
    * Projects bound {@code tayt.studios.*} properties into immutable {@link
    * StudioRegistrationSettings}.
-   *
-   * @param properties bound {@code tayt.studios.*} properties
-   * @return immutable validated {@link StudioRegistrationSettings}
    */
   @Bean
   public StudioRegistrationSettings studioRegistrationSettings(StudioProperties properties) {
@@ -149,9 +128,6 @@ public final class ServerApplication {
 
   /**
    * Projects bound {@code tayt.auth.google.*} properties into immutable {@link GoogleOidcSettings}.
-   *
-   * @param properties bound {@code tayt.auth.google.*} properties
-   * @return immutable validated {@link GoogleOidcSettings}
    */
   @Bean
   public GoogleOidcSettings googleOidcSettings(GoogleOidcProperties properties) {
@@ -183,35 +159,19 @@ public final class ServerApplication {
     }
   }
 
-  /**
-   * Registers the lazy {@link OidcDiscoveryClient}.
-   *
-   * @param settings immutable Google OIDC settings
-   * @return configured {@link OidcDiscoveryClient}
-   */
+  /** Registers the lazy {@link OidcDiscoveryClient}. */
   @Bean
   public OidcDiscoveryClient oidcDiscoveryClient(GoogleOidcSettings settings) {
     return OidcDiscoveryClient.create(settings);
   }
 
-  /**
-   * Registers the timeout-bounded {@link GoogleOidcClient} for authorization code exchange.
-   *
-   * @param settings immutable Google OIDC settings
-   * @return configured {@link GoogleOidcClient}
-   */
+  /** Registers the timeout-bounded {@link GoogleOidcClient} for authorization code exchange. */
   @Bean
   public GoogleOidcClient googleOidcClient(GoogleOidcSettings settings) {
     return GoogleOidcClient.create(settings);
   }
 
-  /**
-   * Registers the {@link OidcIdTokenVerifier} validating RS256 JWKS signatures and OIDC claims.
-   *
-   * @param settings immutable Google OIDC settings
-   * @param clock UTC clock
-   * @return configured {@link OidcIdTokenVerifier}
-   */
+  /** Registers the {@link OidcIdTokenVerifier} validating RS256 JWKS signatures and OIDC claims. */
   @Bean
   public OidcIdTokenVerifier oidcIdTokenVerifier(GoogleOidcSettings settings, Clock clock) {
     return OidcIdTokenVerifier.create(settings, clock);
@@ -220,12 +180,6 @@ public final class ServerApplication {
   /**
    * Registers the {@link AuthSessionService} projecting {@code @AuthenticationPrincipal} snapshots
    * and Studio registration policy metadata for {@code GET /api/auth/session}.
-   *
-   * @param settings immutable Google OIDC settings
-   * @param studioRegistrationSettings validated Studio registration settings
-   * @param authHttpSettings immutable HTTP authentication settings from {@code :api}
-   * @param userAccountRepository {@code tayt_user} RLS account repository
-   * @return configured {@link AuthSessionService}
    */
   @Bean
   public AuthSessionService authSessionService(
@@ -240,10 +194,7 @@ public final class ServerApplication {
 
   /**
    * Registers the shared request-path {@link AdminAuthBulkhead} bounding {@code tayt_admin}
-   * concurrency strictly below the 5-connection {@code adminDataSource} pool.
-   *
-   * @param adminAuthRepository {@code tayt_admin} auth repository
-   * @return configured {@link AdminAuthBulkhead}
+   * concurrency strictly below the 6-connection {@code adminDataSource} pool.
    */
   @Bean
   public AdminAuthBulkhead adminAuthBulkhead(AdminAuthRepository adminAuthRepository) {
@@ -253,11 +204,6 @@ public final class ServerApplication {
   /**
    * Registers the {@link InstanceAdminBootstrapService} reconciling {@code
    * tayt.admin.bootstrap-emails} at server startup.
-   *
-   * @param adminBootstrapSettings validated bootstrap email settings
-   * @param instanceAdminRepository {@code tayt_admin.instance_admins} repository
-   * @param clock UTC clock
-   * @return configured {@link InstanceAdminBootstrapService}
    */
   @Bean
   public InstanceAdminBootstrapService instanceAdminBootstrapService(
@@ -270,9 +216,6 @@ public final class ServerApplication {
 
   /**
    * Registers the startup {@link ApplicationRunner} triggering idempotent bootstrap reconciliation.
-   *
-   * @param instanceAdminBootstrapService Instance Admin bootstrap reconciler
-   * @return configured {@link ApplicationRunner}
    */
   @Bean
   public ApplicationRunner instanceAdminBootstrapRunner(
@@ -283,11 +226,6 @@ public final class ServerApplication {
   /**
    * Registers the {@link ProfileService} bridging {@code :api} singleton Profile and onboarding
    * controllers with dual-schema {@code :database} repositories.
-   *
-   * @param adminAuthBulkhead shared {@code tayt_admin} bulkhead for onboarding completion
-   * @param userAccountRepository {@code tayt_user} RLS account and profile repository
-   * @param clock UTC clock
-   * @return configured {@link ProfileService}
    */
   @Bean
   public ProfileService profileService(
@@ -300,9 +238,6 @@ public final class ServerApplication {
   /**
    * Registers the {@link PronounPresetService} serving curated {@code tayt_admin.pronoun_presets}
    * rows backed by a bounded Caffeine cache.
-   *
-   * @param pronounPresetRepository {@code tayt_user} read-only pronoun preset repository
-   * @return configured {@link PronounPresetService}
    */
   @Bean
   public PronounPresetService pronounPresetService(
@@ -311,26 +246,19 @@ public final class ServerApplication {
   }
 
   /**
-   * Registers the shared {@link StudioReadBulkhead} bounding {@code GET /api/v1/studios} and {@code
-   * GET /api/v1/studios/{studio}} reads behind one class-level {@code @ConcurrencyLimit} permit
-   * pool on {@code tayt_user}.
-   *
-   * @param studioRepository dual-pool Studio repository
-   * @return configured {@link StudioReadBulkhead}
+   * Registers the shared {@link StudioReadBulkhead} bounding {@code GET /api/v1/studios*} and
+   * {@code GET /api/v1/studioRequests?mine=true} reads behind one class-level
+   * {@code @ConcurrencyLimit} permit pool on {@code tayt_user}.
    */
   @Bean
-  public StudioReadBulkhead studioReadBulkhead(StudioRepository studioRepository) {
-    return StudioReadBulkhead.create(studioRepository);
+  public StudioReadBulkhead studioReadBulkhead(
+      StudioRepository studioRepository, StudioRequestRepository studioRequestRepository) {
+    return StudioReadBulkhead.create(studioRepository, studioRequestRepository);
   }
 
   /**
    * Registers the {@link StudioCreateBulkhead} bounding {@code POST /api/v1/studios} writes
-   * strictly below {@link AdminAuthBulkhead} so bursty Studio creation cannot starve session
-   * lookups, OIDC logins/callbacks, or logout revocations.
-   *
-   * @param adminAuthBulkhead shared {@code tayt_admin} bulkhead
-   * @param studioRepository dual-pool Studio repository
-   * @return configured {@link StudioCreateBulkhead}
+   * strictly below {@link AdminAuthBulkhead}.
    */
   @Bean
   public StudioCreateBulkhead studioCreateBulkhead(
@@ -341,13 +269,6 @@ public final class ServerApplication {
   /**
    * Registers the {@link StudioService} bridging {@code :api} Studio endpoints with class-level
    * {@link StudioCreateBulkhead} and {@link StudioReadBulkhead} protection.
-   *
-   * @param studioCreateBulkhead creation sub-bulkhead guarding {@code POST /api/v1/studios}
-   * @param studioReadBulkhead shared read bulkhead guarding {@code GET /api/v1/studios*}
-   * @param studioRegistrationSettings validated Studio registration settings
-   * @param uuidGenerator RFC 9562 UUIDv7/UUIDv4 generator
-   * @param clock UTC clock
-   * @return configured {@link StudioService}
    */
   @Bean
   public StudioService studioService(
@@ -363,10 +284,6 @@ public final class ServerApplication {
   /**
    * Registers the {@link StudioInviteBulkhead} bounding Instance Admin {@code POST/GET
    * /api/v1/studioInvites} and {@code :revoke} operations strictly below {@link AdminAuthBulkhead}.
-   *
-   * @param adminAuthBulkhead shared {@code tayt_admin} bulkhead
-   * @param studioInviteRepository {@code tayt_admin} Studio invite repository
-   * @return configured {@link StudioInviteBulkhead}
    */
   @Bean
   public StudioInviteBulkhead studioInviteBulkhead(
@@ -376,12 +293,7 @@ public final class ServerApplication {
 
   /**
    * Registers the {@link StudioInviteInspectBulkhead} bounding user-facing {@code POST
-   * /api/v1/studioInvites:inspect} calls strictly below {@link AdminAuthBulkhead} and isolated from
-   * Instance Admin invite management.
-   *
-   * @param adminAuthBulkhead shared {@code tayt_admin} bulkhead
-   * @param studioInviteRepository {@code tayt_admin} Studio invite repository
-   * @return configured {@link StudioInviteInspectBulkhead}
+   * /api/v1/studioInvites:inspect} calls strictly below {@link AdminAuthBulkhead}.
    */
   @Bean
   public StudioInviteInspectBulkhead studioInviteInspectBulkhead(
@@ -392,15 +304,6 @@ public final class ServerApplication {
   /**
    * Registers the {@link StudioInviteService} bridging {@code :api} Studio invite endpoints with
    * isolated {@link StudioInviteBulkhead} and {@link StudioInviteInspectBulkhead} protection.
-   *
-   * @param studioInviteBulkhead admin invite sub-bulkhead guarding {@code /api/v1/studioInvites}
-   *     and {@code :revoke}
-   * @param studioInviteInspectBulkhead inspect sub-bulkhead guarding {@code :inspect}
-   * @param studioRegistrationSettings validated Studio registration settings providing invite TTL
-   * @param opaqueTokenGenerator 256-bit random Base64URL token generator
-   * @param uuidGenerator RFC 9562 UUIDv7 generator
-   * @param clock UTC clock
-   * @return configured {@link StudioInviteService}
    */
   @Bean
   public StudioInviteService studioInviteService(
@@ -420,12 +323,37 @@ public final class ServerApplication {
   }
 
   /**
+   * Registers the {@link StudioRequestBulkhead} bounding {@code @AdminDatabase} {@code
+   * /api/v1/studioRequests*} operations strictly below {@link AdminAuthBulkhead}.
+   */
+  @Bean
+  public StudioRequestBulkhead studioRequestBulkhead(
+      AdminAuthBulkhead adminAuthBulkhead, StudioRequestRepository studioRequestRepository) {
+    return StudioRequestBulkhead.create(adminAuthBulkhead, studioRequestRepository);
+  }
+
+  /**
+   * Registers the {@link StudioRequestService} bridging {@code :api} Studio approval request
+   * endpoints with {@link StudioRequestBulkhead} and {@link StudioReadBulkhead} protection.
+   */
+  @Bean
+  public StudioRequestService studioRequestService(
+      StudioRequestBulkhead studioRequestBulkhead,
+      StudioReadBulkhead studioReadBulkhead,
+      StudioRegistrationSettings studioRegistrationSettings,
+      UuidGenerator uuidGenerator,
+      Clock clock) {
+    return DefaultStudioRequestService.create(
+        studioRequestBulkhead,
+        studioReadBulkhead,
+        studioRegistrationSettings,
+        uuidGenerator,
+        clock);
+  }
+
+  /**
    * Registers the bounded background {@link AuthExpiredRecordCleanupJob} pruning expired OAuth
    * handshake rows and sessions outside request paths.
-   *
-   * @param adminAuthRepository {@code tayt_admin} auth repository
-   * @param clock UTC clock
-   * @return configured {@link AuthExpiredRecordCleanupJob}
    */
   @Bean
   public AuthExpiredRecordCleanupJob authExpiredRecordCleanupJob(

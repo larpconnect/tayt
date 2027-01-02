@@ -362,7 +362,7 @@ final class StudioInviteServiceTest {
     var inspectBulkhead = StudioInviteInspectBulkhead.create(adminBulkhead, studioInviteRepository);
     var settings =
         new StudioRegistrationSettings(
-            StudioRegistrationMode.INVITE_ONLY, 3, INVITE_TTL, 3, 1, 1, 1);
+            StudioRegistrationMode.INVITE_ONLY, 3, 1, INVITE_TTL, 3, 1, 1, 1, 1);
     return DefaultStudioInviteService.create(
         inviteBulkhead,
         inspectBulkhead,

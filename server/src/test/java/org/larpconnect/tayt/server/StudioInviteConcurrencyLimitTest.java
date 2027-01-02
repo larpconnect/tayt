@@ -44,10 +44,11 @@ import org.springframework.test.web.servlet.client.RestTestClient;
     properties = {
       "management.server.port=0",
       "tayt.public-base-url=http://localhost:8080",
-      "tayt.auth.admin.max-concurrency=4",
+      "tayt.auth.admin.max-concurrency=5",
       "tayt.studios.create.max-concurrency=1",
       "tayt.studios.invites.max-concurrency=1",
-      "tayt.studios.invites.inspect.max-concurrency=1"
+      "tayt.studios.invites.inspect.max-concurrency=1",
+      "tayt.studios.requests.max-concurrency=1"
     })
 final class StudioInviteConcurrencyLimitTest {
   private static final String SESSION_TOKEN = "studio-invite-concurrency-session";
@@ -183,7 +184,7 @@ final class StudioInviteConcurrencyLimitTest {
         .thenReturn(
             Optional.of(
                 new UserAccountSnapshot(
-                    userId, publicId, "Ops Admin", "ops@skein.dev", true, true, 0)));
+                    userId, publicId, "Ops Admin", "ops@skein.dev", true, true, 0, 0)));
   }
 
   private static <T> T blockAndReturn(CountDownLatch entered, CountDownLatch release, T value)
