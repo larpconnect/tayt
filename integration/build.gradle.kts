@@ -77,6 +77,7 @@ val frontendInputs =
   }
 
 tasks.named<Test>("test") {
+  maxHeapSize = "2g"
   timeout.set(Duration.ofMinutes(20))
   mustRunAfter(project(":server").tasks.named("test"))
   testLogging {

@@ -118,7 +118,7 @@ plugins.withType<JavaPlugin> {
 
   tasks.withType<Test>().configureEach {
     useJUnitPlatform()
-    jvmArgs("--enable-preview")
+    jvmArgs("--enable-preview", "-XX:+ExitOnOutOfMemoryError")
     timeout.convention(java.time.Duration.ofMinutes(10))
     finalizedBy(jacocoTestReport)
   }
