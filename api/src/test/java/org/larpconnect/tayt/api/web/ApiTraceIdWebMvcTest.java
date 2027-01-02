@@ -18,6 +18,7 @@ import org.larpconnect.tayt.api.profile.ProfileService;
 import org.larpconnect.tayt.api.profile.PronounPresetService;
 import org.larpconnect.tayt.api.profile.TestProfileStubs;
 import org.larpconnect.tayt.api.studio.StudioInviteService;
+import org.larpconnect.tayt.api.studio.StudioRequestService;
 import org.larpconnect.tayt.api.studio.StudioService;
 import org.larpconnect.tayt.test.openapi.OpenApiContractValidator;
 import org.slf4j.MDC;
@@ -228,6 +229,11 @@ final class ApiTraceIdWebMvcTest {
     @Bean
     StudioInviteService studioInviteService() {
       return TestProfileStubs.emptyStudioInviteService();
+    }
+
+    @Bean
+    StudioRequestService studioRequestService() {
+      return TestProfileStubs.emptyStudioRequestService();
     }
   }
 

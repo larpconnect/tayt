@@ -22,6 +22,7 @@ import org.larpconnect.tayt.database.pool.DatabaseConnectionSettings;
 import org.larpconnect.tayt.database.studio.InstanceAdminRepository;
 import org.larpconnect.tayt.database.studio.StudioInviteRepository;
 import org.larpconnect.tayt.database.studio.StudioRepository;
+import org.larpconnect.tayt.database.studio.StudioRequestRepository;
 import org.larpconnect.tayt.database.tx.AdminTransactionRunner;
 import org.larpconnect.tayt.database.tx.UserRlsTransactionRunner;
 import org.larpconnect.tayt.database.user.PronounPresetRepository;
@@ -153,7 +154,7 @@ final class DatabaseModuleConfigurationTest {
       assertThat(settings.validationTimeoutMs()).isEqualTo(1000L);
       assertThat(settings.queryTimeoutSeconds()).isEqualTo(2);
       assertThat(settings.userMaxPoolSize()).isEqualTo(10);
-      assertThat(settings.adminMaxPoolSize()).isEqualTo(5);
+      assertThat(settings.adminMaxPoolSize()).isEqualTo(6);
 
       assertThat(context.getBeansOfType(HikariDataSource.class)).isEmpty();
       assertThat(context.getBeansOfType(DataSource.class))
@@ -177,7 +178,7 @@ final class DatabaseModuleConfigurationTest {
       adminHikari = (HikariDataSource) requireNonNull(adminProxy.getTargetDataSource());
 
       assertPoolProperties(userHikari, "tayt-user-pool", "tayt_user", 10);
-      assertPoolProperties(adminHikari, "tayt-admin-pool", "tayt_admin", 5);
+      assertPoolProperties(adminHikari, "tayt-admin-pool", "tayt_admin", 6);
     }
 
     assertThat(userHikari.isClosed()).isTrue();
@@ -207,6 +208,7 @@ final class DatabaseModuleConfigurationTest {
     assertThat(consumer.instanceAdminRepository()).isNotNull();
     assertThat(consumer.studioRepository()).isNotNull();
     assertThat(consumer.studioInviteRepository()).isNotNull();
+    assertThat(consumer.studioRequestRepository()).isNotNull();
   }
 
   private static void assertPoolProperties(
@@ -286,7 +288,7 @@ final class DatabaseModuleConfigurationTest {
     return new DatabaseProperties(
         "jdbc:postgresql://localhost:5432/tayt",
         new DatabaseProperties.UserPool("tayt_user", "", 10),
-        new DatabaseProperties.AdminPool("tayt_admin", "", 5),
+        new DatabaseProperties.AdminPool("tayt_admin", "", 6),
         new DatabaseProperties.Hikari(-1L, Duration.ofSeconds(2), Duration.ofSeconds(1)),
         Duration.ofSeconds(2),
         new DatabaseProperties.HealthProbe(Duration.ofSeconds(1)));
@@ -320,5 +322,6 @@ final class DatabaseModuleConfigurationTest {
       PronounPresetRepository pronounPresetRepository,
       InstanceAdminRepository instanceAdminRepository,
       StudioRepository studioRepository,
-      StudioInviteRepository studioInviteRepository) {}
+      StudioInviteRepository studioInviteRepository,
+      StudioRequestRepository studioRequestRepository) {}
 }

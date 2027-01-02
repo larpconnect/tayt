@@ -1,10 +1,12 @@
 import { Match, onSettled, Switch } from "solid-js";
+import type { AuthenticatedUser, StudioRegistrationPolicy } from "./api/authClient.ts";
 import { HealthStatusCard } from "./components/HealthStatusCard.tsx";
 import { OnboardingCard } from "./components/OnboardingCard.tsx";
 import type { PendingStudioInviteBannerProps } from "./components/PendingStudioInviteBanner.tsx";
 import { SignedInWorkspaceCard } from "./components/SignedInWorkspaceCard.tsx";
 import { SignedOutWelcomeCard } from "./components/SignedOutWelcomeCard.tsx";
 import { createSessionController } from "./state/sessionController.ts";
+import { shouldRenderStudioRequestSection } from "./state/studioRequestSessionActions.ts";
 
 export interface AppProps {
   readonly fetchImpl?: typeof fetch;
@@ -97,6 +99,47 @@ export function App(props: AppProps = {}) {
     };
   };
 
+  const myStudioRequestsProps = (
+    user: AuthenticatedUser,
+    studioRegistration: StudioRegistrationPolicy,
+  ) => {
+    const state = controller.myStudioRequests();
+    if (!shouldRenderStudioRequestSection(user, studioRegistration, state)) {
+      return null;
+    }
+    return {
+      requests: state.requests,
+      nextPageToken: state.nextPageToken,
+      requestsLoading: state.loading,
+      loadingMore: state.loadingMore,
+      requestsError: state.error,
+      cancellingIds: state.cancellingIds,
+      onRetryRequests: controller.handleRetryMyStudioRequests,
+      onLoadMoreRequests: () => void controller.handleLoadMoreMyStudioRequests(),
+      onCreateRequest: controller.handleCreateStudioRequest,
+      onCancelRequest: controller.handleCancelStudioRequest,
+    };
+  };
+
+  const adminStudioRequestsProps = () => {
+    const state = controller.adminStudioRequests();
+    return {
+      filter: state.filter,
+      requests: state.requests,
+      nextPageToken: state.nextPageToken,
+      requestsLoading: state.loading,
+      loadingMore: state.loadingMore,
+      requestsError: state.error,
+      approvingIds: state.approvingIds,
+      rejectingIds: state.rejectingIds,
+      onSelectFilter: controller.handleSelectAdminStudioRequestsFilter,
+      onRetryRequests: controller.handleRetryAdminStudioRequests,
+      onLoadMoreRequests: () => void controller.handleLoadMoreAdminStudioRequests(),
+      onApproveRequest: controller.handleApproveStudioRequest,
+      onRejectRequest: controller.handleRejectStudioRequest,
+    };
+  };
+
   return (
     <div class="min-h-screen">
       <header class="border-b border-slate-800/80 bg-slate-950/90">
@@ -155,7 +198,14 @@ export function App(props: AppProps = {}) {
                 logoutError={session().logoutError}
                 pendingInvite={pendingInviteBanner(true)}
                 usableInviteToken={usableInviteToken()}
+                myStudioRequests={myStudioRequestsProps(
+                  session().user,
+                  session().studioRegistration,
+                )}
                 adminInvites={session().user.instanceAdmin ? adminInvitesProps() : null}
+                adminStudioRequests={
+                  session().user.instanceAdmin ? adminStudioRequestsProps() : null
+                }
                 onLogout={() => void controller.handleLogout()}
                 onRetryProfile={controller.handleRetryProfile}
                 onEnsurePronounPresets={controller.handleEnsurePronounPresets}

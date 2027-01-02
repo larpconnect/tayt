@@ -12,6 +12,7 @@ import org.larpconnect.tayt.api.auth.AuthSessionService;
 import org.larpconnect.tayt.api.profile.ProfileService;
 import org.larpconnect.tayt.api.profile.PronounPresetService;
 import org.larpconnect.tayt.api.studio.StudioInviteService;
+import org.larpconnect.tayt.api.studio.StudioRequestService;
 import org.larpconnect.tayt.api.studio.StudioService;
 import org.larpconnect.tayt.test.openapi.OpenApiContractValidator;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -268,6 +269,11 @@ final class HealthzWebMvcTest {
     @Bean
     StudioInviteService studioInviteService() {
       return new StubStudioInviteService();
+    }
+
+    @Bean
+    StudioRequestService studioRequestService() {
+      return new StubStudioRequestService();
     }
   }
 }

@@ -67,34 +67,47 @@ final class DefaultAuthSessionServiceTest {
 
   @ParameterizedTest
   @CsvSource({
-    "ADMIN_ONLY,  3, false, false, 0, false",
-    "ADMIN_ONLY,  3, true,  false, 0, false",
-    "ADMIN_ONLY,  3, false, true,  5, true",
-    "ADMIN_ONLY,  3, true,  true,  3, true",
-    "INVITE_ONLY, 3, false, false, 0, false",
-    "INVITE_ONLY, 3, true,  false, 0, false",
-    "INVITE_ONLY, 3, false, true,  5, true",
-    "INVITE_ONLY, 3, true,  true,  3, true",
-    "SELF_SERVE,  3, false, false, 0, false",
-    "SELF_SERVE,  3, true,  false, 0, true",
-    "SELF_SERVE,  3, true,  false, 2, true",
-    "SELF_SERVE,  3, true,  false, 3, false",
-    "SELF_SERVE,  2, true,  true,  4, true"
+    "ADMIN_ONLY,     3, 1, false, false, 0, 0, false, false",
+    "ADMIN_ONLY,     3, 1, true,  false, 0, 1, false, false",
+    "ADMIN_ONLY,     3, 1, false, true,  5, 0, true,  false",
+    "ADMIN_ONLY,     3, 1, true,  true,  3, 0, true,  false",
+    "INVITE_ONLY,    3, 1, false, false, 0, 0, false, false",
+    "INVITE_ONLY,    3, 1, true,  false, 0, 0, false, false",
+    "INVITE_ONLY,    3, 1, false, true,  5, 0, true,  false",
+    "INVITE_ONLY,    3, 1, true,  true,  3, 0, true,  false",
+    "ADMIN_APPROVAL, 3, 1, false, false, 0, 0, false, false",
+    "ADMIN_APPROVAL, 3, 1, true,  false, 0, 0, false, true",
+    "ADMIN_APPROVAL, 3, 1, true,  false, 2, 0, false, true",
+    "ADMIN_APPROVAL, 3, 1, true,  false, 0, 1, false, false",
+    "ADMIN_APPROVAL, 3, 2, true,  false, 1, 1, false, true",
+    "ADMIN_APPROVAL, 3, 2, true,  false, 2, 1, false, false",
+    "ADMIN_APPROVAL, 3, 1, true,  false, 3, 0, false, false",
+    "ADMIN_APPROVAL, 3, 1, true,  true,  0, 0, true,  false",
+    "SELF_SERVE,     3, 1, false, false, 0, 0, false, false",
+    "SELF_SERVE,     3, 1, true,  false, 0, 0, true,  false",
+    "SELF_SERVE,     3, 1, true,  false, 2, 1, true,  false",
+    "SELF_SERVE,     3, 1, true,  false, 3, 0, false, false",
+    "SELF_SERVE,     2, 1, true,  true,  4, 0, true,  false"
   })
   void inspectSession_authenticatedPrincipal_projectsInstanceAdminAndStudioPolicyMatrix(
       StudioRegistrationMode mode,
       int maxOwnedStudiosPerUser,
+      int maxOpenRequestsPerUser,
       boolean onboardingCompleted,
       boolean instanceAdmin,
       int ownedStudioCount,
-      boolean expectedCanCreateStudio) {
+      int openRequestCount,
+      boolean expectedCanCreateStudio,
+      boolean expectedCanRequestStudio) {
     var principal = samplePrincipal();
     var studioSettings =
         new StudioRegistrationSettings(
             mode,
             maxOwnedStudiosPerUser,
+            maxOpenRequestsPerUser,
             StudioRegistrationSettings.DEFAULT_INVITE_TTL,
             3,
+            1,
             1,
             1,
             1);
@@ -108,7 +121,8 @@ final class DefaultAuthSessionServiceTest {
                     "alice@example.com",
                     onboardingCompleted,
                     instanceAdmin,
-                    ownedStudioCount)));
+                    ownedStudioCount,
+                    openRequestCount)));
 
     var result =
         DefaultAuthSessionService.create(
@@ -126,7 +140,13 @@ final class DefaultAuthSessionServiceTest {
                     onboardingCompleted,
                     instanceAdmin),
                 new StudioRegistrationPolicyResponse(
-                    mode, maxOwnedStudiosPerUser, ownedStudioCount, expectedCanCreateStudio)));
+                    mode,
+                    maxOwnedStudiosPerUser,
+                    ownedStudioCount,
+                    expectedCanCreateStudio,
+                    maxOpenRequestsPerUser,
+                    openRequestCount,
+                    expectedCanRequestStudio)));
   }
 
   @Test

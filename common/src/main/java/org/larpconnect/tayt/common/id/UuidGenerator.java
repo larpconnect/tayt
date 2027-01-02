@@ -37,6 +37,11 @@ public interface UuidGenerator {
     return new StudioInviteId(nextV7());
   }
 
+  /** Generates a new version-7 {@link StudioRequestId}. */
+  default StudioRequestId nextStudioRequestId() {
+    return new StudioRequestId(nextV7());
+  }
+
   /** Generates a new generic version-7 {@link EntityId}. */
   default EntityId nextEntityId() {
     return new EntityId(nextV7());

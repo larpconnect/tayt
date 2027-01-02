@@ -40,10 +40,12 @@ public interface StudioRepository {
    * UPDATE}) and checking Instance Admin and onboarding completion status. When {@code
    * inviteTokenHashBase64Url} is present, locks {@code tayt_admin.studio_invites} ({@code FOR NO
    * KEY UPDATE}), validates unredeemed/unrevoked/unexpired/email-restriction state, bypasses
-   * registration mode and quota limits, and inserts {@code tayt_admin.studio_invite_redemptions}
-   * atomically alongside {@code tayt_user.studios}, optional {@code tayt_user.studio_descriptions},
-   * and {@code tayt_user.studio_admins}. Rolls back the entire transaction on duplicate alias
-   * conflicts without leaking SQL details or consuming any submitted invite.
+   * registration mode and quota limits, claims {@code tayt_admin.reserved_studio_aliases}, and
+   * inserts {@code tayt_admin.studio_invite_redemptions} atomically alongside {@code
+   * tayt_user.studios}, optional {@code tayt_user.studio_descriptions}, and {@code
+   * tayt_user.studio_admins}. Rolls back the entire transaction on duplicate alias conflicts across
+   * active Studios or {@code PENDING} requests without leaking SQL details or consuming any
+   * submitted invite.
    *
    * @param command immutable validated Studio creation command
    * @return sealed {@link CreateStudioOutcome} describing success or policy/conflict rejection

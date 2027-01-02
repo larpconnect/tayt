@@ -46,7 +46,7 @@ import org.springframework.test.web.servlet.client.RestTestClient;
     properties = {
       "management.server.port=0",
       "tayt.public-base-url=http://localhost:8080",
-      "tayt.auth.admin.max-concurrency=4",
+      "tayt.auth.admin.max-concurrency=5",
       "tayt.studios.max-concurrency=1",
       "tayt.studios.create.max-concurrency=1",
       "tayt.studios.registration.mode=SELF_SERVE"
@@ -160,7 +160,7 @@ final class StudioConcurrencyLimitTest {
         .thenReturn(
             Optional.of(
                 new UserAccountSnapshot(
-                    userId, publicId, "Ada Lovelace", "ada@skein.dev", true, false, 0)));
+                    userId, publicId, "Ada Lovelace", "ada@skein.dev", true, false, 0, 0)));
     when(studioRepository.createStudio(any()))
         .thenAnswer(ignored ->
             blockAndReturn(

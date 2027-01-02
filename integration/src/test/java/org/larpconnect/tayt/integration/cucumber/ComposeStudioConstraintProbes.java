@@ -54,7 +54,8 @@ final class ComposeStudioConstraintProbes {
   }
 
   private static String buildValidStudioAndDescriptionSql() {
-    return studioInsertSql(
+    return "INSERT INTO tayt_admin.reserved_studio_aliases (alias) VALUES ('emerald-troupe');\n"
+        + studioInsertSql(
             VALID_STUDIO_V7, VALID_STUDIO_V4, "Emerald Troupe", "emerald-troupe", "now()")
         + "\nINSERT INTO tayt_user.studio_descriptions (studio_id, description, updated_at) "
         + "VALUES ('"
@@ -201,7 +202,8 @@ final class ComposeStudioConstraintProbes {
   }
 
   private static String descriptionInsertProbeSql(String descriptionSqlExpr) {
-    return studioInsertSql(VALID_STUDIO_V7, VALID_STUDIO_V4, "Emerald Troupe", "emerald", "now()")
+    return "INSERT INTO tayt_admin.reserved_studio_aliases (alias) VALUES ('emerald');\n"
+        + studioInsertSql(VALID_STUDIO_V7, VALID_STUDIO_V4, "Emerald Troupe", "emerald", "now()")
         + "\nINSERT INTO tayt_user.studio_descriptions (studio_id, description, updated_at) "
         + "VALUES ('"
         + VALID_STUDIO_V7

@@ -98,12 +98,18 @@ describe("App workspace studios creation and refresh", () => {
                 maxOwnedStudiosPerUser: 2,
                 ownedStudioCount: 2,
                 canCreateStudio: false,
+                maxOpenRequestsPerUser: 1,
+                openRequestCount: 0,
+                canRequestStudio: false,
               }
             : {
                 mode: "SELF_SERVE",
                 maxOwnedStudiosPerUser: 2,
                 ownedStudioCount: 1,
                 canCreateStudio: true,
+                maxOpenRequestsPerUser: 1,
+                openRequestCount: 0,
+                canRequestStudio: false,
               },
         });
       }
@@ -185,6 +191,9 @@ describe("App workspace studios creation and refresh", () => {
             maxOwnedStudiosPerUser: 3,
             ownedStudioCount: 0,
             canCreateStudio: true,
+            maxOpenRequestsPerUser: 1,
+            openRequestCount: 0,
+            canRequestStudio: false,
           },
         });
       }
@@ -210,6 +219,9 @@ describe("App workspace studios creation and refresh", () => {
       }
       if (input === "/api/v1/studioInvites?pageSize=20") {
         return jsonResponse(200, { studioInvites: [], nextPageToken: "" });
+      }
+      if (input === "/api/v1/studioRequests?state=PENDING&pageSize=20") {
+        return jsonResponse(200, { studioRequests: [] });
       }
       if (input === "/api/v1/studios" && init?.method === "POST") {
         createAttempts += 1;
@@ -303,6 +315,9 @@ describe("App workspace studios creation and refresh", () => {
               maxOwnedStudiosPerUser: 3,
               ownedStudioCount: 0,
               canCreateStudio: true,
+              maxOpenRequestsPerUser: 1,
+              openRequestCount: 0,
+              canRequestStudio: false,
             },
           });
         }

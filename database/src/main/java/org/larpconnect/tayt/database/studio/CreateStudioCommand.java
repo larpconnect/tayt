@@ -23,9 +23,8 @@ import org.larpconnect.tayt.common.id.UserId;
  *     inviteTokenHashBase64Url})
  * @param inviteTokenHashBase64Url optional canonical unpadded Base64URL encoding of a 32-byte
  *     {@code SHA-256} Studio invite token digest (mutually exclusive with {@code ownerEmail})
- * @param allowSelfServe whether uninvited self-serve creation is enabled for onboarded regular
- *     Users ({@code true} for {@code SELF_SERVE}, {@code false} for {@code ADMIN_ONLY} and {@code
- *     INVITE_ONLY})
+ * @param registrationMode active Studio registration mode ({@code ADMIN_ONLY}, {@code INVITE_ONLY},
+ *     {@code ADMIN_APPROVAL}, or {@code SELF_SERVE})
  * @param maxOwnedStudiosPerUser positive per-User Studio ownership limit for uninvited regular
  *     Users
  * @param now UTC creation timestamp applied to persisted rows
@@ -40,7 +39,7 @@ public record CreateStudioCommand(
     Optional<String> description,
     Optional<String> ownerEmail,
     Optional<String> inviteTokenHashBase64Url,
-    boolean allowSelfServe,
+    StudioCreationMode registrationMode,
     int maxOwnedStudiosPerUser,
     Instant now) {
   /**
@@ -80,8 +79,8 @@ public record CreateStudioCommand(
         + ownerEmail
         + ", inviteTokenHashBase64Url="
         + inviteTokenHashBase64Url.map(ignored -> "[REDACTED]")
-        + ", allowSelfServe="
-        + allowSelfServe
+        + ", registrationMode="
+        + registrationMode
         + ", maxOwnedStudiosPerUser="
         + maxOwnedStudiosPerUser
         + ", now="

@@ -189,11 +189,15 @@ public final class AuthFlowSupport {
   public static StudioRegistrationPolicyResponse toStudioRegistrationPolicy(
       UserAccountSnapshot account, StudioRegistrationSettings settings) {
     var canCreateStudio = canCreateStudio(account, settings);
+    var canRequestStudio = canRequestStudio(account, settings);
     return new StudioRegistrationPolicyResponse(
         settings.mode(),
         settings.maxOwnedStudiosPerUser(),
         account.ownedStudioCount(),
-        canCreateStudio);
+        canCreateStudio,
+        settings.maxOpenRequestsPerUser(),
+        account.openRequestCount(),
+        canRequestStudio);
   }
 
   private static boolean canCreateStudio(
@@ -202,6 +206,16 @@ public final class AuthFlowSupport {
         || (settings.mode() == StudioRegistrationMode.SELF_SERVE
             && account.onboardingCompleted()
             && account.ownedStudioCount() < settings.maxOwnedStudiosPerUser());
+  }
+
+  private static boolean canRequestStudio(
+      UserAccountSnapshot account, StudioRegistrationSettings settings) {
+    return !account.instanceAdmin()
+        && account.onboardingCompleted()
+        && settings.mode() == StudioRegistrationMode.ADMIN_APPROVAL
+        && account.openRequestCount() < settings.maxOpenRequestsPerUser()
+        && (long) account.ownedStudioCount() + account.openRequestCount()
+            < settings.maxOwnedStudiosPerUser();
   }
 
   /**

@@ -153,6 +153,7 @@ final class DefaultStudioRepository implements StudioRepository {
   }
 
   private void insertStudioRows(CreateStudioCommand command, UserId ownerUserId) {
+    adminQueries.insertReservedStudioAlias(command.alias());
     adminQueries.insertStudio(command);
     StudioDatabaseSupport.runIfPresent(
         command.description(),

@@ -86,7 +86,7 @@ tayt:
     admin:
       username: "tayt_admin"
       password: ""
-      max-pool-size: 5
+      max-pool-size: 6
     hikari:
       initialization-fail-timeout-ms: -1
       connection-timeout: 2s
@@ -107,21 +107,21 @@ tayt:
       authorization-request-ttl: 10m
       http-connect-timeout: 5s
       http-read-timeout: 5s
-    # Bounded below the 5-connection tayt_admin HikariCP pool so unauthenticated login starts
+    # Bounded below the 6-connection tayt_admin HikariCP pool so unauthenticated login starts
     # (which may block on cold OIDC discovery) reserve connections for session lookups, OAuth
     # callbacks, logout revocations, and readiness probes. Pair with per-client edge rate
     # limiting before alpha/beta.
     login:
       max-concurrency: 3
-    # Bounded below the 5-connection tayt_admin HikariCP pool so bursty auth, callback, logout,
+    # Bounded below the 6-connection tayt_admin HikariCP pool so bursty auth, callback, logout,
     # and onboarding calls on tayt_admin fail closed with HTTP 503 rather than exhausting
     # adminDataSource.
     admin:
-      max-concurrency: 4
+      max-concurrency: 5
     cleanup:
       interval: PT5M
       initial-delay: PT1M
-  # Bounded below the 5-connection tayt_admin HikariCP pool so authenticated profile and pronoun
+  # Bounded below the 6-connection tayt_admin HikariCP pool so authenticated profile and pronoun
   # preset requests cannot starve OIDC logins, callbacks, logout revocations, or readiness probes.
   profile:
     max-concurrency: 3
@@ -130,19 +130,21 @@ tayt:
   admin:
     bootstrap-emails: []
   # Bounded below the 10-connection @Primary tayt_user HikariCP RLS pool so authenticated Studio
-  # reads reserve headroom for session, profile, and health reads.
+  # and own-request reads reserve headroom for session, profile, and health reads.
   studios:
     registration:
       mode: ADMIN_ONLY
       max-owned-studios-per-user: 3
+      max-open-requests-per-user: 1
       invite-ttl: 7d
     max-concurrency: 3
-    # Sub-bulkheads executing through adminAuthBulkhead (tayt.auth.admin.max-concurrency=4,
-    # tayt_admin pool=5). Each limit must be >= 1 and strictly below tayt.auth.admin.max-concurrency,
-    # and their combined sum (1 + 1 + 1 = 3 < 4) must remain strictly below
+    # Sub-bulkheads executing through adminAuthBulkhead (tayt.auth.admin.max-concurrency=5,
+    # tayt_admin pool=6). Each limit must be >= 1 and strictly below tayt.auth.admin.max-concurrency,
+    # and their combined sum (1 + 1 + 1 + 1 = 4 < 5) must remain strictly below
     # tayt.auth.admin.max-concurrency so bursty Studio creation, Instance Admin invite management,
-    # and user-facing :inspect traffic fail closed with HTTP 503 while always reserving at least one
-    # adminAuthBulkhead permit for session lookups, OIDC logins/callbacks, and logout revocations.
+    # user-facing :inspect traffic, and Studio approval request operations fail closed with HTTP 503
+    # while always reserving at least one adminAuthBulkhead permit for session lookups, OIDC
+    # logins/callbacks, and logout revocations.
     create:
       max-concurrency: 1
     invites:
@@ -152,3 +154,6 @@ tayt:
       # Instance Admin invite management.
       inspect:
         max-concurrency: 1
+    requests:
+      # Studio approval request POST/cancel and Instance Admin moderation queue/:approve/:reject.
+      max-concurrency: 1

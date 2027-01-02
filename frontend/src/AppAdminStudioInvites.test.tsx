@@ -97,6 +97,9 @@ function baseAdminResponse(input: Parameters<typeof fetch>[0]): Response | null 
         maxOwnedStudiosPerUser: 3,
         ownedStudioCount: 0,
         canCreateStudio: true,
+        maxOpenRequestsPerUser: 1,
+        openRequestCount: 0,
+        canRequestStudio: false,
       },
     });
   }
@@ -105,6 +108,9 @@ function baseAdminResponse(input: Parameters<typeof fetch>[0]): Response | null 
   }
   if (input === "/api/v1/studios?mine=true&pageSize=100") {
     return jsonResponse(200, { studios: [], nextPageToken: "" });
+  }
+  if (input === "/api/v1/studioRequests?state=PENDING&pageSize=20") {
+    return jsonResponse(200, { studioRequests: [] });
   }
   return null;
 }

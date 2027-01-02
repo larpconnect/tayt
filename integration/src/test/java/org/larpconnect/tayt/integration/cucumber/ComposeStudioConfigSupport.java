@@ -15,18 +15,22 @@ final class ComposeStudioConfigSupport {
   static final String DEFAULT_BOOTSTRAP_ADMIN_EMAIL = "ops@example.org";
   static final String ADMIN_ONLY_MODE = "ADMIN_ONLY";
   static final String INVITE_ONLY_MODE = "INVITE_ONLY";
+  static final String ADMIN_APPROVAL_MODE = "ADMIN_APPROVAL";
   static final String SELF_SERVE_MODE = "SELF_SERVE";
   static final int DEFAULT_MAX_OWNED_STUDIOS = 3;
+  static final int DEFAULT_MAX_OPEN_REQUESTS = 1;
 
   private static final String SERVER_YAML_PATH = "/etc/tayt/tayt.yaml";
   private static final Duration RESTART_TIMEOUT = Duration.ofSeconds(30);
-  private static final int CONCURRENT_ADMIN_MAX_POOL_SIZE = 6;
-  private static final int CONCURRENT_ADMIN_AUTH_MAX_CONCURRENCY = 5;
+  private static final int CONCURRENT_ADMIN_MAX_POOL_SIZE = 8;
+  private static final int CONCURRENT_ADMIN_AUTH_MAX_CONCURRENCY = 7;
   private static final int CONCURRENT_STUDIO_CREATE_MAX_CONCURRENCY = 2;
+  private static final int CONCURRENT_STUDIO_REQUESTS_MAX_CONCURRENCY = 2;
   private static final StudioServerConfig DEFAULT_CONFIG =
       new StudioServerConfig(
           ADMIN_ONLY_MODE,
           DEFAULT_MAX_OWNED_STUDIOS,
+          DEFAULT_MAX_OPEN_REQUESTS,
           ImmutableList.of(DEFAULT_BOOTSTRAP_ADMIN_EMAIL),
           null,
           false);
@@ -72,6 +76,7 @@ final class ComposeStudioConfigSupport {
     return new StudioServerConfig(
         ADMIN_ONLY_MODE,
         DEFAULT_MAX_OWNED_STUDIOS,
+        DEFAULT_MAX_OPEN_REQUESTS,
         ImmutableList.of(bootstrapEmail),
         inviteTtl,
         false);
@@ -79,22 +84,40 @@ final class ComposeStudioConfigSupport {
 
   static StudioServerConfig inviteOnlyConfig(String bootstrapEmail) {
     return new StudioServerConfig(
-        INVITE_ONLY_MODE, DEFAULT_MAX_OWNED_STUDIOS, ImmutableList.of(bootstrapEmail), null, true);
+        INVITE_ONLY_MODE,
+        DEFAULT_MAX_OWNED_STUDIOS,
+        DEFAULT_MAX_OPEN_REQUESTS,
+        ImmutableList.of(bootstrapEmail),
+        null,
+        true);
   }
 
   static StudioServerConfig inviteOnlyConfig(String bootstrapEmail, @Nullable Duration inviteTtl) {
     return new StudioServerConfig(
         INVITE_ONLY_MODE,
         DEFAULT_MAX_OWNED_STUDIOS,
+        DEFAULT_MAX_OPEN_REQUESTS,
         ImmutableList.of(bootstrapEmail),
         inviteTtl,
         false);
+  }
+
+  static StudioServerConfig adminApprovalConfig(
+      String bootstrapEmail, int maxOwnedStudiosPerUser, int maxOpenRequestsPerUser) {
+    return new StudioServerConfig(
+        ADMIN_APPROVAL_MODE,
+        maxOwnedStudiosPerUser,
+        maxOpenRequestsPerUser,
+        ImmutableList.of(bootstrapEmail),
+        null,
+        true);
   }
 
   static StudioServerConfig selfServeConfig(int maxOwnedStudiosPerUser) {
     return new StudioServerConfig(
         SELF_SERVE_MODE,
         maxOwnedStudiosPerUser,
+        DEFAULT_MAX_OPEN_REQUESTS,
         ImmutableList.of(DEFAULT_BOOTSTRAP_ADMIN_EMAIL),
         null,
         true);
@@ -105,6 +128,7 @@ final class ComposeStudioConfigSupport {
     return new StudioServerConfig(
         SELF_SERVE_MODE,
         maxOwnedStudiosPerUser,
+        DEFAULT_MAX_OPEN_REQUESTS,
         ImmutableList.of(bootstrapEmail),
         inviteTtl,
         false);
@@ -174,12 +198,22 @@ final class ComposeStudioConfigSupport {
       yaml.append("      max-concurrency: ")
           .append(CONCURRENT_STUDIO_CREATE_MAX_CONCURRENCY)
           .append("\n");
+      yaml.append("    requests:\n");
+      yaml.append("      max-concurrency: ")
+          .append(CONCURRENT_STUDIO_REQUESTS_MAX_CONCURRENCY)
+          .append("\n");
     }
     yaml.append("    registration:\n");
     yaml.append("      mode: ").append(config.registrationMode()).append("\n");
     yaml.append("      max-owned-studios-per-user: ")
         .append(config.maxOwnedStudiosPerUser())
         .append("\n");
+    if (config.maxOpenRequestsPerUser() != DEFAULT_MAX_OPEN_REQUESTS
+        || ADMIN_APPROVAL_MODE.equals(config.registrationMode())) {
+      yaml.append("      max-open-requests-per-user: ")
+          .append(config.maxOpenRequestsPerUser())
+          .append("\n");
+    }
     if (config.inviteTtl() != null) {
       yaml.append("      invite-ttl: ").append(config.inviteTtl()).append("\n");
     }
@@ -210,6 +244,7 @@ final class ComposeStudioConfigSupport {
   record StudioServerConfig(
       String registrationMode,
       int maxOwnedStudiosPerUser,
+      int maxOpenRequestsPerUser,
       ImmutableList<String> bootstrapEmails,
       @Nullable Duration inviteTtl,
       boolean allowConcurrentStudioCreate) {}

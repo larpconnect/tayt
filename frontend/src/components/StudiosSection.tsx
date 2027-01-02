@@ -34,6 +34,18 @@ export function describeStudioRegistrationStatus(
     if (policy.mode === "INVITE_ONLY") {
       return "Creating studios currently requires an invitation link from an Instance Admin.";
     }
+    if (policy.mode === "ADMIN_APPROVAL") {
+      if (policy.ownedStudioCount >= policy.maxOwnedStudiosPerUser) {
+        return `You have reached your studio limit (${policy.ownedStudioCount} of ${policy.maxOwnedStudiosPerUser} studios).`;
+      }
+      if (policy.canRequestStudio) {
+        return "Creating studios requires Instance Admin approval. Submit a studio request below.";
+      }
+      if (policy.openRequestCount >= policy.maxOpenRequestsPerUser) {
+        return "Creating studios requires Instance Admin approval. Your pending studio request is awaiting review.";
+      }
+      return `Creating studios requires Instance Admin approval (${policy.ownedStudioCount} owned, ${policy.openRequestCount} pending of ${policy.maxOwnedStudiosPerUser} studios).`;
+    }
     return `You have reached your studio limit (${policy.ownedStudioCount} of ${policy.maxOwnedStudiosPerUser} studios).`;
   }
   if (user.instanceAdmin) {

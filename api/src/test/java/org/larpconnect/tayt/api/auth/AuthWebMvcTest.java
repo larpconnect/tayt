@@ -20,6 +20,7 @@ import org.larpconnect.tayt.api.profile.ProfileService;
 import org.larpconnect.tayt.api.profile.PronounPresetService;
 import org.larpconnect.tayt.api.profile.TestProfileStubs;
 import org.larpconnect.tayt.api.studio.StudioInviteService;
+import org.larpconnect.tayt.api.studio.StudioRequestService;
 import org.larpconnect.tayt.api.studio.StudioService;
 import org.larpconnect.tayt.test.openapi.OpenApiContractValidator;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -98,7 +99,8 @@ final class AuthWebMvcTest {
             false,
             false);
     var policy =
-        new StudioRegistrationPolicyResponse(StudioRegistrationMode.ADMIN_ONLY, 3, 0, false);
+        new StudioRegistrationPolicyResponse(
+            StudioRegistrationMode.ADMIN_ONLY, 3, 0, false, 1, 0, false);
     authSessionService.sessionResult = new SessionLookupResult.Authenticated(true, user, policy);
 
     var response =
@@ -124,7 +126,8 @@ final class AuthWebMvcTest {
                 + "\"onboardingCompleted\":false,\"instanceAdmin\":false},"
                 + "\"studioRegistration\":{\"mode\":\"ADMIN_ONLY\","
                 + "\"maxOwnedStudiosPerUser\":3,\"ownedStudioCount\":0,"
-                + "\"canCreateStudio\":false}}");
+                + "\"canCreateStudio\":false,\"maxOpenRequestsPerUser\":1,"
+                + "\"openRequestCount\":0,\"canRequestStudio\":false}}");
     assertOpenApi(response, 200, body);
   }
 
@@ -139,7 +142,8 @@ final class AuthWebMvcTest {
             true,
             true);
     var policy =
-        new StudioRegistrationPolicyResponse(StudioRegistrationMode.SELF_SERVE, 3, 2, true);
+        new StudioRegistrationPolicyResponse(
+            StudioRegistrationMode.SELF_SERVE, 3, 2, true, 1, 0, false);
     authSessionService.sessionResult = new SessionLookupResult.Authenticated(true, user, policy);
 
     var response =
@@ -161,8 +165,7 @@ final class AuthWebMvcTest {
   }
 
   @Test
-  void session_authenticatedRegularUserInInviteOnlyMode_returnsOpenApiValid200WithInviteOnly()
-      throws Exception {
+  void session_authenticatedRegularUserInInviteOnlyMode_validatesOpenApi() throws Exception {
     var user =
         new AuthenticatedUserResponse(
             TestApiSecurityConfiguration.SAMPLE_PUBLIC_USER_ID,
@@ -170,25 +173,61 @@ final class AuthWebMvcTest {
             "morgan@example.com",
             true,
             false);
-    var policy =
-        new StudioRegistrationPolicyResponse(StudioRegistrationMode.INVITE_ONLY, 3, 0, false);
-    authSessionService.sessionResult = new SessionLookupResult.Authenticated(true, user, policy);
+    authSessionService.sessionResult =
+        new SessionLookupResult.Authenticated(
+            true,
+            user,
+            new StudioRegistrationPolicyResponse(
+                StudioRegistrationMode.INVITE_ONLY, 3, 0, false, 1, 0, false));
 
-    var response =
+    var inviteResp =
         mockMvc
             .perform(
                 get("/api/auth/session")
                     .with(authentication(TestApiSecurityConfiguration.sampleAuthentication())))
             .andReturn()
             .getResponse();
-
-    assertThat(response.getStatus()).isEqualTo(200);
-    var body = response.getContentAsString(StandardCharsets.UTF_8);
-    assertThat(body)
-        .contains("\"instanceAdmin\":false")
+    assertThat(inviteResp.getStatus()).isEqualTo(200);
+    var inviteBody = inviteResp.getContentAsString(StandardCharsets.UTF_8);
+    assertThat(inviteBody)
         .contains("\"mode\":\"INVITE_ONLY\"")
-        .contains("\"canCreateStudio\":false");
-    assertOpenApi(response, 200, body);
+        .contains("\"canCreateStudio\":false")
+        .contains("\"canRequestStudio\":false");
+    assertOpenApi(inviteResp, 200, inviteBody);
+  }
+
+  @Test
+  void session_authenticatedRegularUserInAdminApprovalMode_validatesOpenApi() throws Exception {
+    var user =
+        new AuthenticatedUserResponse(
+            TestApiSecurityConfiguration.SAMPLE_PUBLIC_USER_ID,
+            "Morgan",
+            "morgan@example.com",
+            true,
+            false);
+    authSessionService.sessionResult =
+        new SessionLookupResult.Authenticated(
+            true,
+            user,
+            new StudioRegistrationPolicyResponse(
+                StudioRegistrationMode.ADMIN_APPROVAL, 3, 1, false, 1, 0, true));
+
+    var approvalResp =
+        mockMvc
+            .perform(
+                get("/api/auth/session")
+                    .with(authentication(TestApiSecurityConfiguration.sampleAuthentication())))
+            .andReturn()
+            .getResponse();
+    assertThat(approvalResp.getStatus()).isEqualTo(200);
+    var approvalBody = approvalResp.getContentAsString(StandardCharsets.UTF_8);
+    assertThat(approvalBody)
+        .contains("\"mode\":\"ADMIN_APPROVAL\"")
+        .contains("\"canCreateStudio\":false")
+        .contains("\"maxOpenRequestsPerUser\":1")
+        .contains("\"openRequestCount\":0")
+        .contains("\"canRequestStudio\":true");
+    assertOpenApi(approvalResp, 200, approvalBody);
   }
 
   private void assertOpenApi(MockHttpServletResponse response, int expectedStatus, String body) {
@@ -252,6 +291,11 @@ final class AuthWebMvcTest {
     @Bean
     StudioInviteService studioInviteService() {
       return TestProfileStubs.emptyStudioInviteService();
+    }
+
+    @Bean
+    StudioRequestService studioRequestService() {
+      return TestProfileStubs.emptyStudioRequestService();
     }
   }
 

@@ -58,6 +58,7 @@ final class ComposeStudioInviteConstraintProbes {
 
   private static String buildSeedUserAndStudioSql() {
     return buildSeedUserSql()
+        + "\nINSERT INTO tayt_admin.reserved_studio_aliases (alias) VALUES ('ivory-spire');"
         + "\nINSERT INTO tayt_user.studios "
         + "(id, public_id, display_name, alias, created_at, updated_at) VALUES ('"
         + STUDIO_V7

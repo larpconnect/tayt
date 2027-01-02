@@ -30,30 +30,25 @@ final class ServerStudioConfigBindingTest {
   @Test
   void serverStartup_externalYamlAdminAndStudioOverrides_bindsAndToleratesUnreachableDb(
       @TempDir Path tempDir) throws IOException {
-    var externalYaml = tempDir.resolve("tayt.yaml");
-    Files.writeString(
-        externalYaml,
-        """
-        tayt:
-          admin:
-            bootstrap-emails:
-              - "  OPS@Example.ORG "
-              - "founder@tayt.dev"
-              - "ops@example.org"
-          studios:
-            registration:
-              mode: SELF_SERVE
-              max-owned-studios-per-user: 5
-              invite-ttl: 14d
-            max-concurrency: 6
-            create:
-              max-concurrency: 1
-            invites:
-              max-concurrency: 1
-              inspect:
-                max-concurrency: 1
-        """,
-        StandardCharsets.UTF_8);
+    var externalYaml =
+        writeYaml(
+            tempDir,
+            "tayt.yaml",
+            """
+            tayt:
+              admin:
+                bootstrap-emails: ["  OPS@Example.ORG ", "founder@tayt.dev", "ops@example.org"]
+              studios:
+                registration:
+                  mode: SELF_SERVE
+                  max-owned-studios-per-user: 5
+                  max-open-requests-per-user: 2
+                  invite-ttl: 14d
+                max-concurrency: 6
+                create: { max-concurrency: 1 }
+                invites: { max-concurrency: 1, inspect: { max-concurrency: 1 } }
+                requests: { max-concurrency: 1 }
+            """);
 
     try (var context =
         new SpringApplicationBuilder(ServerApplication.class)
@@ -71,175 +66,137 @@ final class ServerStudioConfigBindingTest {
           .containsExactlyInAnyOrder("ops@example.org", "founder@tayt.dev");
       assertThat(studioSettings.mode()).isEqualTo(StudioRegistrationMode.SELF_SERVE);
       assertThat(studioSettings.maxOwnedStudiosPerUser()).isEqualTo(5);
+      assertThat(studioSettings.maxOpenRequestsPerUser()).isEqualTo(2);
       assertThat(studioSettings.inviteTtl()).isEqualTo(Duration.ofDays(14));
       assertThat(studioSettings.maxConcurrency()).isEqualTo(6);
       assertThat(studioSettings.createMaxConcurrency()).isEqualTo(1);
       assertThat(studioSettings.invitesMaxConcurrency()).isEqualTo(1);
       assertThat(studioSettings.inviteInspectMaxConcurrency()).isEqualTo(1);
+      assertThat(studioSettings.requestsMaxConcurrency()).isEqualTo(1);
     }
   }
 
   @Test
-  void serverStartup_inviteOnlyMode_bindsCleanly(@TempDir Path tempDir) throws IOException {
-    var inviteOnlyYaml = tempDir.resolve("invite-only.yaml");
-    Files.writeString(
-        inviteOnlyYaml,
-        """
-        tayt:
-          studios:
-            registration:
-              mode: INVITE_ONLY
-              invite-ttl: 1m
-        """,
-        StandardCharsets.UTF_8);
-
+  void serverStartup_inviteOnlyAndAdminApprovalModes_bindCleanly(@TempDir Path tempDir)
+      throws IOException {
+    var inviteOnlyYaml =
+        writeYaml(
+            tempDir,
+            "invite-only.yaml",
+            """
+            tayt:
+              studios:
+                registration: { mode: INVITE_ONLY, invite-ttl: 1m }
+            """);
     try (var context =
         new SpringApplicationBuilder(ServerApplication.class)
             .web(WebApplicationType.SERVLET)
             .properties("TAYT_CONFIG_FILE=" + inviteOnlyYaml)
             .run("--server.port=0", "--management.server.port=0")) {
       var studioSettings = context.getBean(StudioRegistrationSettings.class);
-
       assertThat(studioSettings.mode()).isEqualTo(StudioRegistrationMode.INVITE_ONLY);
-      assertThat(studioSettings.allowSelfServe()).isFalse();
       assertThat(studioSettings.inviteTtl()).isEqualTo(Duration.ofMinutes(1));
+    }
+
+    var adminApprovalYaml =
+        writeYaml(
+            tempDir,
+            "admin-approval.yaml",
+            """
+            tayt:
+              studios:
+                registration: { mode: ADMIN_APPROVAL, max-open-requests-per-user: 2 }
+            """);
+    try (var context =
+        new SpringApplicationBuilder(ServerApplication.class)
+            .web(WebApplicationType.SERVLET)
+            .properties("TAYT_CONFIG_FILE=" + adminApprovalYaml)
+            .run("--server.port=0", "--management.server.port=0")) {
+      var studioSettings = context.getBean(StudioRegistrationSettings.class);
+      assertThat(studioSettings.mode()).isEqualTo(StudioRegistrationMode.ADMIN_APPROVAL);
+      assertThat(studioSettings.maxOpenRequestsPerUser()).isEqualTo(2);
     }
   }
 
   @Test
   void serverStartup_invalidBootstrapEmailOrUnknownAdminKey_failsFast(@TempDir Path tempDir)
       throws IOException {
-    var badEmailYaml = tempDir.resolve("bad-email.yaml");
-    Files.writeString(
-        badEmailYaml,
-        """
-        tayt:
-          admin:
-            bootstrap-emails:
-              - "not-an-email"
-        """,
-        StandardCharsets.UTF_8);
-    var blankEmailYaml = tempDir.resolve("blank-email.yaml");
-    Files.writeString(
-        blankEmailYaml,
-        """
-        tayt:
-          admin:
-            bootstrap-emails:
-              - "   "
-        """,
-        StandardCharsets.UTF_8);
-    var unknownAdminKeyYaml = tempDir.resolve("unknown-admin-key.yaml");
-    Files.writeString(
-        unknownAdminKeyYaml,
-        """
-        tayt:
-          admin:
-            unexpected-key: true
-        """,
-        StandardCharsets.UTF_8);
-
-    assertStartupFailsWithYaml(badEmailYaml);
-    assertStartupFailsWithYaml(blankEmailYaml);
-    assertStartupFailsWithYaml(unknownAdminKeyYaml);
+    assertStartupFailsWithYaml(
+        writeYaml(tempDir, "bad.yaml", "tayt:\n  admin:\n    bootstrap-emails: [\"not-email\"]\n"));
+    assertStartupFailsWithYaml(
+        writeYaml(tempDir, "blank.yaml", "tayt:\n  admin:\n    bootstrap-emails: [\"   \"]\n"));
+    assertStartupFailsWithYaml(
+        writeYaml(tempDir, "unk.yaml", "tayt:\n  admin:\n    unexpected-key: true\n"));
   }
 
   @Test
   void serverStartup_invalidStudioModeQuotaOrUnknownKey_failsFast(@TempDir Path tempDir)
       throws IOException {
-    var unimplementedModeYaml = tempDir.resolve("admin-approval-mode.yaml");
-    Files.writeString(
-        unimplementedModeYaml,
-        """
-        tayt:
-          studios:
-            registration:
-              mode: ADMIN_APPROVAL
-        """,
-        StandardCharsets.UTF_8);
-    var zeroQuotaYaml = tempDir.resolve("zero-quota.yaml");
-    Files.writeString(
-        zeroQuotaYaml,
-        """
-        tayt:
-          studios:
-            registration:
-              max-owned-studios-per-user: 0
-        """,
-        StandardCharsets.UTF_8);
-    var unknownStudioKeyYaml = tempDir.resolve("unknown-studio-key.yaml");
-    Files.writeString(
-        unknownStudioKeyYaml,
-        """
-        tayt:
-          studios:
-            unknown-key: 1
-        """,
-        StandardCharsets.UTF_8);
-
-    assertStartupFailsWithYaml(unimplementedModeYaml);
-    assertStartupFailsWithYaml(zeroQuotaYaml);
-    assertStartupFailsWithYaml(unknownStudioKeyYaml);
+    assertStartupFailsWithYaml(
+        writeYaml(
+            tempDir,
+            "unknown-mode.yaml",
+            "tayt:\n  studios:\n    registration:\n      mode: CURATED_ONLY\n"));
+    assertStartupFailsWithYaml(
+        writeYaml(
+            tempDir,
+            "zero-quota.yaml",
+            "tayt:\n  studios:\n    registration:\n      max-owned-studios-per-user: 0\n"));
+    assertStartupFailsWithYaml(
+        writeYaml(
+            tempDir,
+            "zero-open.yaml",
+            "tayt:\n  studios:\n    registration:\n      max-open-requests-per-user: 0\n"));
+    assertStartupFailsWithYaml(
+        writeYaml(tempDir, "unknown-studio.yaml", "tayt:\n  studios:\n    unknown-key: 1\n"));
   }
 
   @Test
   void serverStartup_invalidInviteTtl_failsFast(@TempDir Path tempDir) throws IOException {
-    var shortInviteTtlYaml = tempDir.resolve("short-invite-ttl.yaml");
-    Files.writeString(
-        shortInviteTtlYaml,
-        """
-        tayt:
-          studios:
-            registration:
-              invite-ttl: 59s
-        """,
-        StandardCharsets.UTF_8);
-    var longInviteTtlYaml = tempDir.resolve("long-invite-ttl.yaml");
-    Files.writeString(
-        longInviteTtlYaml,
-        """
-        tayt:
-          studios:
-            registration:
-              invite-ttl: 91d
-        """,
-        StandardCharsets.UTF_8);
-    var emptyInviteTtlYaml = tempDir.resolve("empty-invite-ttl.yaml");
-    Files.writeString(
-        emptyInviteTtlYaml,
-        """
-        tayt:
-          studios:
-            registration:
-              invite-ttl: ""
-        """,
-        StandardCharsets.UTF_8);
-
-    assertStartupFailsWithYaml(shortInviteTtlYaml);
-    assertStartupFailsWithYaml(longInviteTtlYaml);
-    assertStartupFailsWithYaml(emptyInviteTtlYaml);
+    assertStartupFailsWithYaml(
+        writeYaml(
+            tempDir,
+            "short.yaml",
+            "tayt:\n  studios:\n    registration:\n      invite-ttl: 59s\n"));
+    assertStartupFailsWithYaml(
+        writeYaml(
+            tempDir, "long.yaml", "tayt:\n  studios:\n    registration:\n      invite-ttl: 91d\n"));
+    assertStartupFailsWithYaml(
+        writeYaml(
+            tempDir,
+            "empty.yaml",
+            "tayt:\n  studios:\n    registration:\n      invite-ttl: \"\"\n"));
   }
 
   @Test
   void studioProperties_explicitNullBlocksOrInviteTtl_throwsIllegalArgumentException() {
-    var validRegistration = new StudioProperties.Registration("ADMIN_ONLY", 3, Duration.ofDays(7));
+    var validRegistration =
+        new StudioProperties.Registration("ADMIN_ONLY", 3, 1, Duration.ofDays(7));
     var validCreate = new StudioProperties.Create(1);
     var validInspect = new StudioProperties.Invites.Inspect(1);
     var validInvites = new StudioProperties.Invites(1, validInspect);
+    var validRequests = new StudioProperties.Requests(1);
 
-    assertThatThrownBy(() -> new StudioProperties(null, 3, validCreate, validInvites))
+    assertThatThrownBy(
+            () -> new StudioProperties(null, 3, validCreate, validInvites, validRequests))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessage("tayt.studios.registration must not be null");
-    assertThatThrownBy(() -> new StudioProperties(validRegistration, 3, null, validInvites))
+    assertThatThrownBy(
+            () -> new StudioProperties(validRegistration, 3, null, validInvites, validRequests))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessage("tayt.studios.create must not be null");
-    assertThatThrownBy(() -> new StudioProperties(validRegistration, 3, validCreate, null))
+    assertThatThrownBy(
+            () -> new StudioProperties(validRegistration, 3, validCreate, null, validRequests))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessage("tayt.studios.invites must not be null");
+    assertThatThrownBy(
+            () -> new StudioProperties(validRegistration, 3, validCreate, validInvites, null))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("tayt.studios.requests must not be null");
     assertThatThrownBy(() -> new StudioProperties.Invites(1, null))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessage("tayt.studios.invites.inspect must not be null");
-    assertThatThrownBy(() -> new StudioProperties.Registration("ADMIN_ONLY", 3, null))
+    assertThatThrownBy(() -> new StudioProperties.Registration("ADMIN_ONLY", 3, 1, null))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessage("tayt.studios.registration.invite-ttl must not be null");
   }
@@ -247,51 +204,28 @@ final class ServerStudioConfigBindingTest {
   @Test
   void serverStartup_zeroStudioConcurrencyBounds_failsClosed(@TempDir Path tempDir)
       throws IOException {
-    var zeroConcurrencyYaml = tempDir.resolve("zero-concurrency.yaml");
-    Files.writeString(
-        zeroConcurrencyYaml,
-        """
-        tayt:
-          studios:
-            max-concurrency: 0
-        """,
-        StandardCharsets.UTF_8);
-    var zeroCreateConcurrencyYaml = tempDir.resolve("zero-create-concurrency.yaml");
-    Files.writeString(
-        zeroCreateConcurrencyYaml,
-        """
-        tayt:
-          studios:
-            create:
-              max-concurrency: 0
-        """,
-        StandardCharsets.UTF_8);
-    var zeroInvitesConcurrencyYaml = tempDir.resolve("zero-invites-concurrency.yaml");
-    Files.writeString(
-        zeroInvitesConcurrencyYaml,
-        """
-        tayt:
-          studios:
-            invites:
-              max-concurrency: 0
-        """,
-        StandardCharsets.UTF_8);
-    var zeroInspectConcurrencyYaml = tempDir.resolve("zero-inspect-concurrency.yaml");
-    Files.writeString(
-        zeroInspectConcurrencyYaml,
-        """
-        tayt:
-          studios:
-            invites:
-              inspect:
-                max-concurrency: 0
-        """,
-        StandardCharsets.UTF_8);
+    assertStartupFailsWithYaml(
+        writeYaml(tempDir, "z1.yaml", "tayt:\n  studios:\n    max-concurrency: 0\n"));
+    assertStartupFailsWithYaml(
+        writeYaml(
+            tempDir, "z2.yaml", "tayt:\n  studios:\n    create:\n      max-concurrency: 0\n"));
+    assertStartupFailsWithYaml(
+        writeYaml(
+            tempDir, "z3.yaml", "tayt:\n  studios:\n    invites:\n      max-concurrency: 0\n"));
+    assertStartupFailsWithYaml(
+        writeYaml(
+            tempDir,
+            "z4.yaml",
+            "tayt:\n  studios:\n    invites:\n      inspect:\n        max-concurrency: 0\n"));
+    assertStartupFailsWithYaml(
+        writeYaml(
+            tempDir, "z5.yaml", "tayt:\n  studios:\n    requests:\n      max-concurrency: 0\n"));
+  }
 
-    assertStartupFailsWithYaml(zeroConcurrencyYaml);
-    assertStartupFailsWithYaml(zeroCreateConcurrencyYaml);
-    assertStartupFailsWithYaml(zeroInvitesConcurrencyYaml);
-    assertStartupFailsWithYaml(zeroInspectConcurrencyYaml);
+  private static Path writeYaml(Path dir, String name, String yaml) throws IOException {
+    var path = dir.resolve(name);
+    Files.writeString(path, yaml, StandardCharsets.UTF_8);
+    return path;
   }
 
   @Test
@@ -301,22 +235,27 @@ final class ServerStudioConfigBindingTest {
             + " tayt.database.user.max-pool-size (10)",
         "--tayt.studios.max-concurrency=10");
     assertStartupFailsWithIllegalState(
-        "tayt.studios.create.max-concurrency (4) must be at least 1 and strictly less than"
-            + " tayt.auth.admin.max-concurrency (4)",
-        "--tayt.studios.create.max-concurrency=4");
+        "tayt.studios.create.max-concurrency (5) must be at least 1 and strictly less than"
+            + " tayt.auth.admin.max-concurrency (5)",
+        "--tayt.studios.create.max-concurrency=5");
     assertStartupFailsWithIllegalState(
-        "tayt.studios.invites.max-concurrency (4) must be at least 1 and strictly less than"
-            + " tayt.auth.admin.max-concurrency (4)",
-        "--tayt.studios.invites.max-concurrency=4");
+        "tayt.studios.invites.max-concurrency (5) must be at least 1 and strictly less than"
+            + " tayt.auth.admin.max-concurrency (5)",
+        "--tayt.studios.invites.max-concurrency=5");
     assertStartupFailsWithIllegalState(
-        "tayt.studios.invites.inspect.max-concurrency (4) must be at least 1 and strictly less"
-            + " than tayt.auth.admin.max-concurrency (4)",
-        "--tayt.studios.invites.inspect.max-concurrency=4");
+        "tayt.studios.invites.inspect.max-concurrency (5) must be at least 1 and strictly less"
+            + " than tayt.auth.admin.max-concurrency (5)",
+        "--tayt.studios.invites.inspect.max-concurrency=5");
+    assertStartupFailsWithIllegalState(
+        "tayt.studios.requests.max-concurrency (5) must be at least 1 and strictly less"
+            + " than tayt.auth.admin.max-concurrency (5)",
+        "--tayt.studios.requests.max-concurrency=5");
     assertStartupFailsWithIllegalState(
         "Combined Studio admin sub-bulkhead concurrency ("
             + "tayt.studios.create.max-concurrency=2 + tayt.studios.invites.max-concurrency=1"
-            + " + tayt.studios.invites.inspect.max-concurrency=1 = 4) must be strictly less than"
-            + " tayt.auth.admin.max-concurrency (4)",
+            + " + tayt.studios.invites.inspect.max-concurrency=1"
+            + " + tayt.studios.requests.max-concurrency=1 = 5) must be strictly less than"
+            + " tayt.auth.admin.max-concurrency (5)",
         "--tayt.studios.create.max-concurrency=2");
   }
 

@@ -270,6 +270,7 @@ final class ComposeStudioInviteDatabaseInspector {
         + "'::uuid, '"
         + FIXTURE_USER_B_PUB
         + "'::uuid, now()); "
+        + "INSERT INTO tayt_admin.reserved_studio_aliases (alias) VALUES ('lantern-court'); "
         + "INSERT INTO tayt_user.studios "
         + "(id, public_id, display_name, alias, created_at, updated_at) VALUES "
         + "('"

@@ -34,7 +34,11 @@ final class StudioDatabaseSupport {
   static final Instant MIN_CURSOR_INSTANT = Instant.parse("0001-01-01T00:00:00Z");
   static final Instant MAX_CURSOR_INSTANT = Instant.parse("9999-12-31T23:59:59.999999Z");
   private static final String UNIQUE_VIOLATION_SQL_STATE = "23505";
-  private static final String STUDIOS_ALIAS_CONSTRAINT = "studios_alias_key";
+  private static final ImmutableSet<String> ALIAS_UNIQUE_CONSTRAINTS =
+      ImmutableSet.of(
+          "reserved_studio_aliases_pkey",
+          "studios_alias_key",
+          "studio_request_open_aliases_alias_key");
 
   private StudioDatabaseSupport() {}
 
@@ -137,17 +141,34 @@ final class StudioDatabaseSupport {
     }
     var serverError = findPostgresServerError(ex);
     if (serverError != null) {
-      return STUDIOS_ALIAS_CONSTRAINT.equals(serverError.getConstraint());
+      var constraint = serverError.getConstraint();
+      return constraint != null && ALIAS_UNIQUE_CONSTRAINTS.contains(constraint);
     }
     return mentionsAliasConstraint(ex);
   }
 
-  static CreateStudioOutcome executeTranslatingAliasConflict(Supplier<CreateStudioOutcome> action) {
+  static boolean isReservedAliasDuplicateConflict(DataIntegrityViolationException ex) {
+    if (!(ex instanceof DuplicateKeyException) && !hasSqlState(ex, UNIQUE_VIOLATION_SQL_STATE)) {
+      return false;
+    }
+    var serverError = findPostgresServerError(ex);
+    if (serverError != null) {
+      var constraint = serverError.getConstraint();
+      return constraint == null || ALIAS_UNIQUE_CONSTRAINTS.contains(constraint);
+    }
+    return true;
+  }
+
+  static <T> T executeTranslatingAliasConflict(Supplier<T> action, Supplier<T> onAliasConflict) {
     try {
       return action.get();
     } catch (AliasConflictException conflict) {
-      return new CreateStudioOutcome.AliasAlreadyExists();
+      return onAliasConflict.get();
     }
+  }
+
+  static CreateStudioOutcome executeTranslatingAliasConflict(Supplier<CreateStudioOutcome> action) {
+    return executeTranslatingAliasConflict(action, CreateStudioOutcome.AliasAlreadyExists::new);
   }
 
   static int routeNonEmptyEmails(
@@ -227,10 +248,11 @@ final class StudioDatabaseSupport {
     if (!eligibility.onboardingCompleted()) {
       return new CreateStudioOutcome.OnboardingRequired();
     }
-    if (!command.allowSelfServe()) {
-      return new CreateStudioOutcome.RegistrationRestricted();
-    }
-    return onEligibleRegularUser.get();
+    return switch (command.registrationMode()) {
+      case SELF_SERVE -> onEligibleRegularUser.get();
+      case ADMIN_APPROVAL -> new CreateStudioOutcome.ApprovalRequired();
+      case ADMIN_ONLY, INVITE_ONLY -> new CreateStudioOutcome.RegistrationRestricted();
+    };
   }
 
   static CreateStudioOutcome routeOptionalOwnerEmail(
@@ -318,7 +340,7 @@ final class StudioDatabaseSupport {
     Throwable current = throwable;
     while (current != null) {
       var message = current.getMessage();
-      if (message != null && message.contains(STUDIOS_ALIAS_CONSTRAINT)) {
+      if (message != null && ALIAS_UNIQUE_CONSTRAINTS.stream().anyMatch(message::contains)) {
         return true;
       }
       current = current.getCause();

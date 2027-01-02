@@ -422,6 +422,11 @@ final class StudioWebMvcTest {
     StudioInviteService studioInviteService() {
       return TestProfileStubs.emptyStudioInviteService();
     }
+
+    @Bean
+    StudioRequestService studioRequestService() {
+      return TestProfileStubs.emptyStudioRequestService();
+    }
   }
 
   static final class ConfigurableStudioService implements StudioService {

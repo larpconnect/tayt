@@ -293,4 +293,33 @@ final class ApiExceptionHandlerTest {
                 .instance())
         .isEqualTo(URI.create("/api/v1"));
   }
+
+  @Test
+  void handleUnexpectedException_studioRequestV1Paths_preservesSafeInstancesAndFallsBack() {
+    assertUnexpectedInstance("/api/v1/studioRequests", "/api/v1/studioRequests");
+    var cancelPath = "/api/v1/studioRequests/01960b6a-7e20-7c10-8000-000000000010:cancel";
+    assertUnexpectedInstance(cancelPath, cancelPath);
+    var approvePath = "/api/v1/studioRequests/01960b6a-7e20-7c10-8000-000000000010:approve";
+    assertUnexpectedInstance(approvePath, approvePath);
+    var rejectPath = "/api/v1/studioRequests/01960b6a-7e20-7c10-8000-000000000010:reject";
+    assertUnexpectedInstance(rejectPath, rejectPath);
+    assertUnexpectedInstance(
+        "/api/v1/studioRequests/f47ac10b-58cc-4372-a567-0e02b2c3d479:cancel", "/api/v1");
+    assertUnexpectedInstance(
+        "/api/v1/studioRequests/01960b6a-7e20-7c10-8000-000000000010", "/api/v1");
+    assertUnexpectedInstance(
+        "/api/v1/studioRequests/01960b6a-7e20-7c10-8000-000000000010:unknown", "/api/v1");
+    assertUnexpectedInstance("/api/v1/studioRequests/:reject", "/api/v1");
+    assertUnexpectedInstance("/api/v1/studioRequests/../evil:approve", "/api/v1");
+  }
+
+  private void assertUnexpectedInstance(String requestPath, String expectedInstance) {
+    var request = new MockHttpServletRequest("POST", requestPath);
+    var failure = new IllegalStateException("secret-request-db-error");
+
+    assertThat(
+            requireNonNull(handler.handleUnexpectedException(failure, request).getBody())
+                .instance())
+        .isEqualTo(URI.create(expectedInstance));
+  }
 }

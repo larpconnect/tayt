@@ -438,6 +438,7 @@ final class ServerAuthFlowTest {
                     "ada@skein.dev",
                     false,
                     false,
+                    0,
                     0)));
   }
 

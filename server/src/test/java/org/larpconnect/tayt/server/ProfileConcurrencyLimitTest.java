@@ -44,7 +44,7 @@ import org.springframework.test.web.servlet.client.RestTestClient;
     properties = {
       "management.server.port=0",
       "tayt.public-base-url=http://localhost:8080",
-      "tayt.auth.admin.max-concurrency=4",
+      "tayt.auth.admin.max-concurrency=5",
       "tayt.profile.max-concurrency=1",
       "tayt.profile.presets.max-concurrency=1"
     })

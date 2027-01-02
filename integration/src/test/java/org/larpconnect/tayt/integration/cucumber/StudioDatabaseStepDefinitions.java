@@ -109,15 +109,15 @@ public final class StudioDatabaseStepDefinitions {
         ComposeStudioInviteDatabaseInspector.probeV6UserAccessDenials(fixture, ids);
   }
 
-  /** Asserts Flyway recorded successful ordered migrations 1 through 6. */
+  /** Asserts Flyway recorded successful ordered migrations 1 through 7. */
   @Then(
       "Flyway schema history contains successful versioned migrations {string}, {string}, {string},"
-          + " {string}, {string}, and {string} in order")
+          + " {string}, {string}, {string}, and {string} in order")
   public void flywayHistoryContainsOrderedVersions(
-      String v1, String v2, String v3, String v4, String v5, String v6) {
+      String v1, String v2, String v3, String v4, String v5, String v6, String v7) {
     assertThat(requireRecorded(appliedFlywayVersions, "applied Flyway versions"))
         .as("tayt.flyway_schema_history versions")
-        .containsExactly(v1, v2, v3, v4, v5, v6);
+        .containsExactly(v1, v2, v3, v4, v5, v6, v7);
   }
 
   /** Asserts all four V5 tables exist with zero nullable columns and zero sequential columns. */

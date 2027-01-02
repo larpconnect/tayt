@@ -245,6 +245,75 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/studioRequests": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List own Studio approval requests (mine=true) or the global Instance Admin moderation queue (mine=false) with optional state filter and AIP-158 cursor pagination. */
+    get: operations["listStudioRequests"];
+    put?: never;
+    /** Submit a Studio approval request in ADMIN_APPROVAL mode, reserving the requested StudioAlias. */
+    post: operations["createStudioRequest"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/studioRequests/{studioRequest}:cancel": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Cancel the caller's own PENDING Studio approval request, releasing its reserved StudioAlias and open-request slot. */
+    post: operations["cancelStudioRequest"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/studioRequests/{studioRequest}:approve": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Unconditionally approve a PENDING Studio request into an active Studio (Instance Admin only). */
+    post: operations["approveStudioRequest"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/studioRequests/{studioRequest}:reject": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Reject a PENDING Studio request with optional requester-visible sharedReason and admin-only privateReason, releasing the reserved StudioAlias (Instance Admin only). */
+    post: operations["rejectStudioRequest"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -280,19 +349,25 @@ export interface components {
       instanceAdmin: boolean;
     };
     /**
-     * @description Active instance-level policy governing Studio creation.
+     * @description Active instance-level policy governing Studio creation and approval requests.
      * @enum {string}
      */
-    StudioRegistrationMode: "ADMIN_ONLY" | "INVITE_ONLY" | "SELF_SERVE";
-    /** @description Instance-level Studio registration policy and caller ownership quota summary. */
+    StudioRegistrationMode: "ADMIN_ONLY" | "INVITE_ONLY" | "ADMIN_APPROVAL" | "SELF_SERVE";
+    /** @description Instance-level Studio registration policy and caller ownership/open-request quota summary. */
     StudioRegistrationPolicy: {
       mode: components["schemas"]["StudioRegistrationMode"];
-      /** @description Maximum number of Studios a non-Instance Admin User may own in SELF_SERVE mode. */
+      /** @description Maximum number of Studios a non-Instance Admin User may own in SELF_SERVE or ADMIN_APPROVAL mode. */
       maxOwnedStudiosPerUser: number;
       /** @description Number of Studios where the authenticated User is currently recorded as a Studio Admin. */
       ownedStudioCount: number;
-      /** @description Whether the authenticated User is currently permitted to create a new Studio under the active registration mode, onboarding status, and ownership quota. */
+      /** @description Whether the authenticated User is currently permitted to create a new Studio directly under the active registration mode, onboarding status, and ownership quota. */
       canCreateStudio: boolean;
+      /** @description Maximum number of concurrent PENDING Studio approval requests a non-Instance Admin User may hold. */
+      maxOpenRequestsPerUser: number;
+      /** @description Number of PENDING Studio approval requests currently held by the authenticated User. */
+      openRequestCount: number;
+      /** @description Whether the authenticated User is currently permitted to submit a new Studio approval request in ADMIN_APPROVAL mode within open-request and combined ownership limits. */
+      canRequestStudio: boolean;
     };
     /** @description Portable Profile singleton resource for a User (AIP-156). */
     Profile: {
@@ -492,6 +567,91 @@ export interface components {
            */
           status: "EMAIL_MISMATCH" | "EXPIRED" | "ALREADY_REDEEMED" | "REVOKED" | "INVALID_TOKEN";
         };
+    /**
+     * @description Lifecycle state of a Studio approval request.
+     * @enum {string}
+     */
+    StudioRequestState: "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED";
+    /** @description Studio approval request resource (AIP-121, AIP-122); requester views omit Instance Admin moderation attribution and privateRejectionReason. */
+    StudioRequest: {
+      /** @description Canonical AIP-122 Studio request resource name (studioRequests/<uuidv7>). */
+      name: string;
+      state: components["schemas"]["StudioRequestState"];
+      /** @description Trimmed single-line proposed Studio display name. */
+      displayName: string;
+      alias: components["schemas"]["StudioAlias"];
+      /** @description Optional LF-normalized multi-line proposed public Studio description; omitted when unset. */
+      description?: string;
+      /** @description Optional LF-normalized multi-line note from the requester to Instance Admins; omitted when unset. */
+      requestNote?: string;
+      /**
+       * Format: date-time
+       * @description RFC 3339 UTC timestamp when the Studio request was submitted (AIP-142).
+       */
+      createTime: string;
+      /**
+       * Format: date-time
+       * @description RFC 3339 UTC timestamp when the Studio request was approved (present only when state is APPROVED).
+       */
+      approveTime?: string;
+      /**
+       * Format: date-time
+       * @description RFC 3339 UTC timestamp when the Studio request was rejected (present only when state is REJECTED).
+       */
+      rejectTime?: string;
+      /**
+       * Format: date-time
+       * @description RFC 3339 UTC timestamp when the Studio request was cancelled by the requester (present only when state is CANCELLED).
+       */
+      cancelTime?: string;
+      /** @description Optional LF-normalized multi-line rejection reason shared with the requesting User (present only when state is REJECTED and a shared reason was supplied). */
+      sharedRejectionReason?: string;
+      /** @description Canonical AIP-122 resource name of the materialized Studio (present only when state is APPROVED). */
+      approvedStudio?: string;
+      approvedStudioAlias?: components["schemas"]["StudioAlias"];
+      /** @description Admin-only canonical AIP-122 User resource name of the requester (users/<public_id>); omitted on requester views. */
+      requester?: string;
+      /** @description Admin-only single-line Profile display name of the requesting User; omitted on requester views. */
+      requesterDisplayName?: string;
+      /**
+       * Format: email
+       * @description Admin-only primary verified email address of the requesting User; omitted on requester views.
+       */
+      requesterEmail?: string;
+      /** @description Admin-only optional LF-normalized multi-line private moderation note (never exposed on requester views). */
+      privateRejectionReason?: string;
+      /** @description Admin-only canonical AIP-122 User resource name of the Instance Admin who approved or rejected the request; omitted on requester views. */
+      decidedBy?: string;
+      /**
+       * Format: email
+       * @description Admin-only primary verified email address of the Instance Admin who approved or rejected the request; omitted on requester views.
+       */
+      decidedByEmail?: string;
+    };
+    /** @description Request payload for POST /api/v1/studioRequests (AIP-133). */
+    CreateStudioRequestPayload: {
+      /** @description Single-line proposed Studio display name. */
+      displayName: string;
+      alias: components["schemas"]["StudioAlias"];
+      /** @description Optional multi-line public Studio description (CRLF/CR normalized to LF; null, omitted, or blank leaves description unset). */
+      description?: string | null;
+      /** @description Optional multi-line note to Instance Admins (CRLF/CR normalized to LF; null, omitted, or blank leaves requestNote unset). */
+      requestNote?: string | null;
+    };
+    /** @description Optional request payload for POST /api/v1/studioRequests/{studioRequest}:reject (AIP-136). */
+    RejectStudioRequestPayload: {
+      /** @description Optional multi-line rejection feedback visible to the requesting User (CRLF/CR normalized to LF; null, omitted, or blank leaves sharedReason unset). */
+      sharedReason?: string | null;
+      /** @description Optional multi-line moderation note visible exclusively to Instance Admins (CRLF/CR normalized to LF; null, omitted, or blank leaves privateReason unset). */
+      privateReason?: string | null;
+    };
+    /** @description Paginated list response returned by GET /api/v1/studioRequests (AIP-132, AIP-158). */
+    ListStudioRequestsResponse: {
+      /** @description Ordered slice of Studio approval requests sorted newest-first. */
+      studioRequests: components["schemas"]["StudioRequest"][];
+      /** @description Optional opaque filter-bound pagination token for fetching the next page; omitted when no further pages exist. */
+      nextPageToken?: string;
+    };
     ProblemDetail: {
       /** Format: uri-reference */
       type: string;
@@ -1672,7 +1832,7 @@ export interface operations {
           "application/problem+json": components["schemas"]["ProblemDetail"];
         };
       };
-      /** @description Missing or invalid SPA CSRF token, non-same-origin request, active mode is ADMIN_ONLY or INVITE_ONLY for a non-Instance Admin without a valid inviteToken, User onboarding is incomplete (including when supplying an inviteToken), a non-Instance Admin supplied ownerEmail, or the inviteToken is restricted to a different verified email address. */
+      /** @description Missing or invalid SPA CSRF token, non-same-origin request, active mode is ADMIN_ONLY, INVITE_ONLY, or ADMIN_APPROVAL for a non-Instance Admin without a valid inviteToken, User onboarding is incomplete (including when supplying an inviteToken), a non-Instance Admin supplied ownerEmail, or the inviteToken is restricted to a different verified email address. */
       403: {
         headers: {
           "Cache-Control": components["headers"]["CacheControlNoStore"];
@@ -1702,7 +1862,7 @@ export interface operations {
           "application/problem+json": components["schemas"]["ProblemDetail"];
         };
       };
-      /** @description Studio alias is already in use, caller has reached the maximum owned Studios quota, or the submitted inviteToken has already been redeemed, revoked, or expired. */
+      /** @description Studio alias is already in use or reserved by a PENDING Studio request, caller has reached the maximum owned Studios quota, or the submitted inviteToken has already been redeemed, revoked, or expired. */
       409: {
         headers: {
           "Cache-Control": components["headers"]["CacheControlNoStore"];
@@ -2434,6 +2594,810 @@ export interface operations {
         };
       };
       /** @description Unexpected internal error while revoking the Studio invite. */
+      500: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+      /** @description Service is temporarily busy due to concurrency limits; retry after the hinted delay. */
+      503: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          /** @description Optional retry delay hint in seconds (or HTTP-date) before retrying a temporarily throttled request. */
+          "Retry-After"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+    };
+  };
+  listStudioRequests: {
+    parameters: {
+      query?: {
+        /** @description When true, return only Studio requests submitted by the authenticated caller (requester-safe projection); when false (default), return the global moderation queue (Instance Admin only). */
+        mine?: boolean;
+        /** @description Optional lifecycle state filter (PENDING, APPROVED, REJECTED, or CANCELLED). */
+        state?: components["schemas"]["StudioRequestState"];
+        /** @description Maximum number of Studio requests to return per page (1..100, default 20). */
+        pageSize?: number;
+        /** @description Opaque filter-bound cursor pagination token returned by a previous listStudioRequests response. */
+        pageToken?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Ordered page of Studio approval requests sorted newest-first. */
+      200: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          /** @description Optional non-HttpOnly SameSite=Lax SPA CSRF cookie (XSRF-TOKEN; Path=/; marked Secure when publicBaseUrl uses https://) emitted when issuing or rotating the SPA CSRF token. */
+          "Set-Cookie"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ListStudioRequestsResponse"];
+        };
+      };
+      /** @description Query parameter mine, state, pageSize, or pageToken failed validation (including replaying a cursor across mismatched filter parameters). */
+      400: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+      /** @description Authentication required; no active session cookie was presented. */
+      401: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          /** @description Optional non-HttpOnly SameSite=Lax SPA CSRF cookie (XSRF-TOKEN; Path=/; marked Secure when publicBaseUrl uses https://) and optional expired HttpOnly SameSite=Lax session cookie header (tayt_session, prefixed with __Host- and marked Secure when publicBaseUrl uses https://; Path=/; Max-Age=0) emitted when clearing a stale or revoked cookie. */
+          "Set-Cookie"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+      /** @description Caller requested mine=false (or omitted mine) without Instance Admin privileges. */
+      403: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+      /** @description Unexpected internal error while listing Studio requests. */
+      500: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+      /** @description Service is temporarily busy due to concurrency limits; retry after the hinted delay. */
+      503: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          /** @description Optional retry delay hint in seconds (or HTTP-date) before retrying a temporarily throttled request. */
+          "Retry-After"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+    };
+  };
+  createStudioRequest: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description SPA CSRF double-submit token matching the non-HttpOnly XSRF-TOKEN cookie issued by Spring Security csrf.spa(). */
+        "X-XSRF-TOKEN": components["parameters"]["XXsrfToken"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    /** @description Proposed Studio displayName, non-UUID kebab-case alias, optional public description, and optional note to Instance Admins. */
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CreateStudioRequestPayload"];
+      };
+    };
+    responses: {
+      /** @description Studio approval request submitted in PENDING state; returns Location header and requester-scoped StudioRequest. */
+      201: {
+        headers: {
+          /** @description Canonical relative URI of the newly created Studio request (/api/v1/studioRequests/<uuidv7>). */
+          Location: string;
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StudioRequest"];
+        };
+      };
+      /** @description Request payload failed validation (invalid displayName, malformed/reserved/UUID-shaped alias, oversized or control-character description or requestNote, or malformed JSON). */
+      400: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+      /** @description Authentication required; no active session cookie was presented. */
+      401: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          /** @description Optional expired HttpOnly SameSite=Lax session cookie header (tayt_session, prefixed with __Host- and marked Secure when publicBaseUrl uses https://; Path=/; Max-Age=0) emitted when clearing a stale or revoked cookie. */
+          "Set-Cookie"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+      /** @description Missing or invalid SPA CSRF token, non-same-origin request, active mode is not ADMIN_APPROVAL, User onboarding is incomplete, or caller is an Instance Admin (who creates Studios directly). */
+      403: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+      /** @description Requested Studio alias is already in use or reserved by another PENDING Studio request, or caller has reached maxOpenRequestsPerUser or maxOwnedStudiosPerUser. */
+      409: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+      /** @description Request payload exceeds the maximum permitted size of 32768 bytes. */
+      413: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+      /** @description Request Content-Type is missing or not application/json. */
+      415: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+      /** @description Unexpected internal error while submitting the Studio request. */
+      500: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+      /** @description Service is temporarily busy due to concurrency limits; retry after the hinted delay. */
+      503: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          /** @description Optional retry delay hint in seconds (or HTTP-date) before retrying a temporarily throttled request. */
+          "Retry-After"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+    };
+  };
+  cancelStudioRequest: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description SPA CSRF double-submit token matching the non-HttpOnly XSRF-TOKEN cookie issued by Spring Security csrf.spa(). */
+        "X-XSRF-TOKEN": components["parameters"]["XXsrfToken"];
+      };
+      path: {
+        /** @description Lowercase canonical RFC 9562 UUIDv7 identifier of the target Studio approval request. */
+        studioRequest: string;
+      };
+      cookie?: never;
+    };
+    /** @description Optional empty JSON object payload; Content-Type: application/json is required on mutating /api/v1 POST routes. */
+    requestBody?: {
+      content: {
+        "application/json": Record<string, never>;
+      };
+    };
+    responses: {
+      /** @description Studio request cancelled; returns requester-scoped StudioRequest in CANCELLED state. */
+      200: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StudioRequest"];
+        };
+      };
+      /** @description Path parameter studioRequest is not a canonical lowercase RFC 9562 UUIDv7, or the optional JSON request body is malformed or violates the closed empty-object schema. */
+      400: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+      /** @description Authentication required; no active session cookie was presented. */
+      401: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          /** @description Optional expired HttpOnly SameSite=Lax session cookie header (tayt_session, prefixed with __Host- and marked Secure when publicBaseUrl uses https://; Path=/; Max-Age=0) emitted when clearing a stale or revoked cookie. */
+          "Set-Cookie"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+      /** @description Missing or invalid SPA CSRF token, non-same-origin request, or caller is not the requesting User. */
+      403: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+      /** @description Studio request was not found. */
+      404: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+      /** @description Studio request is already in a terminal state (APPROVED, REJECTED, or CANCELLED). */
+      409: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+      /** @description Request payload exceeds the maximum permitted size of 32768 bytes. */
+      413: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+      /** @description Request Content-Type is missing or not application/json. */
+      415: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+      /** @description Unexpected internal error while cancelling the Studio request. */
+      500: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+      /** @description Service is temporarily busy due to concurrency limits; retry after the hinted delay. */
+      503: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          /** @description Optional retry delay hint in seconds (or HTTP-date) before retrying a temporarily throttled request. */
+          "Retry-After"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+    };
+  };
+  approveStudioRequest: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description SPA CSRF double-submit token matching the non-HttpOnly XSRF-TOKEN cookie issued by Spring Security csrf.spa(). */
+        "X-XSRF-TOKEN": components["parameters"]["XXsrfToken"];
+      };
+      path: {
+        /** @description Lowercase canonical RFC 9562 UUIDv7 identifier of the target Studio approval request. */
+        studioRequest: string;
+      };
+      cookie?: never;
+    };
+    /** @description Optional empty JSON object payload; Content-Type: application/json is required on mutating /api/v1 POST routes. */
+    requestBody?: {
+      content: {
+        "application/json": Record<string, never>;
+      };
+    };
+    responses: {
+      /** @description Studio request approved and active Studio materialized; returns admin-scoped StudioRequest in APPROVED state. */
+      200: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StudioRequest"];
+        };
+      };
+      /** @description Path parameter studioRequest is not a canonical lowercase RFC 9562 UUIDv7, or the optional JSON request body is malformed or violates the closed empty-object schema. */
+      400: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+      /** @description Authentication required; no active session cookie was presented. */
+      401: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          /** @description Optional expired HttpOnly SameSite=Lax session cookie header (tayt_session, prefixed with __Host- and marked Secure when publicBaseUrl uses https://; Path=/; Max-Age=0) emitted when clearing a stale or revoked cookie. */
+          "Set-Cookie"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+      /** @description Missing or invalid SPA CSRF token, non-same-origin request, or caller is not an Instance Admin. */
+      403: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+      /** @description Studio request was not found. */
+      404: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+      /** @description Studio request is already in a terminal state (APPROVED, REJECTED, or CANCELLED). */
+      409: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+      /** @description Request payload exceeds the maximum permitted size of 32768 bytes. */
+      413: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+      /** @description Request Content-Type is missing or not application/json. */
+      415: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+      /** @description Unexpected internal error while approving the Studio request. */
+      500: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+      /** @description Service is temporarily busy due to concurrency limits; retry after the hinted delay. */
+      503: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          /** @description Optional retry delay hint in seconds (or HTTP-date) before retrying a temporarily throttled request. */
+          "Retry-After"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+    };
+  };
+  rejectStudioRequest: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description SPA CSRF double-submit token matching the non-HttpOnly XSRF-TOKEN cookie issued by Spring Security csrf.spa(). */
+        "X-XSRF-TOKEN": components["parameters"]["XXsrfToken"];
+      };
+      path: {
+        /** @description Lowercase canonical RFC 9562 UUIDv7 identifier of the target Studio approval request. */
+        studioRequest: string;
+      };
+      cookie?: never;
+    };
+    /** @description Optional rejection reasons (sharedReason visible to the requester, privateReason visible exclusively to Instance Admins); empty HTTP body or {} rejects without notes. */
+    requestBody?: {
+      content: {
+        "application/json": components["schemas"]["RejectStudioRequestPayload"];
+      };
+    };
+    responses: {
+      /** @description Studio request rejected and reserved StudioAlias released; returns admin-scoped StudioRequest in REJECTED state. */
+      200: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["StudioRequest"];
+        };
+      };
+      /** @description Path parameter studioRequest is not a canonical lowercase RFC 9562 UUIDv7, or the optional JSON request body failed validation (oversized or control-character sharedReason or privateReason, unknown field, or malformed JSON). */
+      400: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+      /** @description Authentication required; no active session cookie was presented. */
+      401: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          /** @description Optional expired HttpOnly SameSite=Lax session cookie header (tayt_session, prefixed with __Host- and marked Secure when publicBaseUrl uses https://; Path=/; Max-Age=0) emitted when clearing a stale or revoked cookie. */
+          "Set-Cookie"?: string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+      /** @description Missing or invalid SPA CSRF token, non-same-origin request, or caller is not an Instance Admin. */
+      403: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+      /** @description Studio request was not found. */
+      404: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+      /** @description Studio request is already in a terminal state (APPROVED, REJECTED, or CANCELLED). */
+      409: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+      /** @description Request payload exceeds the maximum permitted size of 32768 bytes. */
+      413: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+      /** @description Request Content-Type is missing or not application/json. */
+      415: {
+        headers: {
+          "Cache-Control": components["headers"]["CacheControlNoStore"];
+          "X-Content-Type-Options": components["headers"]["XContentTypeOptionsNosniff"];
+          "Referrer-Policy": components["headers"]["ReferrerPolicyNoReferrer"];
+          "Content-Security-Policy": components["headers"]["ContentSecurityPolicy"];
+          "Permissions-Policy": components["headers"]["PermissionsPolicy"];
+          "X-Trace-Id": components["headers"]["XTraceId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/problem+json": components["schemas"]["ProblemDetail"];
+        };
+      };
+      /** @description Unexpected internal error while rejecting the Studio request. */
       500: {
         headers: {
           "Cache-Control": components["headers"]["CacheControlNoStore"];

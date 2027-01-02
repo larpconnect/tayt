@@ -32,7 +32,9 @@ final class ConfigurationStartupGuard implements InitializingBean {
       "tayt.studios.invites.max-concurrency";
   private static final String STUDIO_INVITE_INSPECT_CONCURRENCY_KEY =
       "tayt.studios.invites.inspect.max-concurrency";
-  private static final int DEFAULT_ADMIN_BULKHEAD_CONCURRENCY = 4;
+  private static final String STUDIO_REQUESTS_CONCURRENCY_KEY =
+      "tayt.studios.requests.max-concurrency";
+  private static final int DEFAULT_ADMIN_BULKHEAD_CONCURRENCY = 5;
   private static final int DEFAULT_STUDIO_SUB_BULKHEAD_CONCURRENCY = 1;
   private static final ImmutableList<String> FORBIDDEN_KEY_PREFIXES =
       ImmutableList.of(
@@ -134,23 +136,34 @@ final class ConfigurationStartupGuard implements InitializingBean {
     var adminBulkheadLimit =
         environment.getProperty(
             ADMIN_BULKHEAD_CONCURRENCY_KEY, Integer.class, DEFAULT_ADMIN_BULKHEAD_CONCURRENCY);
+    checkState(
+        adminBulkheadLimit >= 1 && adminBulkheadLimit < adminMaxPoolSize,
+        "%s (%s) must be at least 1 and strictly less than %s (%s)",
+        ADMIN_BULKHEAD_CONCURRENCY_KEY,
+        adminBulkheadLimit,
+        "tayt.database.admin.max-pool-size",
+        adminMaxPoolSize);
     var createLimit =
         resolveAdminSubBulkheadLimit(STUDIO_CREATE_CONCURRENCY_KEY, adminBulkheadLimit);
     var invitesLimit =
         resolveAdminSubBulkheadLimit(STUDIO_INVITES_CONCURRENCY_KEY, adminBulkheadLimit);
     var inspectLimit =
         resolveAdminSubBulkheadLimit(STUDIO_INVITE_INSPECT_CONCURRENCY_KEY, adminBulkheadLimit);
-    long combinedLimit = (long) createLimit + invitesLimit + inspectLimit;
+    var requestsLimit =
+        resolveAdminSubBulkheadLimit(STUDIO_REQUESTS_CONCURRENCY_KEY, adminBulkheadLimit);
+    long combinedLimit = (long) createLimit + invitesLimit + inspectLimit + requestsLimit;
     checkState(
         combinedLimit < adminBulkheadLimit,
-        "Combined Studio admin sub-bulkhead concurrency (%s=%s + %s=%s + %s=%s = %s) must be"
-            + " strictly less than %s (%s)",
+        "Combined Studio admin sub-bulkhead concurrency (%s=%s + %s=%s + %s=%s + %s=%s = %s)"
+            + " must be strictly less than %s (%s)",
         STUDIO_CREATE_CONCURRENCY_KEY,
         createLimit,
         STUDIO_INVITES_CONCURRENCY_KEY,
         invitesLimit,
         STUDIO_INVITE_INSPECT_CONCURRENCY_KEY,
         inspectLimit,
+        STUDIO_REQUESTS_CONCURRENCY_KEY,
+        requestsLimit,
         combinedLimit,
         ADMIN_BULKHEAD_CONCURRENCY_KEY,
         adminBulkheadLimit);

@@ -57,6 +57,18 @@ export function canCreateAfterOnboarding(
   );
 }
 
+export function canRequestAfterOnboarding(
+  user: AuthenticatedUser,
+  policy: StudioRegistrationPolicy,
+): boolean {
+  return (
+    !user.instanceAdmin &&
+    policy.mode === "ADMIN_APPROVAL" &&
+    policy.openRequestCount < policy.maxOpenRequestsPerUser &&
+    policy.ownedStudioCount + policy.openRequestCount < policy.maxOwnedStudiosPerUser
+  );
+}
+
 export function createStudioSessionActions(context: StudioActionsContext) {
   const loadMyStudios = async (generation: number): Promise<void> => {
     context.updateAuthenticatedSession(generation, (current) => ({

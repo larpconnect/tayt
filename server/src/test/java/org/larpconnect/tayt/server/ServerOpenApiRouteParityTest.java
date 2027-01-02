@@ -64,7 +64,7 @@ final class ServerOpenApiRouteParityTest {
         contractValidator.declaredRoutes().stream()
             .map(route -> route.method() + " " + route.path())
             .collect(ImmutableSet.toImmutableSet());
-    assertThat(combined).hasSize(17).containsExactlyInAnyOrderElementsOf(openApiRoutes);
+    assertThat(combined).hasSize(22).containsExactlyInAnyOrderElementsOf(openApiRoutes);
 
     assertSecurityFilterChainMatchesCeremonyRoutes();
     assertLiveCeremonyDispatchAndFailClosedPaths();
@@ -137,5 +137,7 @@ final class ServerOpenApiRouteParityTest {
     publicClient.get().uri("/api/auth/login/unknown").exchange().expectStatus().isEqualTo(401);
     publicClient.get().uri("/api/v1/studioInvites").exchange().expectStatus().isEqualTo(401);
     publicClient.post().uri("/api/v1/studioInvites").exchange().expectStatus().isEqualTo(403);
+    publicClient.get().uri("/api/v1/studioRequests").exchange().expectStatus().isEqualTo(401);
+    publicClient.post().uri("/api/v1/studioRequests").exchange().expectStatus().isEqualTo(403);
   }
 }

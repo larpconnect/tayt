@@ -182,6 +182,8 @@ final class ComposeStudioDatabaseInspector {
         + "('"
         + FIXTURE_USER_A_ID
         + "'::uuid, now()); "
+        + "INSERT INTO tayt_admin.reserved_studio_aliases (alias) VALUES "
+        + "('obsidian-crown'), ('silver-loom'); "
         + "INSERT INTO tayt_user.studios "
         + "(id, public_id, display_name, alias, created_at, updated_at) VALUES "
         + "('"

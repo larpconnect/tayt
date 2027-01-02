@@ -44,7 +44,19 @@ final class ComposeAuthDatabaseInspector {
           "tayt_admin.studio_invite_email_restrictions",
           "tayt_admin.studio_invite_labels",
           "tayt_admin.studio_invite_redemptions",
-          "tayt_admin.studio_invite_revocations");
+          "tayt_admin.studio_invite_revocations",
+          "tayt_admin.reserved_studio_aliases",
+          "tayt_admin.studio_requests",
+          "tayt_admin.studio_request_descriptions",
+          "tayt_admin.studio_request_notes",
+          "tayt_admin.studio_request_open_aliases",
+          "tayt_admin.studio_request_approvals",
+          "tayt_admin.studio_request_approval_actors",
+          "tayt_admin.studio_request_rejections",
+          "tayt_admin.studio_request_rejection_actors",
+          "tayt_admin.studio_request_shared_rejection_reasons",
+          "tayt_admin.studio_request_private_rejection_reasons",
+          "tayt_admin.studio_request_cancellations");
   private static final ImmutableList<String> ADMIN_TABLES =
       ImmutableList.of(
           "tayt_admin.oauth_providers",
@@ -70,8 +82,10 @@ final class ComposeAuthDatabaseInspector {
   static void resetAuthTables(ServingStackFixture fixture) {
     queryAsAdmin(
         fixture,
-        "DELETE FROM tayt_admin.studio_invites; "
+        "DELETE FROM tayt_admin.studio_requests; "
+            + "DELETE FROM tayt_admin.studio_invites; "
             + "DELETE FROM tayt_user.studios; "
+            + "DELETE FROM tayt_admin.reserved_studio_aliases; "
             + "DELETE FROM tayt_admin.user_onboarding_completions; "
             + "DELETE FROM tayt_user.user_profile_pronouns; "
             + "DELETE FROM tayt_user.user_profile_backgrounds; "
@@ -358,6 +372,13 @@ final class ComposeAuthDatabaseInspector {
         result.stdout(),
         result.stderr());
     return result.stdout().trim();
+  }
+
+  static ComposeDatabaseSupport.CommandOutcome execAsUserUnset(
+      ServingStackFixture fixture, String statementSql) {
+    var script = "BEGIN;\n" + statementSql + "\nROLLBACK;\n";
+    var result = runUserPsqlScript(fixture, script);
+    return new ComposeDatabaseSupport.CommandOutcome(result.exitCode(), result.stderr());
   }
 
   static ComposeDatabaseSupport.CommandOutcome execAsUserWithRlsSubject(

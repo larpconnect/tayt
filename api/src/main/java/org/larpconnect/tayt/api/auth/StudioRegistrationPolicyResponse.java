@@ -7,25 +7,41 @@ import com.google.errorprone.annotations.Immutable;
 
 /**
  * Immutable JSON payload summarizing the instance-level Studio registration policy and the
- * authenticated User's current Studio ownership quota, matching {@code StudioRegistrationPolicy} in
- * {@code openapi.json}.
+ * authenticated User's current Studio ownership and open-request quotas, matching {@code
+ * StudioRegistrationPolicy} in {@code openapi.json}.
  *
- * @param mode active Studio registration mode ({@code ADMIN_ONLY}, {@code INVITE_ONLY}, or {@code
- *     SELF_SERVE})
- * @param maxOwnedStudiosPerUser positive per-User Studio ownership limit in {@code SELF_SERVE} mode
- *     (at least {@code 1})
+ * @param mode active Studio registration mode ({@code ADMIN_ONLY}, {@code INVITE_ONLY}, {@code
+ *     ADMIN_APPROVAL}, or {@code SELF_SERVE})
+ * @param maxOwnedStudiosPerUser positive per-User Studio ownership limit (at least {@code 1})
  * @param ownedStudioCount non-negative number of Studios currently owned by the caller
- * @param canCreateStudio whether the authenticated User can currently create a new Studio
+ * @param canCreateStudio whether the authenticated User can currently create a new Studio directly
+ * @param maxOpenRequestsPerUser positive per-User concurrent {@code PENDING} Studio request limit
+ *     (at least {@code 1})
+ * @param openRequestCount non-negative number of {@code PENDING} Studio requests currently held by
+ *     the caller
+ * @param canRequestStudio whether the authenticated User can currently submit a new Studio approval
+ *     request
  */
 @Immutable
-@JsonPropertyOrder({"mode", "maxOwnedStudiosPerUser", "ownedStudioCount", "canCreateStudio"})
+@JsonPropertyOrder({
+  "mode",
+  "maxOwnedStudiosPerUser",
+  "ownedStudioCount",
+  "canCreateStudio",
+  "maxOpenRequestsPerUser",
+  "openRequestCount",
+  "canRequestStudio"
+})
 public record StudioRegistrationPolicyResponse(
     StudioRegistrationMode mode,
     int maxOwnedStudiosPerUser,
     int ownedStudioCount,
-    boolean canCreateStudio) {
+    boolean canCreateStudio,
+    int maxOpenRequestsPerUser,
+    int openRequestCount,
+    boolean canRequestStudio) {
 
-  /** Validates positive quota limit and non-negative owned Studio count. */
+  /** Validates positive quota limits and non-negative owned Studio and open request counts. */
   public StudioRegistrationPolicyResponse {
     checkArgument(
         maxOwnedStudiosPerUser >= 1,
@@ -33,5 +49,11 @@ public record StudioRegistrationPolicyResponse(
         maxOwnedStudiosPerUser);
     checkArgument(
         ownedStudioCount >= 0, "ownedStudioCount must not be negative: %s", ownedStudioCount);
+    checkArgument(
+        maxOpenRequestsPerUser >= 1,
+        "maxOpenRequestsPerUser must be at least 1: %s",
+        maxOpenRequestsPerUser);
+    checkArgument(
+        openRequestCount >= 0, "openRequestCount must not be negative: %s", openRequestCount);
   }
 }

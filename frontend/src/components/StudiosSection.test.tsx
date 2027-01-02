@@ -44,6 +44,19 @@ const SAMPLE_STUDIO: Studio = {
   updateTime: "2026-12-28T18:00:00Z",
 };
 
+function makePolicy(overrides: Partial<StudioRegistrationPolicy> = {}): StudioRegistrationPolicy {
+  return {
+    mode: "SELF_SERVE",
+    maxOwnedStudiosPerUser: 3,
+    ownedStudioCount: 0,
+    canCreateStudio: true,
+    maxOpenRequestsPerUser: 1,
+    openRequestCount: 0,
+    canRequestStudio: false,
+    ...overrides,
+  };
+}
+
 function mountStudios(options?: {
   readonly user?: AuthenticatedUser;
   readonly studioRegistration?: StudioRegistrationPolicy;
@@ -61,14 +74,7 @@ function mountStudios(options?: {
     () => (
       <StudiosSection
         user={options?.user ?? REGULAR_USER}
-        studioRegistration={
-          options?.studioRegistration ?? {
-            mode: "SELF_SERVE",
-            maxOwnedStudiosPerUser: 3,
-            ownedStudioCount: 0,
-            canCreateStudio: true,
-          }
-        }
+        studioRegistration={options?.studioRegistration ?? makePolicy()}
         usableInviteToken={options?.usableInviteToken ?? null}
         studios={options?.studios ?? []}
         studiosLoading={options?.studiosLoading ?? false}
@@ -103,25 +109,71 @@ afterEach(() => {
 describe("describeStudioRegistrationStatus", () => {
   it("guards un-onboarded users explicitly so quota-exhausted messaging is never shown", () => {
     expect(
-      describeStudioRegistrationStatus(UNONBOARDED_USER, {
-        mode: "SELF_SERVE",
-        maxOwnedStudiosPerUser: 3,
-        ownedStudioCount: 0,
-        canCreateStudio: false,
-      }),
+      describeStudioRegistrationStatus(UNONBOARDED_USER, makePolicy({ canCreateStudio: false })),
     ).toBe("Complete account setup before creating a studio.");
 
     expect(
       describeStudioRegistrationStatus(
         { ...INSTANCE_ADMIN_USER, onboardingCompleted: false },
-        {
-          mode: "ADMIN_ONLY",
-          maxOwnedStudiosPerUser: 3,
-          ownedStudioCount: 0,
-          canCreateStudio: false,
-        },
+        makePolicy({ mode: "ADMIN_ONLY", canCreateStudio: false }),
       ),
     ).toBe("Complete account setup before creating a studio.");
+  });
+
+  it("describes ADMIN_APPROVAL requestable, pending-request, ownership-cap, and combined-cap states", () => {
+    expect(
+      describeStudioRegistrationStatus(
+        REGULAR_USER,
+        makePolicy({
+          mode: "ADMIN_APPROVAL",
+          canCreateStudio: false,
+          canRequestStudio: true,
+        }),
+      ),
+    ).toBe("Creating studios requires Instance Admin approval. Submit a studio request below.");
+
+    expect(
+      describeStudioRegistrationStatus(
+        REGULAR_USER,
+        makePolicy({
+          mode: "ADMIN_APPROVAL",
+          canCreateStudio: false,
+          canRequestStudio: false,
+          openRequestCount: 1,
+          maxOpenRequestsPerUser: 1,
+        }),
+      ),
+    ).toBe(
+      "Creating studios requires Instance Admin approval. Your pending studio request is awaiting review.",
+    );
+
+    expect(
+      describeStudioRegistrationStatus(
+        REGULAR_USER,
+        makePolicy({
+          mode: "ADMIN_APPROVAL",
+          canCreateStudio: false,
+          canRequestStudio: false,
+          ownedStudioCount: 3,
+          maxOwnedStudiosPerUser: 3,
+        }),
+      ),
+    ).toBe("You have reached your studio limit (3 of 3 studios).");
+
+    expect(
+      describeStudioRegistrationStatus(
+        REGULAR_USER,
+        makePolicy({
+          mode: "ADMIN_APPROVAL",
+          canCreateStudio: false,
+          canRequestStudio: false,
+          ownedStudioCount: 2,
+          maxOwnedStudiosPerUser: 3,
+          openRequestCount: 1,
+          maxOpenRequestsPerUser: 2,
+        }),
+      ),
+    ).toBe("Creating studios requires Instance Admin approval (2 owned, 1 pending of 3 studios).");
   });
 });
 
@@ -129,12 +181,7 @@ describe("StudiosSection", () => {
   it("hides Create studio toggle and shows setup-required guidance if rendered while un-onboarded", () => {
     const container = mountStudios({
       user: UNONBOARDED_USER,
-      studioRegistration: {
-        mode: "SELF_SERVE",
-        maxOwnedStudiosPerUser: 3,
-        ownedStudioCount: 0,
-        canCreateStudio: true,
-      },
+      studioRegistration: makePolicy(),
     });
 
     expect(getByTestId(container, "studio-registration-status").textContent).toBe(
@@ -147,12 +194,7 @@ describe("StudiosSection", () => {
   it("renders ADMIN_ONLY restriction guidance without Create studio toggle for regular users", () => {
     const container = mountStudios({
       user: REGULAR_USER,
-      studioRegistration: {
-        mode: "ADMIN_ONLY",
-        maxOwnedStudiosPerUser: 3,
-        ownedStudioCount: 0,
-        canCreateStudio: false,
-      },
+      studioRegistration: makePolicy({ mode: "ADMIN_ONLY", canCreateStudio: false }),
       studios: [],
     });
 
@@ -169,12 +211,12 @@ describe("StudiosSection", () => {
   it("renders SELF_SERVE quota-reached guidance and lists owned studios safely", () => {
     const container = mountStudios({
       user: REGULAR_USER,
-      studioRegistration: {
+      studioRegistration: makePolicy({
         mode: "SELF_SERVE",
         maxOwnedStudiosPerUser: 3,
         ownedStudioCount: 3,
         canCreateStudio: false,
-      },
+      }),
       studios: [SAMPLE_STUDIO],
     });
 
@@ -215,12 +257,7 @@ describe("StudiosSection", () => {
   it("displays both creation confirmation and soft refresh warning when metadata refresh fails, and clears both on toggle", async () => {
     const container = mountStudios({
       user: REGULAR_USER,
-      studioRegistration: {
-        mode: "SELF_SERVE",
-        maxOwnedStudiosPerUser: 3,
-        ownedStudioCount: 1,
-        canCreateStudio: true,
-      },
+      studioRegistration: makePolicy({ ownedStudioCount: 1 }),
       onCreateStudio: async () => ({
         ok: true,
         studio: SAMPLE_STUDIO,
@@ -262,12 +299,11 @@ describe("StudiosSection", () => {
   it("shows Instance Admin status and closes form on Cancel", () => {
     const container = mountStudios({
       user: INSTANCE_ADMIN_USER,
-      studioRegistration: {
+      studioRegistration: makePolicy({
         mode: "ADMIN_ONLY",
-        maxOwnedStudiosPerUser: 3,
         ownedStudioCount: 4,
         canCreateStudio: true,
-      },
+      }),
     });
 
     expect(getByTestId(container, "studio-registration-status").textContent).toContain(
@@ -300,12 +336,10 @@ describe("StudiosSection", () => {
       alias: "invited-guild",
       inviteToken: validToken,
     });
-    const inviteOnlyPolicy: StudioRegistrationPolicy = {
+    const inviteOnlyPolicy: StudioRegistrationPolicy = makePolicy({
       mode: "INVITE_ONLY",
-      maxOwnedStudiosPerUser: 3,
-      ownedStudioCount: 0,
       canCreateStudio: false,
-    };
+    });
 
     const blockedContainer = mountStudios({
       user: REGULAR_USER,

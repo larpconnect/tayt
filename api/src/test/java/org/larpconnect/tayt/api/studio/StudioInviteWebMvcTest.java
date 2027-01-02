@@ -265,20 +265,14 @@ final class StudioInviteWebMvcTest {
                 REVOKE_TIME,
                 null,
                 null));
-
     assertOpenApi("POST", REVOKE_PATH, 200, performPostJson(REVOKE_PATH, "{}"));
     assertThat(inviteService.lastRevokeId).isEqualTo(INVITE_ID);
-
     inviteService.lastRevokeId = null;
-    var withEmptyBody =
-        mockMvc
-            .perform(
-                post(REVOKE_PATH)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .with(authentication(TestApiSecurityConfiguration.sampleAuthentication())))
-            .andReturn()
-            .getResponse();
-    assertOpenApi("POST", REVOKE_PATH, 200, withEmptyBody);
+    var emptyReq =
+        post(REVOKE_PATH)
+            .contentType(MediaType.APPLICATION_JSON)
+            .with(authentication(TestApiSecurityConfiguration.sampleAuthentication()));
+    assertOpenApi("POST", REVOKE_PATH, 200, mockMvc.perform(emptyReq).andReturn().getResponse());
     assertThat(inviteService.lastRevokeId).isEqualTo(INVITE_ID);
   }
 
@@ -415,22 +409,31 @@ final class StudioInviteWebMvcTest {
     ConfigurableStudioInviteService studioInviteService() {
       return new ConfigurableStudioInviteService();
     }
+
+    @Bean
+    StudioRequestService studioRequestService() {
+      return TestProfileStubs.emptyStudioRequestService();
+    }
   }
 
   static final class ConfigurableStudioInviteService implements StudioInviteService {
+    private static final CreateStudioInviteResult FORBIDDEN_CREATE =
+        new CreateStudioInviteResult.Forbidden("Forbidden.");
+    private static final ListStudioInvitesResult EMPTY_LIST =
+        new ListStudioInvitesResult.Success(new ListStudioInvitesResponse(ImmutableList.of(), ""));
+    private static final RevokeStudioInviteResult NOT_FOUND_REVOKE =
+        new RevokeStudioInviteResult.NotFound("Not found.");
+    private static final InspectStudioInviteResult INVALID_INSPECT =
+        new InspectStudioInviteResult.Inspected(
+            new InspectStudioInviteResponse(StudioInviteInspectionStatus.INVALID_TOKEN, null));
     private @Nullable CreateStudioInviteCommand lastCreateCommand;
     private @Nullable StudioInvitePageRequest lastPageRequest;
     private @Nullable StudioInviteId lastRevokeId;
     private @Nullable InspectStudioInviteCommand lastInspectCommand;
-    private CreateStudioInviteResult createResult =
-        new CreateStudioInviteResult.Forbidden("Forbidden.");
-    private ListStudioInvitesResult listResult =
-        new ListStudioInvitesResult.Success(new ListStudioInvitesResponse(ImmutableList.of(), ""));
-    private RevokeStudioInviteResult revokeResult =
-        new RevokeStudioInviteResult.NotFound("Not found.");
-    private InspectStudioInviteResult inspectResult =
-        new InspectStudioInviteResult.Inspected(
-            new InspectStudioInviteResponse(StudioInviteInspectionStatus.INVALID_TOKEN, null));
+    private CreateStudioInviteResult createResult = FORBIDDEN_CREATE;
+    private ListStudioInvitesResult listResult = EMPTY_LIST;
+    private RevokeStudioInviteResult revokeResult = NOT_FOUND_REVOKE;
+    private InspectStudioInviteResult inspectResult = INVALID_INSPECT;
     private @Nullable RuntimeException throwOnCreate;
     private @Nullable RuntimeException throwOnList;
     private @Nullable RuntimeException throwOnRevoke;
@@ -441,14 +444,10 @@ final class StudioInviteWebMvcTest {
       lastPageRequest = null;
       lastRevokeId = null;
       lastInspectCommand = null;
-      createResult = new CreateStudioInviteResult.Forbidden("Forbidden.");
-      listResult =
-          new ListStudioInvitesResult.Success(
-              new ListStudioInvitesResponse(ImmutableList.of(), ""));
-      revokeResult = new RevokeStudioInviteResult.NotFound("Not found.");
-      inspectResult =
-          new InspectStudioInviteResult.Inspected(
-              new InspectStudioInviteResponse(StudioInviteInspectionStatus.INVALID_TOKEN, null));
+      createResult = FORBIDDEN_CREATE;
+      listResult = EMPTY_LIST;
+      revokeResult = NOT_FOUND_REVOKE;
+      inspectResult = INVALID_INSPECT;
       throwOnCreate = null;
       throwOnList = null;
       throwOnRevoke = null;

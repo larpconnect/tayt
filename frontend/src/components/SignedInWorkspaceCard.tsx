@@ -4,6 +4,14 @@ import type { Profile, ProfileUpdateRequest, PronounPreset } from "../api/profil
 import type { CreateStudioRequest, Studio } from "../api/studioClient.ts";
 import type { CreateStudioActionOutcome } from "../state/studioSessionActions.ts";
 import {
+  StudioAdminRequestsPanel,
+  type StudioAdminRequestsPanelProps,
+} from "../studios/StudioAdminRequestsPanel.tsx";
+import {
+  StudioRequestSection,
+  type StudioRequestSectionProps,
+} from "../studios/StudioRequestSection.tsx";
+import {
   PendingStudioInviteBanner,
   type PendingStudioInviteBannerProps,
 } from "./PendingStudioInviteBanner.tsx";
@@ -16,6 +24,11 @@ import {
 } from "./ProfileFormFields.tsx";
 import { StudioInvitesSection, type StudioInvitesSectionProps } from "./StudioInvitesSection.tsx";
 import { StudiosSection } from "./StudiosSection.tsx";
+
+export type WorkspaceRequesterStudioRequestsProps = Omit<
+  StudioRequestSectionProps,
+  "user" | "studioRegistration" | "usableInviteToken" | "loggingOut"
+>;
 
 export interface SignedInWorkspaceCardProps {
   readonly user: AuthenticatedUser;
@@ -32,7 +45,9 @@ export interface SignedInWorkspaceCardProps {
   readonly logoutError: string | null;
   readonly pendingInvite?: PendingStudioInviteBannerProps | null;
   readonly usableInviteToken?: string | null;
+  readonly myStudioRequests?: WorkspaceRequesterStudioRequestsProps | null;
   readonly adminInvites?: Omit<StudioInvitesSectionProps, "loggingOut"> | null;
+  readonly adminStudioRequests?: Omit<StudioAdminRequestsPanelProps, "loggingOut"> | null;
   readonly onLogout: () => void;
   readonly onRetryProfile: () => void;
   readonly onEnsurePronounPresets: () => void;
@@ -365,6 +380,24 @@ export function SignedInWorkspaceCard(props: SignedInWorkspaceCardProps) {
         onRetryStudios={props.onRetryStudios}
         onCreateStudio={props.onCreateStudio}
       />
+
+      <Show when={props.myStudioRequests}>
+        {(myRequests) => (
+          <StudioRequestSection
+            user={props.user}
+            studioRegistration={props.studioRegistration}
+            usableInviteToken={props.usableInviteToken ?? null}
+            loggingOut={props.loggingOut}
+            {...myRequests()}
+          />
+        )}
+      </Show>
+
+      <Show when={props.user.instanceAdmin ? props.adminStudioRequests : null}>
+        {(adminRequests) => (
+          <StudioAdminRequestsPanel loggingOut={props.loggingOut} {...adminRequests()} />
+        )}
+      </Show>
 
       <Show when={props.user.instanceAdmin ? props.adminInvites : null}>
         {(invites) => (

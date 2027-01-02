@@ -20,7 +20,7 @@ import org.springframework.resilience.annotation.ConcurrencyLimit;
  * across all request-path {@code tayt_admin} repository calls.
  */
 @ConcurrencyLimit(
-    limitString = "${tayt.auth.admin.max-concurrency:4}",
+    limitString = "${tayt.auth.admin.max-concurrency:5}",
     policy = ConcurrencyLimit.ThrottlePolicy.REJECT)
 final class DefaultAdminAuthBulkhead implements AdminAuthBulkhead {
   private final AdminAuthRepository delegate;

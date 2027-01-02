@@ -78,39 +78,54 @@ final class AdminAndStudioConfigTest {
     var defaults = StudioRegistrationSettings.defaults();
     assertThat(defaults.mode()).isEqualTo(StudioRegistrationMode.ADMIN_ONLY);
     assertThat(defaults.maxOwnedStudiosPerUser()).isEqualTo(3);
+    assertThat(defaults.maxOpenRequestsPerUser()).isEqualTo(1);
     assertThat(defaults.inviteTtl()).isEqualTo(Duration.ofDays(7));
     assertThat(defaults.maxConcurrency()).isEqualTo(3);
     assertThat(defaults.createMaxConcurrency()).isEqualTo(1);
     assertThat(defaults.invitesMaxConcurrency()).isEqualTo(1);
     assertThat(defaults.inviteInspectMaxConcurrency()).isEqualTo(1);
-    assertThat(defaults.allowSelfServe()).isFalse();
+    assertThat(defaults.requestsMaxConcurrency()).isEqualTo(1);
 
     var selfServe =
         new StudioRegistrationSettings(
-            StudioRegistrationMode.SELF_SERVE, 5, Duration.ofMinutes(1), 2, 1, 1, 2);
-    assertThat(selfServe.allowSelfServe()).isTrue();
+            StudioRegistrationMode.SELF_SERVE, 5, 2, Duration.ofMinutes(1), 2, 1, 1, 2, 1);
+    assertThat(selfServe.mode()).isEqualTo(StudioRegistrationMode.SELF_SERVE);
+    assertThat(selfServe.maxOpenRequestsPerUser()).isEqualTo(2);
     assertThat(selfServe.inviteTtl()).isEqualTo(Duration.ofMinutes(1));
     assertThat(selfServe.createMaxConcurrency()).isEqualTo(1);
     assertThat(selfServe.invitesMaxConcurrency()).isEqualTo(1);
     assertThat(selfServe.inviteInspectMaxConcurrency()).isEqualTo(2);
+    assertThat(selfServe.requestsMaxConcurrency()).isEqualTo(1);
 
-    var inviteOnly =
+    var adminApproval =
         new StudioRegistrationSettings(
-            StudioRegistrationMode.INVITE_ONLY, 3, Duration.ofDays(90), 3, 1, 1, 1);
-    assertThat(inviteOnly.allowSelfServe()).isFalse();
-    assertThat(inviteOnly.inviteTtl()).isEqualTo(Duration.ofDays(90));
+            StudioRegistrationMode.ADMIN_APPROVAL, 3, 2, Duration.ofDays(90), 3, 1, 1, 1, 2);
+    assertThat(adminApproval.mode()).isEqualTo(StudioRegistrationMode.ADMIN_APPROVAL);
+    assertThat(adminApproval.maxOpenRequestsPerUser()).isEqualTo(2);
+    assertThat(adminApproval.requestsMaxConcurrency()).isEqualTo(2);
 
     assertThat(StudioRegistrationSettings.parseMode("\u2003ADMIN_ONLY\u2003"))
         .isEqualTo(StudioRegistrationMode.ADMIN_ONLY);
     assertThat(StudioRegistrationSettings.parseMode("\u2003INVITE_ONLY\u2003"))
         .isEqualTo(StudioRegistrationMode.INVITE_ONLY);
+    assertThat(StudioRegistrationSettings.parseMode("\u2003ADMIN_APPROVAL\u2003"))
+        .isEqualTo(StudioRegistrationMode.ADMIN_APPROVAL);
     assertThat(StudioRegistrationSettings.parseMode("SELF_SERVE"))
         .isEqualTo(StudioRegistrationMode.SELF_SERVE);
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"", "  ", "ADMIN_APPROVAL", "self_serve", "invite_only", "ADMIN\nONLY"})
-  void studioRegistrationSettings_invalidOrUnimplementedModes_failClosed(String invalidMode) {
+  @ValueSource(
+      strings = {
+        "",
+        "  ",
+        "UNKNOWN_MODE",
+        "admin_approval",
+        "self_serve",
+        "invite_only",
+        "ADMIN\nONLY"
+      })
+  void studioRegistrationSettings_invalidModes_failClosed(String invalidMode) {
     assertThatThrownBy(() -> StudioRegistrationSettings.parseMode(invalidMode))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("tayt.studios.registration.mode");
@@ -121,29 +136,41 @@ final class AdminAndStudioConfigTest {
     var defaultTtl = StudioRegistrationSettings.DEFAULT_INVITE_TTL;
     assertThatThrownBy(() ->
             new StudioRegistrationSettings(
-                StudioRegistrationMode.ADMIN_ONLY, 0, defaultTtl, 3, 1, 1, 1))
+                StudioRegistrationMode.ADMIN_ONLY, 0, 1, defaultTtl, 3, 1, 1, 1, 1))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("max-owned-studios-per-user");
     assertThatThrownBy(() ->
             new StudioRegistrationSettings(
-                StudioRegistrationMode.SELF_SERVE, -2, defaultTtl, 3, 1, 1, 1))
+                StudioRegistrationMode.SELF_SERVE, -2, 1, defaultTtl, 3, 1, 1, 1, 1))
         .isInstanceOf(IllegalArgumentException.class);
     assertThatThrownBy(() ->
             new StudioRegistrationSettings(
-                StudioRegistrationMode.INVITE_ONLY, 3, Duration.ofSeconds(59), 3, 1, 1, 1))
+                StudioRegistrationMode.ADMIN_APPROVAL, 3, 0, defaultTtl, 3, 1, 1, 1, 1))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("max-open-requests-per-user");
+    assertThatThrownBy(() ->
+            new StudioRegistrationSettings(
+                StudioRegistrationMode.ADMIN_APPROVAL, 3, -1, defaultTtl, 3, 1, 1, 1, 1))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("max-open-requests-per-user");
+    assertThatThrownBy(() ->
+            new StudioRegistrationSettings(
+                StudioRegistrationMode.INVITE_ONLY, 3, 1, Duration.ofSeconds(59), 3, 1, 1, 1, 1))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("tayt.studios.registration.invite-ttl");
     assertThatThrownBy(() ->
             new StudioRegistrationSettings(
-                StudioRegistrationMode.INVITE_ONLY, 3, Duration.ZERO, 3, 1, 1, 1))
+                StudioRegistrationMode.INVITE_ONLY, 3, 1, Duration.ZERO, 3, 1, 1, 1, 1))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("tayt.studios.registration.invite-ttl");
     assertThatThrownBy(() ->
             new StudioRegistrationSettings(
                 StudioRegistrationMode.INVITE_ONLY,
                 3,
+                1,
                 Duration.ofDays(90).plusSeconds(1),
                 3,
+                1,
                 1,
                 1,
                 1))
@@ -156,23 +183,28 @@ final class AdminAndStudioConfigTest {
     var defaultTtl = StudioRegistrationSettings.DEFAULT_INVITE_TTL;
     assertThatThrownBy(() ->
             new StudioRegistrationSettings(
-                StudioRegistrationMode.SELF_SERVE, 3, defaultTtl, 0, 1, 1, 1))
+                StudioRegistrationMode.SELF_SERVE, 3, 1, defaultTtl, 0, 1, 1, 1, 1))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("tayt.studios.max-concurrency");
     assertThatThrownBy(() ->
             new StudioRegistrationSettings(
-                StudioRegistrationMode.SELF_SERVE, 3, defaultTtl, 3, 0, 1, 1))
+                StudioRegistrationMode.SELF_SERVE, 3, 1, defaultTtl, 3, 0, 1, 1, 1))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("tayt.studios.create.max-concurrency");
     assertThatThrownBy(() ->
             new StudioRegistrationSettings(
-                StudioRegistrationMode.INVITE_ONLY, 3, defaultTtl, 3, 1, 0, 1))
+                StudioRegistrationMode.INVITE_ONLY, 3, 1, defaultTtl, 3, 1, 0, 1, 1))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("tayt.studios.invites.max-concurrency");
     assertThatThrownBy(() ->
             new StudioRegistrationSettings(
-                StudioRegistrationMode.INVITE_ONLY, 3, defaultTtl, 3, 1, 1, 0))
+                StudioRegistrationMode.INVITE_ONLY, 3, 1, defaultTtl, 3, 1, 1, 0, 1))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("tayt.studios.invites.inspect.max-concurrency");
+    assertThatThrownBy(() ->
+            new StudioRegistrationSettings(
+                StudioRegistrationMode.ADMIN_APPROVAL, 3, 1, defaultTtl, 3, 1, 1, 1, 0))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("tayt.studios.requests.max-concurrency");
   }
 }

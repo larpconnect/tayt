@@ -44,7 +44,12 @@ function isNonBlankString(value: unknown): value is string {
 }
 
 function isStudioRegistrationMode(value: unknown): value is StudioRegistrationMode {
-  return value === "ADMIN_ONLY" || value === "INVITE_ONLY" || value === "SELF_SERVE";
+  return (
+    value === "ADMIN_ONLY" ||
+    value === "INVITE_ONLY" ||
+    value === "ADMIN_APPROVAL" ||
+    value === "SELF_SERVE"
+  );
 }
 
 function parseAuthenticatedUser(value: unknown): AuthenticatedUser | null {
@@ -78,6 +83,14 @@ function parseAuthenticatedUser(value: unknown): AuthenticatedUser | null {
   };
 }
 
+function isNonNegativeInteger(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0;
+}
+
+function isPositiveInteger(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 1;
+}
+
 function parseStudioRegistrationPolicy(value: unknown): StudioRegistrationPolicy | null {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     return null;
@@ -86,19 +99,21 @@ function parseStudioRegistrationPolicy(value: unknown): StudioRegistrationPolicy
     !("mode" in value) ||
     !("maxOwnedStudiosPerUser" in value) ||
     !("ownedStudioCount" in value) ||
-    !("canCreateStudio" in value)
+    !("canCreateStudio" in value) ||
+    !("maxOpenRequestsPerUser" in value) ||
+    !("openRequestCount" in value) ||
+    !("canRequestStudio" in value)
   ) {
     return null;
   }
   if (
     !isStudioRegistrationMode(value.mode) ||
-    typeof value.maxOwnedStudiosPerUser !== "number" ||
-    !Number.isInteger(value.maxOwnedStudiosPerUser) ||
-    value.maxOwnedStudiosPerUser < 1 ||
-    typeof value.ownedStudioCount !== "number" ||
-    !Number.isInteger(value.ownedStudioCount) ||
-    value.ownedStudioCount < 0 ||
-    typeof value.canCreateStudio !== "boolean"
+    !isPositiveInteger(value.maxOwnedStudiosPerUser) ||
+    !isNonNegativeInteger(value.ownedStudioCount) ||
+    typeof value.canCreateStudio !== "boolean" ||
+    !isPositiveInteger(value.maxOpenRequestsPerUser) ||
+    !isNonNegativeInteger(value.openRequestCount) ||
+    typeof value.canRequestStudio !== "boolean"
   ) {
     return null;
   }
@@ -107,6 +122,9 @@ function parseStudioRegistrationPolicy(value: unknown): StudioRegistrationPolicy
     maxOwnedStudiosPerUser: value.maxOwnedStudiosPerUser,
     ownedStudioCount: value.ownedStudioCount,
     canCreateStudio: value.canCreateStudio,
+    maxOpenRequestsPerUser: value.maxOpenRequestsPerUser,
+    openRequestCount: value.openRequestCount,
+    canRequestStudio: value.canRequestStudio,
   };
 }
 

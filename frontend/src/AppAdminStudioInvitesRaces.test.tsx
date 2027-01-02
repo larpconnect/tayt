@@ -115,6 +115,9 @@ function baseAdminResponse(
         maxOwnedStudiosPerUser: 3,
         ownedStudioCount,
         canCreateStudio: true,
+        maxOpenRequestsPerUser: 1,
+        openRequestCount: 0,
+        canRequestStudio: false,
       },
     });
   }
@@ -123,6 +126,9 @@ function baseAdminResponse(
   }
   if (input === "/api/v1/studios?mine=true&pageSize=100") {
     return jsonResponse(200, { studios, nextPageToken: "" });
+  }
+  if (input === "/api/v1/studioRequests?state=PENDING&pageSize=20") {
+    return jsonResponse(200, { studioRequests: [] });
   }
   return null;
 }

@@ -39,7 +39,7 @@ final class StudioDatabaseSupportTest {
             Optional.of("  Line 1\r\nLine 2  "),
             Optional.of("  Owner@Example.ORG "),
             Optional.empty(),
-            true,
+            StudioCreationMode.SELF_SERVE,
             3,
             NOW);
     var blankDescCommand =
@@ -52,7 +52,7 @@ final class StudioDatabaseSupportTest {
             Optional.of("   \r\n  "),
             Optional.empty(),
             Optional.empty(),
-            false,
+            StudioCreationMode.ADMIN_ONLY,
             1,
             NOW);
 
@@ -60,7 +60,10 @@ final class StudioDatabaseSupportTest {
     assertThat(command.description()).contains("Line 1\nLine 2");
     assertThat(command.ownerEmail()).contains("owner@example.org");
     assertThat(command.inviteTokenHashBase64Url()).isEmpty();
-    assertThat(command.toString()).contains("inviteTokenHashBase64Url=Optional.empty");
+    assertThat(command.registrationMode()).isEqualTo(StudioCreationMode.SELF_SERVE);
+    assertThat(command.toString())
+        .contains("inviteTokenHashBase64Url=Optional.empty")
+        .contains("registrationMode=SELF_SERVE");
     assertThat(blankDescCommand.description()).isEmpty();
 
     assertInvalidCommandDisplayNamesAndCounts();
@@ -173,7 +176,7 @@ final class StudioDatabaseSupportTest {
         Optional.empty(),
         ownerEmail,
         inviteTokenHashBase64Url,
-        true,
+        StudioCreationMode.SELF_SERVE,
         maxOwnedStudiosPerUser,
         NOW);
   }
@@ -213,10 +216,19 @@ final class StudioDatabaseSupportTest {
   }
 
   @Test
-  void isAliasDuplicateConflict_postgresServerErrorMessages_matchesOnlyAliasConstraint() {
+  void isAliasDuplicateConflict_postgresServerErrorMessages_matchesOnlyAliasConstraints() {
     var pgAliasConstraint =
         new DataIntegrityViolationException(
             "wrapper", new PSQLException(new ServerErrorMessage("C23505\0nstudios_alias_key\0")));
+    var pgReservedConstraint =
+        new DataIntegrityViolationException(
+            "wrapper",
+            new PSQLException(new ServerErrorMessage("C23505\0nreserved_studio_aliases_pkey\0")));
+    var pgOpenAliasConstraint =
+        new DataIntegrityViolationException(
+            "wrapper",
+            new PSQLException(
+                new ServerErrorMessage("C23505\0nstudio_request_open_aliases_alias_key\0")));
     var pgPkeyConstraint =
         new DuplicateKeyException(
             "mentions studios_alias_key in wrapper but structured constraint is studios_pkey",
@@ -229,19 +241,26 @@ final class StudioDatabaseSupportTest {
         new DataIntegrityViolationException(
             "wrapper",
             new PSQLException(
-                "duplicate key value violates unique constraint \"studios_alias_key\"",
+                "duplicate key value violates unique constraint \"reserved_studio_aliases_pkey\"",
                 PSQLState.UNIQUE_VIOLATION));
     var pgWithoutServerErrorUnknown =
         new DataIntegrityViolationException(
             "wrapper", new PSQLException("duplicate key value", PSQLState.UNIQUE_VIOLATION));
 
     assertThat(StudioDatabaseSupport.isAliasDuplicateConflict(pgAliasConstraint)).isTrue();
+    assertThat(StudioDatabaseSupport.isAliasDuplicateConflict(pgReservedConstraint)).isTrue();
+    assertThat(StudioDatabaseSupport.isAliasDuplicateConflict(pgOpenAliasConstraint)).isTrue();
     assertThat(StudioDatabaseSupport.isAliasDuplicateConflict(pgWithoutServerErrorMatching))
         .isTrue();
     assertThat(StudioDatabaseSupport.isAliasDuplicateConflict(pgPkeyConstraint)).isFalse();
     assertThat(StudioDatabaseSupport.isAliasDuplicateConflict(pgMissingConstraint)).isFalse();
     assertThat(StudioDatabaseSupport.isAliasDuplicateConflict(pgWithoutServerErrorUnknown))
         .isFalse();
+    assertThat(StudioDatabaseSupport.isReservedAliasDuplicateConflict(pgReservedConstraint))
+        .isTrue();
+    assertThat(StudioDatabaseSupport.isReservedAliasDuplicateConflict(pgMissingConstraint))
+        .isTrue();
+    assertThat(StudioDatabaseSupport.isReservedAliasDuplicateConflict(pgPkeyConstraint)).isFalse();
   }
 
   @Test
@@ -280,6 +299,10 @@ final class StudioDatabaseSupportTest {
     assertThat(StudioDatabaseSupport.isAliasDuplicateConflict(pkeyDuplicate)).isFalse();
     assertThat(StudioDatabaseSupport.isAliasDuplicateConflict(publicIdDuplicate)).isFalse();
     assertThat(StudioDatabaseSupport.isAliasDuplicateConflict(checkViolation)).isFalse();
+    assertThat(StudioDatabaseSupport.isReservedAliasDuplicateConflict(genericDuplicate)).isTrue();
+    assertThat(StudioDatabaseSupport.isReservedAliasDuplicateConflict(sqlState23505Unknown))
+        .isTrue();
+    assertThat(StudioDatabaseSupport.isReservedAliasDuplicateConflict(checkViolation)).isFalse();
   }
 
   @Test
@@ -319,6 +342,7 @@ final class StudioDatabaseSupportTest {
             new CreateStudioOutcome.OwnerEmailForbidden(),
             new CreateStudioOutcome.OnboardingRequired(),
             new CreateStudioOutcome.RegistrationRestricted(),
+            new CreateStudioOutcome.ApprovalRequired(),
             new CreateStudioOutcome.QuotaExceeded(2, 3),
             new CreateStudioOutcome.OwnerEmailNotFound(),
             new CreateStudioOutcome.InviteNotFound(),
@@ -328,7 +352,7 @@ final class StudioDatabaseSupportTest {
             new CreateStudioOutcome.InviteEmailMismatch());
 
     assertThat(CreateStudioOutcome.class.getPermittedSubclasses()).hasSize(5);
-    assertThat(CreateStudioOutcome.PolicyRejection.class.getPermittedSubclasses()).hasSize(5);
+    assertThat(CreateStudioOutcome.PolicyRejection.class.getPermittedSubclasses()).hasSize(6);
     assertThat(CreateStudioOutcome.InviteRejection.class.getPermittedSubclasses()).hasSize(5);
     assertThat(outcomes.stream().map(StudioDatabaseSupportTest::classifyCreateOutcome).toList())
         .containsExactly(
@@ -338,6 +362,7 @@ final class StudioDatabaseSupportTest {
             "owner_email_forbidden",
             "onboarding_required",
             "registration_restricted",
+            "approval_required",
             "quota_exceeded",
             "owner_email_not_found",
             "invite_not_found",
@@ -362,6 +387,7 @@ final class StudioDatabaseSupportTest {
       case CreateStudioOutcome.OwnerEmailForbidden ignored -> "owner_email_forbidden";
       case CreateStudioOutcome.OnboardingRequired ignored -> "onboarding_required";
       case CreateStudioOutcome.RegistrationRestricted ignored -> "registration_restricted";
+      case CreateStudioOutcome.ApprovalRequired ignored -> "approval_required";
       case CreateStudioOutcome.QuotaExceeded ignored -> "quota_exceeded";
       case CreateStudioOutcome.OwnerEmailNotFound ignored -> "owner_email_not_found";
     };

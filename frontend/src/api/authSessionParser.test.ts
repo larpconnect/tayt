@@ -14,6 +14,9 @@ const VALID_POLICY = {
   maxOwnedStudiosPerUser: 3,
   ownedStudioCount: 1,
   canCreateStudio: true,
+  maxOpenRequestsPerUser: 1,
+  openRequestCount: 0,
+  canRequestStudio: false,
 };
 
 describe("parseAuthSessionPayload", () => {
@@ -43,7 +46,7 @@ describe("parseAuthSessionPayload", () => {
     });
   });
 
-  it("maps HTTP 200 authenticated payloads with valid user details and studioRegistration policy", () => {
+  it("maps HTTP 200 authenticated payloads with valid user details and studioRegistration policy across all four modes", () => {
     expect(
       parseAuthSessionPayload(200, true, {
         authenticated: true,
@@ -70,6 +73,9 @@ describe("parseAuthSessionPayload", () => {
       maxOwnedStudiosPerUser: 3,
       ownedStudioCount: 0,
       canCreateStudio: true,
+      maxOpenRequestsPerUser: 1,
+      openRequestCount: 0,
+      canRequestStudio: false,
     };
     expect(
       parseAuthSessionPayload(200, true, {
@@ -92,6 +98,9 @@ describe("parseAuthSessionPayload", () => {
       maxOwnedStudiosPerUser: 3,
       ownedStudioCount: 0,
       canCreateStudio: false,
+      maxOpenRequestsPerUser: 1,
+      openRequestCount: 0,
+      canRequestStudio: false,
     };
     expect(
       parseAuthSessionPayload(200, true, {
@@ -105,6 +114,31 @@ describe("parseAuthSessionPayload", () => {
       googleLoginEnabled: true,
       user: VALID_USER,
       studioRegistration: inviteOnlyPolicy,
+      httpStatus: 200,
+      errorDetail: null,
+    });
+
+    const adminApprovalPolicy = {
+      mode: "ADMIN_APPROVAL" as const,
+      maxOwnedStudiosPerUser: 3,
+      ownedStudioCount: 0,
+      canCreateStudio: false,
+      maxOpenRequestsPerUser: 1,
+      openRequestCount: 0,
+      canRequestStudio: true,
+    };
+    expect(
+      parseAuthSessionPayload(200, true, {
+        authenticated: true,
+        googleLoginEnabled: true,
+        user: VALID_USER,
+        studioRegistration: adminApprovalPolicy,
+      }),
+    ).toEqual({
+      authenticated: true,
+      googleLoginEnabled: true,
+      user: VALID_USER,
+      studioRegistration: adminApprovalPolicy,
       httpStatus: 200,
       errorDetail: null,
     });
@@ -266,7 +300,7 @@ describe("parseAuthSessionPayload", () => {
           authenticated: true,
           googleLoginEnabled: true,
           user: VALID_USER,
-          studioRegistration: { ...VALID_POLICY, mode: "ADMIN_APPROVAL" },
+          studioRegistration: { ...VALID_POLICY, mode: "UNKNOWN_MODE" },
         },
       ],
       [
@@ -307,6 +341,51 @@ describe("parseAuthSessionPayload", () => {
           googleLoginEnabled: true,
           user: VALID_USER,
           studioRegistration: { ...VALID_POLICY, canCreateStudio: "true" },
+        },
+      ],
+      [
+        200,
+        true,
+        {
+          authenticated: true,
+          googleLoginEnabled: true,
+          user: VALID_USER,
+          studioRegistration: { ...VALID_POLICY, maxOpenRequestsPerUser: 0 },
+        },
+      ],
+      [
+        200,
+        true,
+        {
+          authenticated: true,
+          googleLoginEnabled: true,
+          user: VALID_USER,
+          studioRegistration: { ...VALID_POLICY, openRequestCount: -1 },
+        },
+      ],
+      [
+        200,
+        true,
+        {
+          authenticated: true,
+          googleLoginEnabled: true,
+          user: VALID_USER,
+          studioRegistration: { ...VALID_POLICY, canRequestStudio: "false" },
+        },
+      ],
+      [
+        200,
+        true,
+        {
+          authenticated: true,
+          googleLoginEnabled: true,
+          user: VALID_USER,
+          studioRegistration: {
+            mode: "SELF_SERVE",
+            maxOwnedStudiosPerUser: 3,
+            ownedStudioCount: 0,
+            canCreateStudio: true,
+          },
         },
       ],
     ];

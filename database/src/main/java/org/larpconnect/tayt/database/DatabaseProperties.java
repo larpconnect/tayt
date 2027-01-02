@@ -146,7 +146,7 @@ public record DatabaseProperties(
   public record AdminPool(
       @DefaultValue("tayt_admin") String username,
       @DefaultValue("") String password,
-      @DefaultValue("5") int maxPoolSize) {
+      @DefaultValue("6") int maxPoolSize) {
     @Override
     public String toString() {
       return "AdminPool[username="

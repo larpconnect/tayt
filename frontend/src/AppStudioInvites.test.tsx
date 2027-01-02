@@ -141,6 +141,9 @@ describe("App studio magic-link invitee journeys", () => {
             maxOwnedStudiosPerUser: 3,
             ownedStudioCount: createAttempts >= 2 ? 1 : 0,
             canCreateStudio: false,
+            maxOpenRequestsPerUser: 1,
+            openRequestCount: 0,
+            canRequestStudio: false,
           },
         });
       }
@@ -254,6 +257,9 @@ describe("App studio magic-link invitee journeys", () => {
               maxOwnedStudiosPerUser: 3,
               ownedStudioCount: 0,
               canCreateStudio: false,
+              maxOpenRequestsPerUser: 1,
+              openRequestCount: 0,
+              canRequestStudio: false,
             },
           });
         }
@@ -321,6 +327,9 @@ describe("App studio magic-link invitee journeys", () => {
             maxOwnedStudiosPerUser: 3,
             ownedStudioCount: 0,
             canCreateStudio: false,
+            maxOpenRequestsPerUser: 1,
+            openRequestCount: 0,
+            canRequestStudio: false,
           },
         });
       }
@@ -399,6 +408,9 @@ describe("App studio magic-link invitee journeys", () => {
               maxOwnedStudiosPerUser: 3,
               ownedStudioCount: 0,
               canCreateStudio: false,
+              maxOpenRequestsPerUser: 1,
+              openRequestCount: 0,
+              canRequestStudio: false,
             },
           });
         }
